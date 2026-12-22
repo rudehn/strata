@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Operation } from "@strata/core";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, expectAccessible, test } from "./fixtures.ts";
 
 const MODEL_URL = /\/models\/[0-9a-f-]{36}$/;
@@ -213,4 +213,69 @@ test("fits a phone, however long the names are", async ({ page, seed }) => {
 
   await page.goto("/");
   await expect(page.getByRole("button", { name: `Actions for ${name}` })).toBeInViewport();
+});
+
+test("works over plain HTTP under a name other than localhost", async ({ page, seed, stack }) => {
+  await seed.model("Shop");
+  await page.goto(stack.namedUrl);
+  expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
+
+  await choose(page, "Shop", "Rename");
+  await page.getByRole("textbox", { name: "Name" }).fill("Store");
+  await page.getByRole("button", { name: "Save" }).click();
+
+  await expect(rows(page)).toContainText(["Store"]);
+});
+
+test("brings the reason into view when an action far down the list fails", async ({ page, seed, problems }) => {
+  await seed.model("Shop");
+  for (let n = 1; n <= 12; n += 1) await seed.model(`Model ${n}`);
+  problems.allow(/status of 404/);
+  await page.goto("/trash");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Actions for Shop" }).scrollIntoViewIfNeeded();
+  // Deleted behind the page's back.
+  const [shop] = (await seed.models()).filter((model) => model.name === "Shop");
+  await seed.trash(shop!.id);
+
+  await choose(page, "Shop", "Duplicate");
+
+  await expect(page.getByRole("alert")).toBeInViewport();
+});
+
+test("marks the Trash link while on the trash", async ({ page }) => {
+  await page.goto("/");
+  const link = page.getByRole("link", { name: "Trash" });
+  await expect(link).not.toHaveAttribute("aria-current");
+  const plain = await link.evaluate((element) => getComputedStyle(element).backgroundColor);
+
+  await link.click();
+
+  await expect(link).toHaveAttribute("aria-current", "page");
+  await expect(link).not.toHaveCSS("background-color", plain);
+});
+
+test.describe("on a touch phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  const box = async (locator: Locator) => (await locator.boundingBox())!;
+  const middle = async (locator: Locator) => {
+    const { y, height } = await box(locator);
+    return y + height / 2;
+  };
+
+  test("centres the heading on its button, and puts Restore on a line of its own", async ({ page, seed }) => {
+    await seed.model("Shop");
+    await seed.trash((await seed.model("Old")).id);
+    await page.goto("/");
+    const heading = page.getByRole("heading", { level: 1 });
+    const button = page.getByRole("button", { name: "New model" });
+    await expect(button).toBeVisible();
+    expect(Math.abs((await middle(heading)) - (await middle(button)))).toBeLessThan(1);
+
+    await page.goto("/trash");
+    const restore = await box(page.getByRole("button", { name: "Restore Old" }));
+    const facts = await box(rows(page).locator("time"));
+    expect(restore.y).toBeGreaterThan(facts.y + facts.height);
+  });
 });

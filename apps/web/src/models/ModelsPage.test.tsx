@@ -1,11 +1,11 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { fakeServer, summary } from "../fakeServer.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
 
-const show = () => {
+const show = (options?: Parameters<typeof userEvent.setup>[0]) => {
   render(
     <MemoryRouter>
       <Routes>
@@ -14,7 +14,7 @@ const show = () => {
       </Routes>
     </MemoryRouter>,
   );
-  return userEvent.setup();
+  return userEvent.setup(options);
 };
 
 const shop = summary({ name: "Shop", description: "Where we sell", nodeCount: 1, edgeCount: 2 });
@@ -120,5 +120,100 @@ describe("ModelsPage", () => {
 
     expect(await screen.findByRole("link", { name: "Shop" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Description", "Rename model", "Edit model description"],
+    ["both", "", "Rename model and edit its description"],
+  ])("records an edit of %s by what it changed", async (field, _, recorded) => {
+    const sent = fakeServer({ [LIST]: { body: [shop] }, "POST /api/models/m1/changes": { body: { revision: 1 } } });
+    const user = show();
+
+    await choose(user, "Shop", "Rename");
+    if (field === "both") await user.type(screen.getByRole("textbox", { name: "Name" }), "Store");
+    await user.type(screen.getByRole("textbox", { name: "Description" }), " online");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await expect.poll(() => sent.find(({ method }) => method === "POST")?.body).toMatchObject({ summary: recorded });
+  });
+
+  it("asks about the model last chosen, even while an earlier dialog is still closing", async () => {
+    // An animation that never ends keeps a closing dialog from finishing. Menus close as usual.
+    Element.prototype.getAnimations = function () {
+      const endless = { finished: new Promise(() => {}) } as unknown as Animation;
+      return this.getAttribute("role") === "dialog" ? [endless] : [];
+    };
+    onTestFinished(() => void Reflect.deleteProperty(Element.prototype, "getAnimations"));
+    fakeServer({ [LIST]: { body: [shop, summary({ id: "m2", name: "Payroll" })] } });
+    // Nor does the closing dialog give the page back to the pointer, which jsdom would hold against the test.
+    const user = show({ pointerEventsCheck: 0 });
+
+    await choose(user, "Shop", "Rename");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await choose(user, "Payroll", "Rename");
+
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Payroll");
+  });
+
+  it("makes one copy however often it is asked while the first is on its way", async () => {
+    const sent = fakeServer({ [LIST]: { body: [shop] }, "POST /api/models/m1/duplicate": "silent" });
+    const user = show();
+
+    await choose(user, "Shop", "Duplicate");
+    await user.click(screen.getByRole("button", { name: "Actions for Shop" }));
+    const again = await screen.findByRole("menuitem", { name: "Duplicate" });
+    expect(again).toHaveAttribute("aria-disabled", "true");
+    await user.click(again);
+
+    expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1);
+  });
+
+  it("keeps the delete dialog open with the reason, and says it once", async () => {
+    const sent = fakeServer({ [LIST]: [{ body: [shop] }, "offline"], "DELETE /api/models/m1": "offline" });
+    const user = show();
+
+    await choose(user, "Shop", "Delete");
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cannot reach the server");
+    expect(screen.getByRole("dialog")).toContainElement(screen.getByRole("alert"));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    // There is no point in reading the list from a server that did not answer.
+    expect(sent.filter(({ method }) => method === "GET")).toHaveLength(1);
+  });
+
+  it("says once that the server cannot be reached", async () => {
+    fakeServer({ [LIST]: [{ body: [shop] }, "offline"], "POST /api/models/m1/duplicate": "offline" });
+    const user = show();
+
+    await choose(user, "Shop", "Duplicate");
+
+    await screen.findByRole("alert");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("drops an action's failure once the list is read again", async () => {
+    fakeServer({
+      [LIST]: [{ body: [shop] }, "offline", { body: [shop] }],
+      "POST /api/models/m1/duplicate": {
+        status: 404,
+        body: { error: { code: "not-found", message: "There is no such model." } },
+      },
+    });
+    const user = show();
+
+    await choose(user, "Shop", "Duplicate");
+    await user.click(await screen.findByRole("button", { name: "Retry" }));
+
+    await expect.poll(() => screen.queryAllByRole("alert")).toHaveLength(0);
+  });
+
+  it("says it is loading only when that takes a while", async () => {
+    fakeServer({ [LIST]: "silent" });
+    show();
+
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    expect(await screen.findByText("Loading…")).toBeInTheDocument();
   });
 });

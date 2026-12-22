@@ -8,10 +8,14 @@ import { fileURLToPath } from "node:url";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import pg from "pg";
 
+/** A made-up name, which the browser is told leads to this machine. */
+export const TEST_HOST = "strata.test";
 const SERVER = fileURLToPath(new URL("../apps/server/src/main.ts", import.meta.url));
 
 export interface Stack {
   url: string;
+  /** The same server under a name that is not localhost, which a browser does not treat as secure over HTTP. */
+  namedUrl: string;
   /** Empties the database. */
   reset(): Promise<void>;
   stop(): Promise<void>;
@@ -33,7 +37,7 @@ async function freePort(): Promise<number> {
  */
 async function startServer(databaseUrl: string, port: number): Promise<() => Promise<void>> {
   const server = spawn(process.execPath, [SERVER], {
-    env: { ...process.env, DATABASE_URL: databaseUrl, PORT: String(port), ALLOWED_HOSTS: `localhost:${port}` },
+    env: { ...process.env, DATABASE_URL: databaseUrl, PORT: String(port), ALLOWED_HOSTS: `localhost:${port},${TEST_HOST}:${port}` },
     stdio: ["ignore", "pipe", "inherit"],
   });
   const exited = once(server, "exit");
@@ -62,6 +66,7 @@ export async function startStack(): Promise<Stack> {
   await database.connect();
   return {
     url: `http://localhost:${port}`,
+    namedUrl: `http://${TEST_HOST}:${port}`,
     async reset() {
       await database.query("truncate models cascade");
     },

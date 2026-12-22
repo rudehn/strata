@@ -9,7 +9,7 @@ export interface Sent {
   body: unknown;
 }
 
-type Answer = { status?: number; body?: unknown } | "offline";
+type Answer = { status?: number; body?: unknown } | "offline" | "silent";
 
 export function fakeServer(answers: Record<string, Answer | Answer[]>): Sent[] {
   const sent: Sent[] = [];
@@ -22,6 +22,7 @@ export function fakeServer(answers: Record<string, Answer | Answer[]>): Sent[] {
     const answer = Array.isArray(queue) ? (queue.length > 1 ? queue.shift() : queue[0]) : queue;
     if (answer === undefined) throw new Error(`Nothing answers ${method} ${path}.`);
     if (answer === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+    if (answer === "silent") return new Promise<Response>(() => {});
     const { status = 200, body: reply } = answer;
     return Promise.resolve(new Response(reply === undefined ? null : JSON.stringify(reply), { status }));
   });

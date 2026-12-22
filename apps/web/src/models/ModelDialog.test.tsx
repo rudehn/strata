@@ -29,6 +29,7 @@ describe("ModelDialog", () => {
     await user.click(create());
 
     expect(screen.getByRole("alert")).toHaveTextContent("Give the model a name.");
+    expect(name()).toHaveFocus();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 

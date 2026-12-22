@@ -8,7 +8,16 @@ export default defineConfig(
   globalIgnores(["**/dist/", ".claude/", ".superpowers/", "**/playwright-report/", "**/test-results/"]),
   js.configs.recommended,
   rudehn.configs.recommended,
-  { files: ["apps/web/**/*.{ts,tsx}"], extends: [reactHooks.configs.flat.recommended] },
+  {
+    files: ["apps/web/**/*.{ts,tsx}"],
+    extends: [reactHooks.configs.flat.recommended],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        { object: "crypto", property: "randomUUID", message: "A page over plain HTTP has none. Use lib/randomId.ts." },
+      ],
+    },
+  },
   {
     files: ["**/*.{ts,tsx}"],
     extends: [tseslint.configs.recommendedTypeChecked],

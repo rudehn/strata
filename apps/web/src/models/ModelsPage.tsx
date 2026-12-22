@@ -2,10 +2,13 @@ import { Alert, Button, cn, EmptyState, Menu, MenuItem, MenuSeparator, PageHeade
 import { LIMITS } from "@strata/core";
 import type { ModelSummary } from "@strata/core";
 import { Copy, Ellipsis, Layers, Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, sessionId } from "../api/client.ts";
+import { bringIntoView } from "../lib/bringIntoView.ts";
 import { LoadError } from "../lib/LoadError.tsx";
+import { Loading } from "../lib/Loading.tsx";
+import { randomId } from "../lib/randomId.ts";
 import { RelativeTime } from "../lib/RelativeTime.tsx";
 import { asApiError, useLoad } from "../lib/useLoad.ts";
 import { useTitle } from "../lib/useTitle.ts";
@@ -14,13 +17,21 @@ import { ModelDialog } from "./ModelDialog.tsx";
 import type { ModelFields } from "./ModelDialog.tsx";
 import { ModelList } from "./ModelList.tsx";
 
-type Asking = { kind: "create" } | { kind: "rename" | "delete"; model: ModelSummary };
+type Question = { kind: "create" } | { kind: "rename" | "delete"; model: ModelSummary };
+/** A question, numbered so that each time of asking gets a dialog of its own. */
+type Asking = Question & { key: number };
 
 const COPY = " copy";
 
 /** A copy's name, cutting the original's short if need be, though never through the middle of a character. */
 const copyName = (name: string) =>
   `${name.slice(0, LIMITS.name - COPY.length).replace(/[\uD800-\uDBFF]$/, "")}${COPY}`;
+
+/** What an edit of a model's name or description is recorded as. */
+function summaryOf({ name, description }: Partial<ModelFields>): string {
+  if (name === undefined) return "Edit model description";
+  return description === undefined ? "Rename model" : "Rename model and edit its description";
+}
 
 export function ModelsPage() {
   useTitle(undefined);
@@ -30,10 +41,14 @@ export function ModelsPage() {
   const [asking, setAsking] = useState<Asking>();
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const asked = useRef(0);
+  // The models being copied. The ref answers at once, the state draws.
+  const copying = useRef(new Set<string>());
+  const [beingCopied, setBeingCopied] = useState<ReadonlySet<string>>(new Set());
 
-  function ask(next: Asking) {
+  function ask(question: Question) {
     setFailure(undefined);
-    setAsking(next);
+    setAsking({ ...question, key: (asked.current += 1) });
     setOpen(true);
   }
 
@@ -45,15 +60,38 @@ export function ModelsPage() {
     },
   };
 
-  /** Runs an action from a row. The list is read again either way, since a failure may mean it is out of date. */
-  async function act(action: () => Promise<unknown>) {
+  /** Reads the list again, dropping what was said about an earlier action. */
+  function retry() {
+    setFailure(undefined);
+    void models.reload();
+  }
+
+  async function duplicate(model: ModelSummary) {
+    if (copying.current.has(model.id)) return;
+    copying.current.add(model.id);
+    setBeingCopied(new Set(copying.current));
     setFailure(undefined);
     try {
-      await action();
+      await api.duplicateModel(model.id, { name: copyName(model.name) });
+      await models.reload();
     } catch (error) {
-      setFailure(asApiError(error).message);
+      const { status, message } = asApiError(error);
+      // A server that answered may mean the list is out of date. One that did not has nothing to give.
+      if (status !== 0) await models.reload();
+      setFailure(message);
     }
-    models.reload();
+    copying.current.delete(model.id);
+    setBeingCopied(new Set(copying.current));
+  }
+
+  async function remove(model: ModelSummary) {
+    try {
+      await api.deleteModel(model.id);
+    } catch (error) {
+      if (asApiError(error).status !== 0) await models.reload();
+      throw error;
+    }
+    await models.reload();
   }
 
   async function create(fields: ModelFields) {
@@ -67,12 +105,12 @@ export function ModelsPage() {
     if (fields.description !== model.description) set.description = fields.description;
     if (Object.keys(set).length === 0) return;
     await api.changeModel(model.id, {
-      batchId: crypto.randomUUID(),
+      batchId: randomId(),
       sessionId,
-      summary: "Rename model",
+      summary: summaryOf(set),
       operations: [{ op: "updateModel", set }],
     });
-    models.reload();
+    await models.reload();
   }
 
   const newModel = (
@@ -84,13 +122,14 @@ export function ModelsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Models" actions={models.data?.length ? newModel : undefined} />
-      {models.error && <LoadError error={models.error} retrying={models.loading} onRetry={models.reload} />}
-      {failure !== undefined && (
-        <Alert variant="destructive" className="max-w-none">
+      <PageHeader title="Models" className="items-center" actions={models.data?.length ? newModel : undefined} />
+      {models.error && <LoadError error={models.error} retrying={models.loading} onRetry={retry} />}
+      {failure !== undefined && !models.error && (
+        <Alert ref={bringIntoView} variant="destructive" className="max-w-none scroll-my-4">
           {failure}
         </Alert>
       )}
+      {!models.data && !models.error && <Loading />}
       {models.data?.length === 0 && (
         <EmptyState
           icon={<Layers aria-hidden="true" />}
@@ -134,10 +173,7 @@ export function ModelsPage() {
               <MenuItem icon={Pencil} onClick={() => ask({ kind: "rename", model })}>
                 Rename
               </MenuItem>
-              <MenuItem
-                icon={Copy}
-                onClick={() => void act(() => api.duplicateModel(model.id, { name: copyName(model.name) }))}
-              >
+              <MenuItem icon={Copy} disabled={beingCopied.has(model.id)} onClick={() => void duplicate(model)}>
                 Duplicate
               </MenuItem>
               <MenuSeparator />
@@ -149,10 +185,11 @@ export function ModelsPage() {
         />
       )}
       {asking?.kind === "create" && (
-        <ModelDialog {...dialog} title="New model" action="Create" onSubmit={create} />
+        <ModelDialog key={asking.key} {...dialog} title="New model" action="Create" onSubmit={create} />
       )}
       {asking?.kind === "rename" && (
         <ModelDialog
+          key={asking.key}
           {...dialog}
           title="Rename model"
           action="Save"
@@ -162,9 +199,10 @@ export function ModelsPage() {
       )}
       {asking?.kind === "delete" && (
         <DeleteModelDialog
+          key={asking.key}
           {...dialog}
           name={asking.model.name}
-          onDelete={() => act(() => api.deleteModel(asking.model.id))}
+          onDelete={() => remove(asking.model)}
         />
       )}
     </div>

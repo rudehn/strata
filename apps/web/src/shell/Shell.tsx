@@ -1,6 +1,6 @@
 import { Button, Popover, ThemeToggle } from "@rudehn/ui";
 import { SunMoon, Trash2 } from "lucide-react";
-import { Link, Outlet } from "react-router";
+import { Link, NavLink, Outlet } from "react-router";
 import { Mark } from "./Mark.tsx";
 
 /** The bar across the top, and the page under it. */
@@ -16,7 +16,12 @@ export function Shell() {
             <Mark />
             Strata
           </Link>
-          <Button variant="ghost" render={<Link to="/trash" />}>
+          <Button
+            variant="ghost"
+            // NavLink sets aria-current on the page it leads to.
+            className="aria-[current=page]:[--button-fill:var(--accent)] aria-[current=page]:[--button-fill-hover:var(--accent)] aria-[current=page]:[--button-ink:var(--accent-foreground)]"
+            render={<NavLink to="/trash" />}
+          >
             <Trash2 aria-hidden="true" />
             Trash
           </Button>

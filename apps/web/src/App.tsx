@@ -12,7 +12,7 @@ export function App() {
         <Route path="/" element={<ModelsPage />} />
         <Route path="/trash" element={<TrashPage />} />
         <Route path="/models/:id" element={<ModelPage />} />
-        <Route path="*" element={<Missing title="There is no such page" />} />
+        <Route path="*" element={<Missing title="There is no such page" description="The address may be wrong." />} />
       </Route>
     </Routes>
   );

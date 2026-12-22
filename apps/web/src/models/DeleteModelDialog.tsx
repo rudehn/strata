@@ -1,6 +1,7 @@
-import { Button, Dialog, DialogClose } from "@rudehn/ui";
+import { Alert, Button, Dialog, DialogClose } from "@rudehn/ui";
 import { TRASH_DAYS } from "@strata/core";
 import { useState } from "react";
+import { asApiError } from "../lib/useLoad.ts";
 
 interface Props {
   open: boolean;
@@ -8,18 +9,25 @@ interface Props {
   onOpenChangeComplete?: (open: boolean) => void;
   /** The model's name. */
   name: string;
-  /** Deletes the model. It reports its own failures, so the dialog closes either way. */
+  /** Deletes the model. The dialog stays open, with the reason, if this fails. */
   onDelete: () => Promise<void>;
 }
 
 export function DeleteModelDialog({ open, onOpenChange, onOpenChangeComplete, name, onDelete }: Props) {
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string>();
 
   async function confirm() {
     if (busy) return;
     setBusy(true);
-    await onDelete();
-    onOpenChange(false);
+    setFailure(undefined);
+    try {
+      await onDelete();
+      onOpenChange(false);
+    } catch (error) {
+      setFailure(asApiError(error).message);
+      setBusy(false);
+    }
   }
 
   return (
@@ -40,6 +48,11 @@ export function DeleteModelDialog({ open, onOpenChange, onOpenChangeComplete, na
       <p className="line-clamp-6 text-sm text-muted-foreground wrap-anywhere">
         “{name}” moves to the trash for {TRASH_DAYS} days, where you can restore it.
       </p>
+      {failure !== undefined && (
+        <Alert variant="destructive" className="mt-4 max-w-none">
+          {failure}
+        </Alert>
+      )}
     </Dialog>
   );
 }

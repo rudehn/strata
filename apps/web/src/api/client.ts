@@ -1,3 +1,4 @@
+import { randomId } from "../lib/randomId.ts";
 import type {
   ChangeRequest,
   ChangeResponse,
@@ -25,7 +26,7 @@ export class ApiError extends Error {
 }
 
 /** Tells this browser tab's changes apart from others, so that it can undo its own. */
-export const sessionId = crypto.randomUUID();
+export const sessionId = randomId();
 
 const unexpected = (status: number) =>
   new ApiError(status, "unexpected", `The server gave an unexpected answer (${status}).`);

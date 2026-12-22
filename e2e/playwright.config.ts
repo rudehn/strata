@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { TEST_HOST } from "./harness.ts";
 
 // The app is built first: `npm run e2e` at the root does both.
 export default defineConfig({
@@ -8,5 +9,9 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   reporter: [["list"]],
-  use: { ...devices["Desktop Chrome"], trace: "retain-on-failure" },
+  use: {
+    ...devices["Desktop Chrome"],
+    trace: "retain-on-failure",
+    launchOptions: { args: [`--host-resolver-rules=MAP ${TEST_HOST} 127.0.0.1`] },
+  },
 });

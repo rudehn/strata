@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../api/client.ts";
 
 export interface Loaded<T> {
@@ -6,7 +6,8 @@ export interface Loaded<T> {
   data?: T;
   error?: ApiError;
   loading: boolean;
-  reload: () => void;
+  /** Resolves once the next answer has come, whether or not it is a success. */
+  reload: () => Promise<void>;
 }
 
 export const asApiError = (error: unknown) =>
@@ -19,20 +20,34 @@ export function useLoad<T>(load: () => Promise<T>): Loaded<T> {
     attempt: -1,
   });
 
+  // Those waiting for the answer to a reload.
+  const waiting = useRef<(() => void)[]>([]);
+
   useEffect(() => {
     // An answer that arrives after a newer request was made is of no use.
     let current = true;
+    const answered = (next: (last: { data?: T }) => { data?: T; error?: ApiError }) => {
+      if (!current) return;
+      setResult((last) => ({ ...next(last), attempt, load }));
+      for (const resolve of waiting.current.splice(0)) resolve();
+    };
     load().then(
-      (data) => current && setResult({ data, attempt, load }),
-      (error: unknown) =>
-        current && setResult((last) => ({ data: last.data, error: asApiError(error), attempt, load })),
+      (data) => answered(() => ({ data })),
+      (error: unknown) => answered((last) => ({ data: last.data, error: asApiError(error) })),
     );
     return () => {
       current = false;
     };
   }, [load, attempt]);
 
-  const reload = useCallback(() => setAttempt((last) => last + 1), []);
+  const reload = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        waiting.current.push(resolve);
+        setAttempt((last) => last + 1);
+      }),
+    [],
+  );
   const same = result.load === load;
   return {
     data: same ? result.data : undefined,

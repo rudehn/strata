@@ -1,6 +1,6 @@
 import { Alert, Button, Dialog, DialogClose, Field, Input, Textarea } from "@rudehn/ui";
 import { LIMITS, modelSchema } from "@strata/core";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
 import { asApiError } from "../lib/useLoad.ts";
 
@@ -24,6 +24,7 @@ interface Props {
 /** Asks for a model's name and description. Stays open, with the reason, if submitting them fails. */
 export function ModelDialog({ open, onOpenChange, onOpenChangeComplete, title, action, initial, onSubmit }: Props) {
   const form = useId();
+  const nameInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [nameError, setNameError] = useState<string>();
@@ -37,6 +38,7 @@ export function ModelDialog({ open, onOpenChange, onOpenChangeComplete, title, a
     const parsed = modelSchema.safeParse(fields);
     const nameIssue = parsed.error?.issues.find((issue) => issue.path[0] === "name");
     setNameError(nameIssue?.message);
+    if (nameIssue) nameInput.current?.focus();
     setFailure(parsed.success || nameIssue ? undefined : parsed.error.issues[0]?.message);
     if (!parsed.success) return;
     setBusy(true);
@@ -67,6 +69,7 @@ export function ModelDialog({ open, onOpenChange, onOpenChangeComplete, title, a
       <form id={form} noValidate className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
         <Field label="Name" error={nameError} className="max-w-none">
           <Input
+            ref={nameInput}
             value={name}
             maxLength={LIMITS.name}
             autoComplete="off"
