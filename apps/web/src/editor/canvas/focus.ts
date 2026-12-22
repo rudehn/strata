@@ -9,6 +9,14 @@ const element = (id: string | undefined) =>
 export const focusTarget = (id: string | undefined) =>
   element(id) ?? document.querySelector<HTMLElement>("[data-canvas]");
 
+/** Puts the keyboard on the first thing in the panel, once it is there. */
+export function focusPanel(): void {
+  const first = '[data-slot="side-panel-body"] :is(textarea, input, button, a)';
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(first)?.focus({ preventScroll: true })),
+  );
+}
+
 /** Once it has been drawn, and whatever was closing has given the focus back. */
 export function focusNode(id: string | undefined): void {
   requestAnimationFrame(() => requestAnimationFrame(() => focusTarget(id)?.focus({ preventScroll: true })));

@@ -6,7 +6,7 @@ import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
 import { addNode, connect, deletionOf, moveNodes } from "../actions.ts";
 import type { Deletion, Point } from "../actions.ts";
-import { focusNode, focusAfter } from "./focus.ts";
+import { focusAfter, focusNode, focusPanel } from "./focus.ts";
 import { freeSpot } from "./freeSpot.ts";
 import { linesOf, shown, SNAP } from "./elements.ts";
 import { useEditor } from "./ui.ts";
@@ -160,6 +160,13 @@ export function useCommands() {
           nodes: new Set(shown(graph).map(({ id }) => id)),
           edges: new Set(linesOf(graph, selection).map(({ id }) => id)),
         });
+      },
+      /** Goes into the panel, which with nothing selected shows the model. */
+      editDetails() {
+        settle();
+        const { nodes, edges } = store.getState().selection;
+        if (nodes.size + edges.size === 0) ui.setState({ details: true });
+        focusPanel();
       },
       undo,
       redo: () => reverse(store.getState().redo, BLOCKED_REDO),

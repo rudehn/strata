@@ -29,8 +29,11 @@ export interface EditorState {
   /** The model has been deleted, and takes no edits. */
   gone: boolean;
   selection: Selection;
-  /** @returns null when applied. */
-  edit: (summary: string, operations: Operation[]) => OperationError | null;
+  /**
+   * Edits that pass the same `visit`, with nothing done between them, are undone in one step.
+   * @returns null when applied.
+   */
+  edit: (summary: string, operations: Operation[], visit?: object) => OperationError | null;
   /**
    * Shows the change taken back at once. Resolves when the server has answered: empty when fully undone, or what
    * stood in the way, with nothing changed. If the server refuses the whole queue, notify says so and this is empty.
@@ -62,12 +65,25 @@ const KEPT = 3;
 // How many lost changes a message names.
 const NAMED = 10;
 
-/** One change in the history: what it did, so that it can be taken back. */
-interface Entry {
-  label: string;
+/** What one batch did. */
+interface Part {
   /** What this tab expects the batch to do until the server says what it did. Empty if there is nothing to take back. */
   effects: Effect[];
 }
+
+/** One step in the history: what was done, so that it can be taken back. */
+interface Entry {
+  label: string;
+  parts: Part[];
+  /** What the parts were typed in, if in a field: later batches from the same visit join this step. */
+  visit?: object;
+  /** Set when the parts together changed nothing, as when a field is left as it was found. */
+  cancelled?: boolean;
+}
+
+const effectsOf = ({ parts }: Entry) => parts.flatMap(({ effects }) => effects);
+
+const undoable = ({ parts, cancelled }: Entry) => !cancelled && parts.some(({ effects }) => effects.length > 0);
 
 type Stack = "undo" | "redo";
 
@@ -75,8 +91,9 @@ interface Batch {
   batchId: string;
   summary: string;
   operations: Operation[];
-  /** The history entry this batch makes. */
+  /** The history entry this batch makes, or adds to. */
   entry: Entry;
+  part: Part;
   /** For an undo or a redo, the entry it takes back. */
   source?: Entry;
   /** Set once the server may have it: how many models had been taken from the server by then. */
@@ -132,7 +149,7 @@ export function createEditorStore(
   const history: Record<Stack, Entry[]> = { undo: [], redo: [] };
   const watchers = new Set<() => void>();
 
-  const lastOf = (stack: Stack) => history[stack].findLast(({ effects }) => effects.length > 0);
+  const lastOf = (stack: Stack) => history[stack].findLast(undoable);
 
   function forget(stack: Stack, entry: Entry): void {
     history[stack] = history[stack].filter((other) => other !== entry);
@@ -158,7 +175,7 @@ export function createEditorStore(
     for (const batch of saver.batches()) {
       // An undo or redo still to be sent is planned again, so that it overwrites nothing that is new.
       if (batch.source && batch.sentAfter === undefined) {
-        const plan = planReversal(graph, batch.source.effects);
+        const plan = planReversal(graph, effectsOf(batch.source));
         batch.conflicts = plan.conflicts;
         batch.operations = plan.conflicts.length > 0 ? [] : plan.operations;
       }
@@ -168,7 +185,7 @@ export function createEditorStore(
       if (!result.ok) continue;
       graph = result.graph;
       // Once sent, the graph may include the batch already, and applying it again says nothing of what it did.
-      if (batch.sentAfter === undefined) batch.entry.effects = result.effects;
+      if (batch.sentAfter === undefined) batch.part.effects = result.effects;
     }
     screen = keepIdentity(screen, graph);
     publish();
@@ -264,7 +281,7 @@ export function createEditorStore(
     saved(batch, { revision: confirmed, effects }) {
       // What the server did, which takes in any changes it had that this tab had not seen. An undo of this batch is
       // planned from it when its turn comes.
-      batch.entry.effects = effects;
+      batch.part.effects = effects;
       // Only a model read since the batch set off can have brought it in already.
       if (confirmed <= revision && reads > batch.sentAfter!) {
         rebuild();
@@ -279,7 +296,7 @@ export function createEditorStore(
       void catchUp();
     },
     skipped(batch) {
-      batch.entry.effects = [];
+      batch.part.effects = [];
       forget("undo", batch.entry);
       forget("redo", batch.entry);
       rebuild();
@@ -300,7 +317,7 @@ export function createEditorStore(
     publish();
   }
 
-  function edit(summary: string, operations: Operation[]): OperationError | null {
+  function edit(summary: string, operations: Operation[], visit?: object): OperationError | null {
     if (disposed) return { index: 0, code: "closed", message: closed().message };
     if (gone) return { index: 0, code: "not-found", message: "This model has been deleted." };
     if (operations.length === 0) return null;
@@ -313,15 +330,27 @@ export function createEditorStore(
     const result = applyBatch(screen, parsed.data);
     if (!result.ok) return result.error;
     if (result.effects.length === 0) return null;
-    const entry: Entry = { label: clip(summary), effects: result.effects };
+    const part: Part = { effects: result.effects };
+    const last = history.undo.at(-1);
+    const joined = visit !== undefined && last?.visit === visit ? last : undefined;
+    const entry: Entry = joined ?? { label: clip(summary), parts: [], visit };
     const redo = history.redo;
     history.redo = [];
-    history.undo = [...history.undo, entry].slice(-UNDO_LIMIT);
+    entry.parts.push(part);
+    if (joined) {
+      const { operations: back, conflicts } = planReversal(result.graph, effectsOf(entry));
+      entry.cancelled = back.length === 0 && conflicts.length === 0;
+    } else {
+      history.undo = [...history.undo, entry].slice(-UNDO_LIMIT);
+    }
     const revert = () => {
+      entry.parts = entry.parts.filter((other) => other !== part);
+      entry.cancelled = false;
+      if (entry.parts.length > 0) return;
       forget("undo", entry);
       history.redo = redo;
     };
-    const batch = { summary: entry.label, operations: parsed.data, entry, revert };
+    const batch = { summary: clip(summary), operations: parsed.data, entry, part, revert };
     queue({ ...batch, answer: () => {}, abandon: () => {} }, result.graph);
     return null;
   }
@@ -331,11 +360,11 @@ export function createEditorStore(
     if (disposed) return Promise.reject(closed());
     if (gone) return Promise.resolve([]);
     let source = history[from].pop();
-    while (source && source.effects.length === 0) source = history[from].pop();
+    while (source && !undoable(source)) source = history[from].pop();
     if (!source) return Promise.resolve([]);
     // An entry in the way of its own reversal is given up, so that it does not block those before it.
     const reversed = source;
-    const plan = planReversal(screen, reversed.effects);
+    const plan = planReversal(screen, effectsOf(reversed));
     const operations = plan.conflicts.length === 0 ? plan.operations : [];
     // While the change is unconfirmed, or the screen is known to lack changes, only the server can tell what is in the
     // way, so the question waits for the batch's turn.
@@ -345,7 +374,8 @@ export function createEditorStore(
       publish();
       return Promise.resolve(plan.conflicts);
     }
-    const entry: Entry = { label: reversed.label, effects: result.effects };
+    const part: Part = { effects: result.effects };
+    const entry: Entry = { label: reversed.label, parts: [part] };
     history[to].push(entry);
     const revert = () => {
       forget(to, entry);
@@ -353,7 +383,7 @@ export function createEditorStore(
     };
     const answered = new Promise<Conflict[]>((answer, abandon) => {
       const summary = clip(`${verb}: ${reversed.label}`);
-      queue({ summary, operations, entry, source: reversed, revert, answer, abandon }, result.graph);
+      queue({ summary, operations, entry, part, source: reversed, revert, answer, abandon }, result.graph);
     });
     // Nobody need listen, so an editor closed under an undo must not count as a fault.
     answered.catch(() => {});

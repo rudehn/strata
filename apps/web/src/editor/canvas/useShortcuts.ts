@@ -78,6 +78,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       else if (command || event.altKey) return;
       else if (event.shiftKey && event.code === "Digit1") commands.fit();
       else if (key.toLowerCase() === "n" && !event.repeat) commands.addAtCentre();
+      else if (key.toLowerCase() === "e" && !event.repeat) commands.editDetails();
       else if (key.toLowerCase() === "c" && !event.repeat) {
         const { selection } = store.getState();
         const [only] = selection.nodes;
@@ -85,7 +86,10 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         else done = false;
       } else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
       else if (key === "Escape" && ui.getState().dragging) ui.setState({ dragging: false, moving: new Map() });
-      else if (key === "Escape") store.getState().select({ nodes: new Set(), edges: new Set() });
+      else if (key === "Escape") {
+        ui.setState({ details: false });
+        store.getState().select({ nodes: new Set(), edges: new Set() });
+      }
       else if (onCanvas && ARROWS[key]) done = nudge(ARROWS[key], event.shiftKey ? BIG_STEP : STEP);
       else if (onCanvas && (key === "Enter" || key === " ") && !target.closest(PRESSABLE)) done = open(key, target);
       else return;

@@ -15,6 +15,8 @@ export interface CanvasUi {
   moving: ReadonlyMap<string, Point>;
   /** Whether the pointer is moving nodes. */
   dragging: boolean;
+  /** Whether the model's name and description were asked for, which shows them while nothing is selected. */
+  details: boolean;
   /** The edge that has the keyboard's focus. */
   focusedEdge: string | null;
   /** The node a connection being drawn would end on. */
@@ -28,6 +30,7 @@ export function createUi() {
     asking: false,
     moving: new Map(),
     dragging: false,
+    details: false,
     focusedEdge: null,
     target: null,
   }));

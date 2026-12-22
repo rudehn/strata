@@ -38,7 +38,8 @@ async function open(page: Page, seed: Seeding, operations: Operation[] = SHOP): 
 
 const node = (page: Page, name: string) => page.getByRole("group", { name: `${name}, service`, exact: true });
 const connection = (page: Page, ends: string) => page.getByRole("group", { name: `Connection from ${ends}` });
-const nameField = (page: Page) => page.getByRole("textbox", { name: "Name" });
+// The one in the node, not the panel's.
+const nameField = (page: Page) => page.locator(".react-flow").getByRole("textbox", { name: "Name" });
 const status = (page: Page) => page.getByRole("main").getByRole("status");
 /** The dialog that asks before a deletion. A toast is a dialog too. */
 const question = (page: Page) => page.getByRole("dialog", { name: /^Delete .*\?$/ });

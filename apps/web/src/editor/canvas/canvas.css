@@ -155,3 +155,21 @@
     box-shadow: none;
   }
 }
+
+/* A textarea of one line as tall as the small inputs and buttons beside it, its text in the middle. */
+@layer utilities {
+  textarea.strata-small {
+    --pad: calc((var(--control-height-compact) - var(--control-line-height) - 2 * var(--control-border-width)) / 2);
+    --textarea-chrome: calc(2 * var(--pad) + 2 * var(--control-border-width));
+    padding-block: var(--pad);
+  }
+}
+
+/* A property's name reads as a label until it is pointed at or typed in. */
+@layer utilities {
+  .strata-quiet:not(:hover, :focus, [aria-invalid="true"]) {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+}

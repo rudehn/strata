@@ -37,6 +37,12 @@ const addEdge = (n: number, source: number, target: number): Operation => ({
 });
 const rename = (n: number, name: string): Operation => ({ op: "updateNode", id: id(n), set: { name } });
 
+const describeAs = (n: number, description: string): Operation => ({
+  op: "updateNode",
+  id: id(n),
+  set: { description },
+});
+
 const stores: EditorStore[] = [];
 let server: ReturnType<typeof modelServer>;
 
@@ -587,6 +593,85 @@ describe("a disposed editor", () => {
     void a.state.refresh();
     expect(listen).not.toHaveBeenCalled();
     expect(a.tab.reads).toBe(0);
+  });
+});
+
+describe("edits from one visit to a field", () => {
+  it("are undone and redone in one step, however many saves they took", async () => {
+    seed(addNode(1));
+    const a = open();
+    const visit = {};
+
+    for (const description of ["The", "The public", "The public API"]) {
+      expect(a.state.edit("Edit the description", [describeAs(1, description)], visit)).toBeNull();
+      await settle();
+    }
+
+    expect(server.log).toHaveLength(4);
+    expect(await a.state.undo()).toEqual([]);
+    expect(server.graph.nodes.get(id(1))?.description).toBe("");
+    expect(a.state.canUndo).toBe(false);
+    expect(await a.state.redo()).toEqual([]);
+    expect(server.graph.nodes.get(id(1))?.description).toBe("The public API");
+  });
+
+  it("are one step though none has been answered yet", async () => {
+    seed(addNode(1));
+    const a = open();
+    a.tab.offline = true;
+    const visit = {};
+    a.state.edit("Rename", [rename(1, "A")], visit);
+    a.state.edit("Rename", [rename(1, "AB")], visit);
+
+    void a.state.undo();
+    expect(a.name(1)).toBe("Node 1");
+    a.tab.offline = false;
+    await settle(20_000);
+
+    expect(server.graph.nodes.get(id(1))?.name).toBe("Node 1");
+    expect(a.state.saveState).toBe("saved");
+  });
+
+  it("stay apart from those of another visit, and of another kind of change", async () => {
+    seed(addNode(1));
+    const a = open();
+    a.state.edit("Rename", [rename(1, "A")], {});
+    a.state.edit("Rename", [rename(1, "B")], {});
+    a.state.edit("Rename", [rename(1, "C")]);
+    await settle();
+
+    await a.state.undo();
+    expect(a.name(1)).toBe("B");
+    await a.state.undo();
+    expect(a.name(1)).toBe("A");
+  });
+
+  it("leave nothing to undo when the field ends as it began", async () => {
+    seed(addNode(1));
+    const a = open();
+    const visit = {};
+    a.state.edit("Rename", [rename(1, "A")], visit);
+    a.state.edit("Rename", [rename(1, "Node 1")], visit);
+
+    expect(a.state.canUndo).toBe(false);
+    await settle();
+    expect(a.state.canUndo).toBe(false);
+    expect(a.name(1)).toBe("Node 1");
+  });
+
+  it("keep what the server took when it refuses a later one", async () => {
+    seed(addNode(1));
+    const a = open();
+    const visit = {};
+    a.state.edit("Rename", [rename(1, "A")], visit);
+    await settle();
+    a.tab.refuse = new ApiError(422, "not-found", "No.");
+    a.state.edit("Rename", [rename(1, "AB")], visit);
+    await settle();
+
+    expect(a.name(1)).toBe("A");
+    expect(await a.state.undo()).toEqual([]);
+    expect(a.name(1)).toBe("Node 1");
   });
 });
 

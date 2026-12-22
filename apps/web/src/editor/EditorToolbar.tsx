@@ -1,5 +1,5 @@
 import { Button, cn, Toolbar, Tooltip, TooltipProvider } from "@rudehn/ui";
-import { Check, CloudOff, LoaderCircle, Maximize, Plus, Redo2, Undo2 } from "lucide-react";
+import { Check, CloudOff, LoaderCircle, Maximize, PanelRight, Plus, Redo2, Undo2 } from "lucide-react";
 import { Link } from "react-router";
 import { useStore } from "zustand";
 import { Mark } from "../shell/Mark.tsx";
@@ -17,12 +17,20 @@ const COMMAND = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
 
 /** The model's name, whether it is saved, and what can be done to it. */
 export function EditorToolbar({ commands }: { commands: Commands }) {
-  const { store } = useEditor();
+  const { store, ui } = useEditor();
+  const details = useStore(ui, (state) => state.details);
   const name = useStore(store, (state) => state.graph.name);
   const saveState = useStore(store, (state) => state.saveState);
   const canUndo = useStore(store, (state) => state.canUndo);
   const canRedo = useStore(store, (state) => state.canRedo);
   const { text, rest, icon: Icon } = SAVE_STATES[saveState];
+
+  /** Goes into the panel, or puts away the model's details if they are all it shows. */
+  function toggleDetails() {
+    const { nodes, edges } = store.getState().selection;
+    if (details && nodes.size + edges.size === 0) ui.setState({ details: false });
+    else commands.editDetails();
+  }
 
   return (
     <div className="flex items-center gap-x-4 border-b border-border bg-card px-4 py-2 max-sm:gap-x-2 max-sm:px-3 sm:flex-wrap sm:px-6">
@@ -74,6 +82,11 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
           <Tooltip content="Zoom to fit" shortcut="Shift+1" side="bottom">
             <Button variant="ghost" size="icon" aria-label="Zoom to fit" onClick={commands.fit}>
               <Maximize aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Edit details" shortcut="E" side="bottom">
+            <Button variant="ghost" size="icon" aria-label="Details" onClick={toggleDetails}>
+              <PanelRight aria-hidden="true" />
             </Button>
           </Tooltip>
         </Toolbar>
