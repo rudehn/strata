@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import type { Rect } from "./edgePaths.ts";
+import { freeSpot } from "./freeSpot.ts";
+
+const SIZE = { width: 184, height: 64 };
+const rect = (x: number, y: number): Rect => ({ x, y, ...SIZE });
+const near = (a: Rect, b: Rect) =>
+  a.x < b.x + b.width + 16 && b.x < a.x + a.width + 16 && a.y < b.y + b.height + 16 && b.y < a.y + a.height + 16;
+
+describe("a free place for a new node", () => {
+  it("is where it was wanted, if nothing is there", () => {
+    expect(freeSpot({ x: 400, y: 400 }, SIZE, [rect(0, 0)])).toEqual({ x: 400, y: 400 });
+  });
+
+  it("is otherwise the nearest one clear of every card by a margin, on the grid", () => {
+    const taken: Rect[] = [];
+    for (let column = -2; column <= 2; column++) {
+      for (let row = -2; row <= 2; row++) taken.push(rect(column * 208, row * 88));
+    }
+
+    for (let added = 0; added < 6; added++) {
+      const { x, y } = freeSpot({ x: 0, y: 0 }, SIZE, taken);
+      expect(taken.filter((other) => near(rect(x, y), other))).toEqual([]);
+      expect([x % 8, y % 8].map(Math.abs)).toEqual([0, 0]);
+      // Just outside the block of cards, not far away.
+      expect(Math.hypot(x, y)).toBeLessThan(700);
+      taken.push(rect(x, y));
+    }
+  });
+});

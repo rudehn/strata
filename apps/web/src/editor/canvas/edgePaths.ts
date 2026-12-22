@@ -10,11 +10,16 @@ export interface Rect {
 export interface EdgePath {
   /** For an SVG path's `d`. */
   path: string;
+  /** The middle of the line: where its name would go if nothing else were there. */
   labelX: number;
   labelY: number;
+  /** A point of the line, from 0 at its start to 1 at its end. */
+  at: (t: number) => Point;
+  /** Between the two ends, as the crow flies. */
+  chord: Point;
 }
 
-interface Point {
+export interface Point {
   x: number;
   y: number;
 }
@@ -43,22 +48,32 @@ function border(box: Rect, towards: Point, gap: number): Point {
 const write = ({ x, y }: Point) => `${round(x)},${round(y)}`;
 const round = (value: number) => Math.round(value * 100) / 100;
 
+const reachOf = (index: number) => LOOP + index * LOOP_STEP;
+
+/** How high above its node the loop with this number reaches. */
+export const loopHeight = (index: number) => reachOf(index) * 0.75;
+
+/** How far along the top of a node its loops stand. */
+export const loopMiddle = ({ x, width }: Rect) => x + Math.min(width / 4, 48);
+
 /**
  * A loop standing on the top of a node, towards its left, where edges seldom leave from. Each one before it makes it
  * wider and taller, so that they nest.
  */
-function loop({ x, y, width }: Rect, index: number): EdgePath {
-  const middle = x + Math.min(width / 4, 48);
+function loop(box: Rect, index: number): EdgePath {
+  const { y } = box;
+  const middle = loopMiddle(box);
   const half = LOOP_HALF + index * 10;
-  const reach = LOOP + index * LOOP_STEP;
   const start = { x: middle + half, y };
   const end = { x: middle - half, y: y - GAP };
-  const up = y - reach;
+  const up = y - reachOf(index);
+  const top = y - loopHeight(index);
   return {
     path: `M ${write(start)} C ${write({ x: middle + half * 2, y: up })} ${write({ x: middle - half * 2, y: up })} ${write(end)}`,
     labelX: middle,
-    // The top of the curve.
-    labelY: y - reach * 0.75,
+    labelY: top,
+    at: () => ({ x: middle, y: top }),
+    chord: { x: end.x - start.x, y: end.y - start.y },
   };
 }
 
@@ -79,11 +94,12 @@ export function edgePath(source: Rect, target: Rect, offset: number, self = fals
   const end = border(target, control, GAP);
   const line = offset === 0 ? `L ${write(end)}` : `Q ${write(control)} ${write(end)}`;
   const middle = offset === 0 ? { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 } : control;
-  return {
-    path: `M ${write(start)} ${line}`,
-    labelX: (start.x + 2 * middle.x + end.x) / 4,
-    labelY: (start.y + 2 * middle.y + end.y) / 4,
-  };
+  const at = (t: number) => ({
+    x: (1 - t) ** 2 * start.x + 2 * t * (1 - t) * middle.x + t ** 2 * end.x,
+    y: (1 - t) ** 2 * start.y + 2 * t * (1 - t) * middle.y + t ** 2 * end.y,
+  });
+  const { x: labelX, y: labelY } = at(0.5);
+  return { path: `M ${write(start)} ${line}`, labelX, labelY, at, chord: { x: end.x - start.x, y: end.y - start.y } };
 }
 
 /** The offset of every edge: those between the same two nodes are spread about the straight line between them. */
@@ -98,6 +114,8 @@ export function fanOut(edges: Iterable<{ id: string; sourceId: string; targetId:
   }
   const offsets = new Map<string, number>();
   for (const group of groups.values()) {
+    // By id: the order edges are read in changes, and with it which would pass where.
+    group.sort((a, b) => (a.id < b.id ? -1 : 1));
     for (const [index, { id, sourceId, targetId }] of group.entries()) {
       if (sourceId === targetId) offsets.set(id, index);
       // An edge's own left is the other's right when they run opposite ways.

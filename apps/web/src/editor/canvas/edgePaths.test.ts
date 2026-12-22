@@ -55,6 +55,15 @@ describe("edge paths", () => {
     expect(second!.labelY).toBeLessThan(first!.labelY - 12);
   });
 
+  it("keep parallel edges and loops in their places whatever order they are read in", () => {
+    const edges = [edge("1", "a", "b"), edge("2", "b", "a"), edge("3", "a", "b"), edge("4", "a", "a"), edge("5", "a", "a")];
+    const sorted = [...fanOut(edges)].sort();
+
+    for (const shuffled of [edges.toReversed(), [edges[2]!, edges[4]!, edges[0]!, edges[3]!, edges[1]!]]) {
+      expect([...fanOut(shuffled)].sort()).toEqual(sorted);
+    }
+  });
+
   it("number each self-edge of a node in turn", () => {
     expect([...fanOut([edge("1", "a", "a"), edge("2", "a", "a")]).values()]).toEqual([0, 1]);
   });
