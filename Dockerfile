@@ -14,8 +14,8 @@ COPY e2e/package.json e2e/
 
 FROM manifests AS web
 # The @rudehn/* packages come from GitHub Packages. The token is a build secret, there for this step alone and never
-# written to a layer.
-RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN,required=true npm ci --workspace @strata/web
+# written to a layer. No package's own script runs, so none can use it: the job that builds can publish packages.
+RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN,required=true npm ci --ignore-scripts --workspace @strata/web
 COPY tsconfig.base.json ./
 COPY packages/core packages/core
 COPY apps/web apps/web
@@ -23,7 +23,7 @@ RUN npm run build --workspace @strata/web
 
 FROM manifests AS server-dependencies
 # npm nests a package under a workspace only when versions clash, so those folders may well not be there.
-RUN npm ci --omit=dev --workspace @strata/server && mkdir -p apps/server/node_modules packages/core/node_modules
+RUN npm ci --ignore-scripts --omit=dev --workspace @strata/server && mkdir -p apps/server/node_modules packages/core/node_modules
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production

@@ -43,7 +43,7 @@ That stops a web page open in your browser from driving it, and is not a substit
 ## Run it with Docker Compose
 
 The image is `ghcr.io/rudehn/strata`, for amd64 and arm64.
-If the package is private to you, run `docker login ghcr.io` first.
+If pulling it is refused, run `docker login ghcr.io` with a token that can read packages.
 
 Save this as `compose.yaml`:
 
@@ -54,7 +54,7 @@ services:
     image: ghcr.io/rudehn/strata:latest
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://strata:${POSTGRES_PASSWORD}@db:5432/strata
+      DATABASE_URL: postgres://strata:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/strata
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost:8080}
     ports:
       - "127.0.0.1:8080:8080"
@@ -70,7 +70,7 @@ services:
     environment:
       POSTGRES_USER: strata
       POSTGRES_DB: strata
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - data:/var/lib/postgresql/data
     healthcheck:
@@ -150,15 +150,34 @@ docker compose exec -T db pg_dump --username=strata --format=custom strata > str
 
 Keep copies somewhere other than the machine that runs Strata.
 
-To restore, replace the database with the contents of the file.
-Everything changed since the dump is lost.
+A dump can be restored by the version of Strata that made it or a newer one, not by an older one.
+Everything changed since the dump was made is lost.
+
+To restore, put `strata.dump` next to `compose.yaml`.
+On a new machine, make `.env` first, as above; the password need not be the old one.
+Then run these as one command.
+The dump is read into a second database, which takes the place of the first only once all of it has been read.
 
 ```sh
-docker compose stop app
-docker compose exec -T db dropdb --username=strata --force strata
-docker compose exec -T db createdb --username=strata strata
-docker compose exec -T db pg_restore --username=strata --dbname=strata --single-transaction < strata.dump
-docker compose start app
+docker compose up -d --wait db &&
+docker compose stop app &&
+docker compose exec -T db dropdb --username=strata --if-exists --force strata_restore &&
+docker compose exec -T db createdb --username=strata strata_restore &&
+docker compose exec -T db pg_restore --username=strata --dbname=strata_restore --single-transaction < strata.dump &&
+docker compose exec -T db dropdb --username=strata --if-exists --force strata_old &&
+docker compose exec -T db psql --username=strata --dbname=postgres --set=ON_ERROR_STOP=1 \
+  --command='ALTER DATABASE strata RENAME TO strata_old; ALTER DATABASE strata_restore RENAME TO strata' &&
+docker compose up -d --wait app
+```
+
+If a step fails, the ones after it do not run.
+When the dump cannot be read, your data is as it was, and `docker compose up -d` starts Strata again.
+
+The data from before a restore stays in the database `strata_old` until the next restore.
+Once you are happy with the result, this removes it:
+
+```sh
+docker compose exec -T db dropdb --username=strata strata_old
 ```
 
 **After a restore, restart the server and reload every open tab.**
