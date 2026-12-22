@@ -55,8 +55,8 @@ function NoModel({ id, notice }: { id: string; notice?: string }) {
       {trashed ? (
         <Missing
           title="This model is in the trash"
-          description={`${notice ?? "It has been deleted."} It can be restored from the trash for ${TRASH_DAYS} days after it was deleted.`}
-          action={<Button render={<Link to="/trash" />}>Open the trash</Button>}
+          description={`${notice ? `${notice} ` : ""}A deleted model can be restored for ${TRASH_DAYS}\u00a0days.`}
+          action={<Button variant="primary" render={<Link to="/trash" />}>Open the trash</Button>}
         />
       ) : (
         <Missing title="There is no such model" description={notice ?? "It may have been deleted, or the address may be wrong."} />

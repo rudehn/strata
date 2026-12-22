@@ -110,7 +110,7 @@ describe("EditorPage", () => {
     show(`/models/${MODEL}`);
 
     expect(await screen.findByRole("heading", { name: "This model is in the trash" })).toBeVisible();
-    expect(screen.getByText(/It can be restored from the trash for 30 days/)).toBeVisible();
+    expect(screen.getByText(/A deleted model can be restored for 30 days/)).toBeVisible();
     expect(screen.getByRole("link", { name: "Open the trash" })).toHaveAttribute("href", "/trash");
   });
 
