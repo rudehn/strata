@@ -1,4 +1,5 @@
-// The app under test: one server process and one Postgres container, each on a free port.
+// The app under test: one server and one Postgres container, each on a free port. The server is a process running
+// from this checkout, or the container image that STRATA_IMAGE names, run as locked down as it is meant to be.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
@@ -7,11 +8,13 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import pg from "pg";
+import { Network } from "testcontainers";
 
 /** A made-up name, which the browser is told leads to this machine. */
 export const TEST_HOST = "strata.test";
 const SERVER = fileURLToPath(new URL("../apps/server/src/main.ts", import.meta.url));
-const DIE_WITH_PARENT = new URL("die-with-parent.ts", import.meta.url).href;
+const DIE_WITH_PARENT = new URL("die-with-parent.ts", import.meta.url);
+const IMAGE = process.env.STRATA_IMAGE;
 
 export interface Stack {
   url: string;
@@ -32,16 +35,59 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+/** What to run for the server, and with what environment. It runs until it is sent SIGTERM. */
+interface Command {
+  file: string;
+  args: string[];
+  env?: NodeJS.ProcessEnv;
+}
+
+const serverSettings = (databaseUrl: string, port: number) => ({
+  DATABASE_URL: databaseUrl,
+  PORT: String(port),
+  ALLOWED_HOSTS: `localhost:${port},${TEST_HOST}:${port}`,
+});
+
+/** The server from this checkout, which serves the web app built in it. */
+function fromCheckout(databaseUrl: string, port: number): Command {
+  return {
+    file: process.execPath,
+    args: ["--import", DIE_WITH_PARENT.href, SERVER],
+    env: { ...process.env, ...serverSettings(databaseUrl, port) },
+  };
+}
+
 /**
- * Runs the server from this checkout, which serves the web app built in it. To test a container image instead,
- * replace this with one that runs the image with the same settings.
+ * The image's own command and health check, on a network with the database. Only what closes the server with this
+ * process is added.
  */
-async function startServer(databaseUrl: string, port: number): Promise<() => Promise<void>> {
-  const server = spawn(process.execPath, ["--import", DIE_WITH_PARENT, SERVER], {
-    env: { ...process.env, DATABASE_URL: databaseUrl, PORT: String(port), ALLOWED_HOSTS: `localhost:${port},${TEST_HOST}:${port}` },
-    // Nothing is sent down the first pipe: it is there to close when this process goes.
-    stdio: ["pipe", "pipe", "inherit"],
-  });
+function fromImage(image: string, network: string, databaseUrl: string, port: number): Command {
+  const settings = {
+    ...serverSettings(databaseUrl, port),
+    NODE_OPTIONS: "--import=/harness/die-with-parent.ts",
+  };
+  return {
+    file: "docker",
+    args: [
+      "run",
+      "--rm",
+      // Keeps the pipe to this process open inside the container. Signals sent to this command reach the server.
+      "--interactive",
+      "--read-only",
+      "--cap-drop=ALL",
+      "--security-opt=no-new-privileges",
+      `--network=${network}`,
+      `--publish=127.0.0.1:${port}:${port}`,
+      `--volume=${fileURLToPath(DIE_WITH_PARENT)}:/harness/die-with-parent.ts:ro`,
+      ...Object.entries(settings).map(([name, value]) => `--env=${name}=${value}`),
+      image,
+    ],
+  };
+}
+
+async function startServer({ file, args, env }: Command): Promise<() => Promise<void>> {
+  // Nothing is sent down the first pipe: it is there to close when this process goes.
+  const server = spawn(file, args, { env, stdio: ["pipe", "pipe", "inherit"] });
   const exited = once(server, "exit");
   const listening = new Promise<void>((resolve) => {
     createInterface({ input: server.stdout }).on("line", (line) => {
@@ -56,15 +102,23 @@ async function startServer(databaseUrl: string, port: number): Promise<() => Pro
   ]);
   return async () => {
     server.kill("SIGTERM");
-    await exited;
+    const [code, signal] = (await exited) as [number | null, NodeJS.Signals | null];
+    if (code !== 0) throw new Error(`The server did not stop cleanly: code ${String(code)}, signal ${String(signal)}.`);
   };
 }
 
 export async function startStack(): Promise<Stack> {
-  const container = await new PostgreSqlContainer("postgres:16.15-alpine").start();
+  const network = IMAGE ? await new Network().start() : undefined;
+  const postgres = new PostgreSqlContainer("postgres:16.15-alpine");
+  if (network) postgres.withNetwork(network).withNetworkAliases("database");
+  const container = await postgres.start();
   const database = new pg.Client({ connectionString: container.getConnectionUri() });
   const port = await freePort();
-  const stopServer = await startServer(container.getConnectionUri(), port);
+  // A server in a container reaches the database across their network, not through this machine.
+  const inNetwork = `postgres://${container.getUsername()}:${container.getPassword()}@database:5432/${container.getDatabase()}`;
+  const stopServer = await startServer(
+    IMAGE && network ? fromImage(IMAGE, network.getName(), inNetwork, port) : fromCheckout(container.getConnectionUri(), port),
+  );
   await database.connect();
   return {
     url: `http://localhost:${port}`,
@@ -76,6 +130,7 @@ export async function startStack(): Promise<Stack> {
       await database.end();
       await stopServer();
       await container.stop();
+      await network?.stop();
     },
   };
 }

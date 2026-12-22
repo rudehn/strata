@@ -12,7 +12,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   // Not a speed limit, which perf.config.ts is for: a save can take several seconds on a busy machine.
   expect: { timeout: 15_000 },
-  reporter: [["list"]],
+  // A failed run on a CI machine leaves a report to open, with the traces in it.
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
   use: {
     ...devices["Desktop Chrome"],
     trace: "retain-on-failure",

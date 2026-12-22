@@ -1,0 +1,15 @@
+# Only what the image is made from.
+*
+!package.json
+!package-lock.json
+!.npmrc
+!tsconfig.base.json
+!apps
+!packages
+!e2e/package.json
+**/node_modules
+**/dist
+# Tests and what only they use.
+**/*.test.ts
+**/*.test.tsx
+**/test[A-Z]*.ts
