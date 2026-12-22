@@ -59,7 +59,8 @@ export const LIMITS = {
   properties: 100,
 };
 
-const BATCH_LIMIT = 5_000;
+// Undoing the removal of a model at the target size takes about 30,000 operations.
+const BATCH_LIMIT = 50_000;
 
 export const DEFAULT_NODE_SIZE = { width: 184, height: 64 };
 

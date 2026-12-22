@@ -1,4 +1,12 @@
-import type { GraphEdge, GraphNode, Operation } from "./index.ts";
+import { applyBatch } from "./index.ts";
+import type { Graph, GraphEdge, GraphNode, Operation } from "./index.ts";
+
+/** Applies a batch that the test expects to succeed. */
+export function applied(graph: Graph, operations: Operation[]) {
+  const result = applyBatch(graph, operations);
+  if (!result.ok) throw new Error(result.error.message);
+  return result;
+}
 
 /** A made-up but valid id, stable for a given number. */
 export const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;

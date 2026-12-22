@@ -67,12 +67,12 @@ describe("limits", () => {
     expect(accepts(addNodeWith({ properties: manyProperties(LIMITS.properties + 1) }))).toBe(false);
   });
 
-  it("holds a batch to 1 to 5,000 operations", () => {
+  it("holds a batch to 1 to 50,000 operations", () => {
     const batch = (length: number) => Array.from({ length }, () => ({ op: "removeNode", id: id(1) }));
     expect(batchSchema.safeParse(batch(0)).success).toBe(false);
     expect(batchSchema.safeParse(batch(1)).success).toBe(true);
-    expect(batchSchema.safeParse(batch(5000)).success).toBe(true);
-    expect(batchSchema.safeParse(batch(5001)).success).toBe(false);
+    expect(batchSchema.safeParse(batch(50_000)).success).toBe(true);
+    expect(batchSchema.safeParse(batch(50_001)).success).toBe(false);
   });
 });
 

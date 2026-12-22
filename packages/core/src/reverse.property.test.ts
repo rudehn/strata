@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { edge, id, node } from "./testFixtures.ts";
-import { applyBatch, emptyGraph, planReversal } from "./index.ts";
+import { applied, edge, id, node } from "./testFixtures.ts";
+import { applyBatch, batchSchema, emptyGraph, planReversal } from "./index.ts";
 import type { Graph, Operation, PropertyValue } from "./index.ts";
 
 // The pools are small so that a batch often meets the same thing again, including adding and removing it.
@@ -99,10 +99,35 @@ function batch(start: Graph, wishes: Wish[]) {
   return applied(start, operations);
 }
 
-function applied(graph: Graph, operations: Operation[]) {
-  const result = applyBatch(graph, operations);
-  if (!result.ok) throw new Error(result.error.message);
-  return result;
+// Every field by its path, such as `node:<id>:properties.p`. A field that is absent has no entry.
+function fieldsOf({ name, description, nodes, edges }: Graph): Map<string, unknown> {
+  const fields = new Map<string, unknown>([
+    ["model:name", name],
+    ["model:description", description],
+  ]);
+  for (const [entity, records] of [["node", nodes], ["edge", edges]] as const) {
+    for (const record of records.values()) {
+      const { properties, ...plain } = record;
+      for (const [field, value] of Object.entries(plain)) fields.set(`${entity}:${record.id}:${field}`, value);
+      for (const [key, value] of Object.entries(properties)) fields.set(`${entity}:${record.id}:properties.${key}`, value);
+    }
+  }
+  return fields;
+}
+
+const differ = (a: Map<string, unknown>, b: Map<string, unknown>, path: string): boolean =>
+  JSON.stringify(a.get(path)) !== JSON.stringify(b.get(path));
+
+/** What the reversal lost of the edits that followed the change: nothing, if it is safe. */
+function overwritten(changed: Graph, current: Graph, undone: Graph): string[] {
+  const [left, edited, after] = [changed, current, undone].map(fieldsOf) as [
+    Map<string, unknown>,
+    Map<string, unknown>,
+    Map<string, unknown>,
+  ];
+  return [...new Set([...left.keys(), ...edited.keys()])].filter(
+    (path) => differ(left, edited, path) && differ(after, edited, path),
+  );
 }
 
 const graphs = fc.array(wish, { minLength: 10, maxLength: 60, size: "max" }).map((wishes) => batch(emptyGraph("Shop"), wishes).graph);
@@ -136,6 +161,8 @@ describe("planReversal, for any graph and any change", () => {
         const undo = planReversal(current, change.effects);
         const undone = applied(current, undo.operations);
 
+        expect(overwritten(change.graph, current, undone.graph)).toEqual([]);
+        if (undo.operations.length > 0) expect(batchSchema.safeParse(undo.operations).success).toBe(true);
         // What could be reversed is done, so asking again finds nothing more to do.
         if (undo.conflicts.length === 0) {
           expect(planReversal(undone.graph, change.effects).operations).toEqual([]);

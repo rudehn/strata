@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addEdge, addNode, edge, id, node } from "./testFixtures.ts";
+import { addEdge, addNode, applied, edge, id, node } from "./testFixtures.ts";
 import { LIMITS, applyBatch, emptyGraph } from "./index.ts";
 import type { Graph, Operation, Properties, PropertyValue } from "./index.ts";
-
-function applied(graph: Graph, operations: Operation[]) {
-  const result = applyBatch(graph, operations);
-  if (!result.ok) throw new Error(result.error.message);
-  return result;
-}
 
 /** Everything in a graph, down to each property, to show that nothing changed it. */
 const snapshot = (graph: Graph) => JSON.stringify([graph.name, graph.description, [...graph.nodes], [...graph.edges]]);

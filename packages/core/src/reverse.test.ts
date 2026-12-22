@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addEdge, addNode, edge, id, node } from "./testFixtures.ts";
-import { LIMITS, applyBatch, emptyGraph, planReversal } from "./index.ts";
+import { addEdge, addNode, applied, edge, id, node } from "./testFixtures.ts";
+import { LIMITS, emptyGraph, planReversal } from "./index.ts";
 import type { Graph, Operation, Properties } from "./index.ts";
-
-function applied(graph: Graph, operations: Operation[]) {
-  const result = applyBatch(graph, operations);
-  if (!result.ok) throw new Error(result.error.message);
-  return result;
-}
 
 const build = (...operations: Operation[]) => applied(emptyGraph("Shop"), operations).graph;
 
@@ -173,6 +167,42 @@ describe("planReversal", () => {
 
     expect(result.operations).toEqual([]);
     expect(result.conflicts).toEqual([{ entity: "node", id: id(2), reason: "changed" }]);
+  });
+
+  // Positions are relative to the parent, so an old position means nothing under another one.
+  describe("leaves a node's position alone when it cannot put back its parent", () => {
+    const relocate = (n: number, parent: number | null, x: number, y: number): Operation => ({
+      op: "updateNode",
+      id: id(n),
+      set: { parentId: parent === null ? null : id(parent), x, y },
+    });
+
+    it("because the node has moved again", () => {
+      const graph = build(addNode(1), addNode(2), addNode(3), addNode(4, { parentId: id(1), x: 1, y: 2 }));
+
+      const result = reversal(graph, [relocate(4, 2, 30, 40)], [move(4, 3)]);
+
+      expect(result.conflicts).toEqual([{ entity: "node", id: id(4), reason: "changed" }]);
+      expect(result.operations).toEqual([]);
+    });
+
+    it("because the old parent has gone", () => {
+      const graph = build(addNode(1), addNode(2, { parentId: id(1), x: 1, y: 2 }));
+
+      const result = reversal(graph, [relocate(2, null, 30, 40)], [remove(1)]);
+
+      expect(result.conflicts).toEqual([{ entity: "node", id: id(2), reason: "missing" }]);
+      expect(result.operations).toEqual([]);
+    });
+
+    it("because moving back would make a loop", () => {
+      const graph = build(addNode(1), addNode(2, { parentId: id(1), x: 1, y: 2 }));
+
+      const result = reversal(graph, [relocate(2, null, 30, 40)], [move(1, 2)]);
+
+      expect(result.conflicts).toEqual([{ entity: "node", id: id(2), reason: "changed" }]);
+      expect(result.operations).toEqual([]);
+    });
   });
 
   it("reports missing for an edge or a node whose other end or parent no longer exists", () => {

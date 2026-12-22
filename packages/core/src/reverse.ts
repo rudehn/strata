@@ -5,6 +5,7 @@ import type { Graph, GraphEdge, GraphNode, Operation, PropertyPatch } from "./sc
 export interface Conflict {
   entity: "node" | "edge" | "model";
   id: string;
+  // "changed" also covers a move that would now make a loop, and properties that would now exceed the limit.
   reason: "changed" | "has-contents" | "has-edges" | "missing";
 }
 
@@ -182,6 +183,7 @@ class Reversal {
       else this.#restoredEdges.set(id, record as GraphEdge);
     } else {
       const edit: Fields = new Map();
+      let parentChanged = false;
       for (const name of namesIn(before, after)) {
         const was = valueOf(before, name);
         const became = valueOf(after, name);
@@ -191,12 +193,21 @@ class Reversal {
           return;
         }
         if (same(valueOf(now, name), became)) edit.set(name, was);
-        else if (!same(valueOf(now, name), was)) this.#conflict(entity, id, "changed");
+        else if (!same(valueOf(now, name), was)) {
+          this.#conflict(entity, id, "changed");
+          if (name === "parentId") parentChanged = true;
+        }
       }
+      if (parentChanged) this.#leaveInPlace(edit);
       if (entity === "model") this.#modelEdit = edit;
       else if (entity === "node") this.#nodeEdits.set(id, edit);
       else this.#edgeEdits.set(id, edit);
     }
+  }
+
+  // A position is relative to the parent, so it goes back only where the parent does.
+  #leaveInPlace(edit: Fields): void {
+    for (const field of ["parentId", "x", "y"]) edit.delete(field);
   }
 
   #willHaveNode(id: string): boolean {
@@ -231,7 +242,7 @@ class Reversal {
     for (const [id, edit] of this.#nodeEdits) {
       const parentId = edit.get("parentId") as string | null | undefined;
       if (!parentId || this.#willHaveNode(parentId)) continue;
-      edit.delete("parentId");
+      this.#leaveInPlace(edit);
       this.#conflict("node", id, "missing");
     }
   }
@@ -244,7 +255,7 @@ class Reversal {
       dropped = false;
       for (const [id, edit] of this.#nodeEdits) {
         if (!edit.has("parentId") || !this.#isInsideItself(id)) continue;
-        edit.delete("parentId");
+        this.#leaveInPlace(edit);
         this.#conflict("node", id, "changed");
         dropped = true;
       }
