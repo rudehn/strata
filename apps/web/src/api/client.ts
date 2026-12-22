@@ -81,7 +81,6 @@ async function request<T>(
 const model = (id: string) => `/models/${encodeURIComponent(id)}`;
 
 export const api = {
-  health: () => request<{ status: string }>("GET", "/health"),
   listModels: () => request<ModelSummary[]>("GET", "/models"),
   listTrash: () => request<ModelSummary[]>("GET", "/trash"),
   createModel: (body: CreateModelRequest) => request<ModelSummary>("POST", "/models", body),

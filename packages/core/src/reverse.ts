@@ -1,6 +1,7 @@
 import type { Effect } from "./apply.ts";
 import { LIMITS } from "./schema.ts";
 import type { Graph, GraphEdge, GraphNode, Operation, PropertyPatch } from "./schema.ts";
+import { sameValue } from "./sameValue.ts";
 
 export interface Conflict {
   entity: "node" | "edge" | "model";
@@ -37,19 +38,12 @@ function recordOf(fields: Fields): { set: Record<string, unknown>; properties: P
   return { set: Object.fromEntries(set), properties: Object.fromEntries(properties) as PropertyPatch };
 }
 
-function same(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  const [left, right] = [a, b] as { kind: unknown; value: unknown }[];
-  return left?.kind === right?.kind && left?.value === right?.value;
-}
-
 const valueOf = (fields: Fields, name: string): unknown => fields.get(name) ?? null;
 
 const namesIn = (a: Fields, b: Fields): Set<string> => new Set([...a.keys(), ...b.keys()]);
 
 const sameFields = (a: Fields, b: Fields): boolean =>
-  [...namesIn(a, b)].every((name) => same(valueOf(a, name), valueOf(b, name)));
+  [...namesIn(a, b)].every((name) => sameValue(valueOf(a, name), valueOf(b, name)));
 
 /** What one change did to one thing, from just before it to just after it. */
 interface History {
@@ -187,13 +181,13 @@ class Reversal {
       for (const name of namesIn(before, after)) {
         const was = valueOf(before, name);
         const became = valueOf(after, name);
-        if (same(was, became)) continue;
+        if (sameValue(was, became)) continue;
         if (!now) {
           this.#conflict(entity, id, "missing");
           return;
         }
-        if (same(valueOf(now, name), became)) edit.set(name, was);
-        else if (!same(valueOf(now, name), was)) {
+        if (sameValue(valueOf(now, name), became)) edit.set(name, was);
+        else if (!sameValue(valueOf(now, name), was)) {
           this.#conflict(entity, id, "changed");
           if (name === "parentId") parentChanged = true;
         }

@@ -38,20 +38,18 @@ describe("api", () => {
 
   it("reads and deletes by the model's address", async () => {
     const sent = fakeServer({
-      "GET /api/health": { body: { status: "ok" } },
       "GET /api/models": { body: [summary()] },
       "GET /api/trash": { body: [] },
       "GET /api/models/a%2Fb": { body: {} },
       "DELETE /api/models/m1": { status: 204 },
     });
 
-    await api.health();
     expect(await api.listModels()).toEqual([summary()]);
     await api.listTrash();
     await api.getModel("a/b");
     await api.deleteModel("m1");
 
-    expect(sent).toHaveLength(5);
+    expect(sent).toHaveLength(4);
   });
 
   it("throws what the server says went wrong", async () => {

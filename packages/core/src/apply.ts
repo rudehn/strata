@@ -1,6 +1,7 @@
 import { GraphIndex } from "./impact.ts";
 import { LIMITS } from "./schema.ts";
 import type { Graph, GraphEdge, GraphNode, Operation, Properties, PropertyPatch } from "./schema.ts";
+import { sameValue } from "./sameValue.ts";
 
 export type Effect =
   // A node or edge that was added (before is null) or removed (after is null).
@@ -184,7 +185,7 @@ class Draft {
     const after = new Map(Object.entries(properties));
     for (const [key, value] of Object.entries(patch)) {
       const before = after.get(key) ?? null;
-      if (before?.kind === value?.kind && before?.value === value?.value) continue;
+      if (sameValue(before, value)) continue;
       const copy = value && { ...value };
       if (copy) after.set(key, copy);
       else after.delete(key);

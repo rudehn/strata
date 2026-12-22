@@ -1,5 +1,6 @@
 // What the editor needs of graphs beyond what core does with them.
-import type { Graph, GraphEdge, GraphNode, ModelDocument, PropertyValue } from "@strata/core";
+import { sameValue } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, ModelDocument } from "@strata/core";
 
 export function graphOf({ name, description, nodes, edges }: ModelDocument): Graph {
   return {
@@ -17,12 +18,10 @@ function sameRecord<T extends GraphNode | GraphEdge>(a: T, b: T): boolean {
     const keys = Object.keys(a.properties);
     return (
       keys.length === Object.keys(b.properties).length &&
-      keys.every((key) => sameValue(a.properties[key]!, b.properties[key]))
+      keys.every((key) => sameValue(a.properties[key], b.properties[key]))
     );
   });
 }
-
-const sameValue = (a: PropertyValue, b: PropertyValue | undefined) => a.kind === b?.kind && a.value === b.value;
 
 function keepRecords<T extends GraphNode | GraphEdge>(
   previous: ReadonlyMap<string, T>,

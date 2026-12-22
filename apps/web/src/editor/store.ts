@@ -1,4 +1,4 @@
-import { applyBatch, batchSchema, LIMITS, planReversal } from "@strata/core";
+import { applyBatch, batchSchema, LIMITS, planReversal, sameValue } from "@strata/core";
 import type { Conflict, Effect, ErrorCode, Graph, ModelDocument, Operation, OperationError } from "@strata/core";
 import { createStore } from "zustand/vanilla";
 import type { StoreApi } from "zustand/vanilla";
@@ -87,13 +87,6 @@ interface Entry {
 const effectsOf = ({ parts }: Entry) => parts.flatMap(({ effects }) => effects);
 
 type Change = Extract<Effect, { field: string }>;
-
-const sameValue = (a: unknown, b: unknown): boolean => {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  const [left, right] = [a, b] as { kind: unknown; value: unknown }[];
-  return left!.kind === right!.kind && left!.value === right!.value;
-};
 
 const fieldOf = ({ entity, id, field }: Change) => `${entity}:${id}:${field}`;
 

@@ -12,7 +12,7 @@ The batch and request limits were raised from 5,000 operations and 10 MB to 50,0
 The browser applies a batch of operations at once and queues it; the server applies the same batch with the same code inside a transaction and stores what changed.
 One Node process serves the API and the built web app, with Postgres behind it.
 
-**Tech Stack:** Node 24, TypeScript, npm workspaces, Zod, Hono, Kysely with `pg`, Postgres 16, React 19, Vite, Tailwind 4, React Flow, Zustand, TanStack Query, React Router, Vitest, fast-check, Testcontainers, Playwright.
+**Tech Stack:** Node 24, TypeScript, npm workspaces, Zod, Hono, Kysely with `pg`, Postgres 16, React 19, Vite, Tailwind 4, React Flow, Zustand, React Router, Vitest, fast-check, Testcontainers, Playwright.
 
 **Spec:** `docs/superpowers/specs/2026-12-21-strata-design.md`
 
