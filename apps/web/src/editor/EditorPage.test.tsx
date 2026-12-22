@@ -35,14 +35,14 @@ describe("EditorPage", () => {
     render(
       <StrictMode>
         <ToastProvider>
-        <MemoryRouter initialEntries={[`/models/${MODEL}`]}>
-          <Link to="/">Away</Link>
-          <Link to={`/models/${MODEL}`}>Back</Link>
-          <Routes>
-            <Route path="/" element={<p>Elsewhere</p>} />
-            <Route path="/models/:id" element={<EditorPage />} />
-          </Routes>
-        </MemoryRouter>
+          <MemoryRouter initialEntries={[`/models/${MODEL}`]}>
+            <Link to="/">Away</Link>
+            <Link to={`/models/${MODEL}`}>Back</Link>
+            <Routes>
+              <Route path="/" element={<p>Elsewhere</p>} />
+              <Route path="/models/:id" element={<EditorPage />} />
+            </Routes>
+          </MemoryRouter>
         </ToastProvider>
       </StrictMode>,
     );
