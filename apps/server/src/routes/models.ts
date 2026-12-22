@@ -67,11 +67,12 @@ export function modelRoutes(store: ModelStore): Hono {
     .get("/models/:id", async (c) => {
       const model = await store.get(modelId(c));
       if (!model) throw noSuchModel();
-      const tag = `"${model.revision}"`;
+      // Not the revision alone, which a restored backup comes to again with other contents.
+      const tag = `"${model.document.revision}-${model.updatedAt.getTime()}"`;
       c.header("ETag", tag);
       // Kept by the browser, but checked against the server before each use.
       c.header("Cache-Control", "no-cache");
-      return names(c.req.header("if-none-match"), tag) ? c.body(null, 304) : c.json(model);
+      return names(c.req.header("if-none-match"), tag) ? c.body(null, 304) : c.json(model.document);
     })
     .post("/models/:id/changes", async (c) => {
       const id = modelId(c);

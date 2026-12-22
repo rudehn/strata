@@ -15,6 +15,12 @@ import type { Kysely, Selectable } from "kysely";
 import { ping } from "../db/connect.ts";
 import type { Database, EdgeTable, ModelTable, NodeTable } from "../db/schema.ts";
 
+/** A model as read, with when it was last changed: restoring a backup takes the revision back, but not the clock. */
+export interface StoredModel {
+  document: ModelDocument;
+  updatedAt: Date;
+}
+
 export type ChangeResult =
   // The effects are what the batch did to the graph it was applied to, which may not be the one its sender had.
   | { status: "applied"; revision: number; effects: Effect[] }
@@ -197,19 +203,22 @@ export class ModelStore {
     return summaryOf(await insertModel(this.#db, name, description), 0, 0);
   }
 
-  async get(id: string): Promise<ModelDocument | null> {
+  async get(id: string): Promise<StoredModel | null> {
     if (!isId(id)) return null;
     return this.#snapshot(async (trx) => {
       const model = await liveModel(trx, id).executeTakeFirst();
       if (!model) return null;
       const { name, description, nodes, edges } = await readGraph(trx, model);
       return {
-        id: model.id,
-        name,
-        description,
-        revision: model.revision,
-        nodes: [...nodes.values()],
-        edges: [...edges.values()],
+        document: {
+          id: model.id,
+          name,
+          description,
+          revision: model.revision,
+          nodes: [...nodes.values()],
+          edges: [...edges.values()],
+        },
+        updatedAt: model.updated_at,
       };
     });
   }

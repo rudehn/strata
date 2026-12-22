@@ -48,7 +48,7 @@ export function useStore() {
     store.change(model, request(operations, fields));
 
   async function read(model: string): Promise<ModelDocument> {
-    const document = await store.get(model);
+    const document = (await store.get(model))?.document;
     if (!document) throw new Error(`Model ${model} is missing.`);
     return document;
   }

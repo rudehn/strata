@@ -22,6 +22,8 @@ export interface Stack {
   namedUrl: string;
   /** Empties the database. */
   reset(): Promise<void>;
+  /** Keeps a copy of the database as it is, and gives what puts it back, as restoring a backup does. */
+  backup(): Promise<() => Promise<void>>;
   stop(): Promise<void>;
 }
 
@@ -120,11 +122,21 @@ export async function startStack(): Promise<Stack> {
     IMAGE && network ? fromImage(IMAGE, network.getName(), inNetwork, port) : fromCheckout(container.getConnectionUri(), port),
   );
   await database.connect();
+  // In an order that satisfies the foreign keys.
+  const tables = ["models", "nodes", "edges", "changes"];
   return {
     url: `http://localhost:${port}`,
     namedUrl: `http://${TEST_HOST}:${port}`,
     async reset() {
       await database.query("truncate models cascade");
+    },
+    async backup() {
+      await database.query("drop schema if exists backup cascade; create schema backup");
+      for (const table of tables) await database.query(`create table backup.${table} as table ${table}`);
+      return async () => {
+        await database.query("truncate models cascade");
+        for (const table of tables) await database.query(`insert into ${table} select * from backup.${table}`);
+      };
     },
     async stop() {
       await database.end();

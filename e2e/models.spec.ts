@@ -362,3 +362,19 @@ test.describe("on a touch phone", () => {
     expect(removal.height).toBeLessThan(24);
   });
 });
+
+test("a reload after a restore shows what was restored, though the revision is the same again", async ({ page, seed, stack }) => {
+  const { id } = await seed.model("Shop");
+  await seed.change(id, [addNode("Base")]);
+  const restore = await stack.backup();
+  await seed.change(id, [addNode("Lost")]);
+  await page.goto(`/models/${id}`);
+  await expect(page.getByRole("group", { name: "Lost, service" })).toBeVisible();
+
+  await restore();
+  await seed.change(id, [addNode("New")]);
+  await page.reload();
+
+  await expect(page.getByRole("group", { name: "New, service" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Lost, service" })).toHaveCount(0);
+});

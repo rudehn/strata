@@ -255,23 +255,39 @@ describe("models", () => {
     await expectError(await post("/api/models", body), 400, "malformed");
   });
 
-  it("carry their revision as an ETag, and are not sent again while it matches", async () => {
+  it("carry an ETag of their revision and time of change, and are not sent again while it matches", async () => {
     const model = await create();
     const first = await request(`/api/models/${model.id}`);
-    expect(first.headers.get("etag")).toBe('"0"');
+    const tag = first.headers.get("etag")!;
+    expect(tag).toBe(`"0-${Date.parse(model.updatedAt)}"`);
     expect(first.headers.get("cache-control")).toBe("no-cache");
 
     // Compression marks the tag as weak, and a browser sends it back that way.
-    for (const tag of ['"0"', 'W/"0"', '"7", W/"0"']) {
-      const again = await request(`/api/models/${model.id}`, { headers: { "if-none-match": tag } });
+    for (const header of [tag, `W/${tag}`, `"7", W/${tag}`]) {
+      const again = await request(`/api/models/${model.id}`, { headers: { "if-none-match": header } });
       expect(again.status).toBe(304);
       expect(await again.text()).toBe("");
     }
 
     await post(`/api/models/${model.id}/changes`, changeRequest());
-    const later = await request(`/api/models/${model.id}`, { headers: { "if-none-match": '"0"' } });
+    const later = await request(`/api/models/${model.id}`, { headers: { "if-none-match": tag } });
     expect(later.status).toBe(200);
-    expect(later.headers.get("etag")).toBe('"1"');
+    expect(later.headers.get("etag")).toMatch(/^"1-\d+"$/);
+  });
+
+  it("have a new ETag at a revision they have been at before, as after restoring a backup", async () => {
+    const model = await create();
+    await post(`/api/models/${model.id}/changes`, changeRequest({ operations: [addNode(1)] }));
+    const lost = (await request(`/api/models/${model.id}`)).headers.get("etag")!;
+
+    // What restoring a backup from before that change leaves behind.
+    await sql`delete from nodes; delete from changes; update models set revision = 0, updated_at = created_at`.execute(db);
+    await post(`/api/models/${model.id}/changes`, changeRequest({ operations: [addNode(2)] }));
+
+    const now = await request(`/api/models/${model.id}`, { headers: { "if-none-match": lost } });
+    expect(now.status).toBe(200);
+    expect(now.headers.get("etag")).not.toBe(lost);
+    expect((await read(model.id)).nodes.map((item) => item.id)).toEqual([id(2)]);
   });
 
   it.each([MISSING, "nothing", "1"])("answer 404 for the id %s", async (model) => {
