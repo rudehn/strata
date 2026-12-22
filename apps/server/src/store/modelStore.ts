@@ -178,7 +178,7 @@ async function writeEffects(db: Kysely<Database>, modelId: string, graph: Graph,
 /** All reads and writes of models. Callers parse what they pass in; the store checks no values again. */
 export class ModelStore {
   readonly #db: Kysely<Database>;
-  // The most recently changed graphs, least recent first.
+  // The most recently used graphs, least recent first.
   readonly #graphs = new Map<string, Versioned>();
 
   constructor(db: Kysely<Database>) {

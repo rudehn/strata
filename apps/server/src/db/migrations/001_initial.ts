@@ -53,7 +53,7 @@ const statements = [
     summary text not null,
     operations jsonb not null,
     effects jsonb not null,
-    created_at timestamptz not null default now(),
+    created_at timestamptz not null default clock_timestamp(),
     primary key (model_id, revision),
     unique (model_id, batch_id)
   )`,

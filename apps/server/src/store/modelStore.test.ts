@@ -177,6 +177,17 @@ describe("change", () => {
     expect((await read(model)).revision).toBe(20);
   });
 
+  it("dates a change by when it was written, not by when its transaction began", async () => {
+    const model = await create();
+    await change(model, [addNode(1)]);
+
+    const { rows } = await sql<{ later: boolean }>`
+      select changes.created_at >= models.updated_at as later
+      from changes join models on models.id = changes.model_id
+    `.execute(db);
+    expect(rows).toEqual([{ later: true }]);
+  });
+
   it("refuses a change that expects an old revision, and writes nothing", async () => {
     const model = await create();
     await change(model, [addNode(1)]);
