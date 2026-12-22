@@ -33,38 +33,38 @@ The browser is Chromium's full headless build at 1440 by 900 with a device pixel
 
 ## Results
 
-Measured on 2026-12-22 on an Apple M1 (8 cores, 16 GB), with a load average around 3.
+Measured on 2026-12-22 on an Apple M1 (8 cores, 16 GB), with a load average around 4.
 
 ### 500 nodes and 1,000 edges, all in view
 
 | What | Median | Range |
 | --- | --- | --- |
-| Open, response start to painted | 175 ms | 173 to 185 ms |
+| Open, response start to painted | 177 ms | 174 to 178 ms |
 | Panning, 95th percentile frame | 17 ms | 17 ms |
 | Zooming, 95th percentile frame | 17 ms | 17 ms |
-| A drop to screen | 21 ms | 16 to 31 ms |
-| Undo to screen | 22 ms | 19 to 32 ms |
-| An arrow key to screen | 19 ms | 18 to 27 ms |
-| Adding a node to screen | 28 ms | 27 to 44 ms |
-| Naming it to screen | 17 ms | 16 to 29 ms |
-| Deleting it to screen | 26 ms | 20 to 26 ms |
+| A drop to screen | 16 ms | 15 to 20 ms |
+| Undo to screen | 22 ms | 21 to 29 ms |
+| An arrow key to screen | 23 ms | 19 to 27 ms |
+| Adding a node to screen | 31 ms | 24 to 42 ms |
+| Naming it to screen | 20 ms | 16 to 25 ms |
+| Deleting it to screen | 20 ms | 18 to 33 ms |
 | JavaScript heap | 33 MB | |
 
 ### 10,000 nodes and 20,000 edges
 
 | What | Median | Range |
 | --- | --- | --- |
-| One-node edit accepted by the API | 7 ms | 6 to 14 ms |
-| Open, response start to painted | 4.0 s | 3.8 to 4.0 s |
-| Panning with everything in view, 95th percentile frame | 250 ms | 217 to 267 ms |
-| Zooming from everything, 95th percentile frame | 100 ms | 100 ms |
+| One-node edit accepted by the API | 7 ms | 7 to 15 ms |
+| Open, response start to painted | 4.0 s | 3.9 to 4.0 s |
+| Panning with everything in view, 95th percentile frame | 350 ms | 250 to 350 ms |
+| Zooming from everything, 95th percentile frame | 167 ms | 100 to 250 ms |
 | Panning close in, 95th percentile frame | 17 ms | 17 ms |
-| A drop to screen | 36 ms | 32 to 44 ms |
-| Undo to screen | 59 ms | 41 to 64 ms |
-| An arrow key to screen | 51 ms | 47 to 54 ms |
-| Adding a node to screen | 52 ms | 50 to 143 ms |
-| Naming it to screen | 34 ms | 31 to 37 ms |
-| Deleting it to screen | 61 ms | 57 to 74 ms |
+| A drop to screen | 35 ms | 32 to 44 ms |
+| Undo to screen | 43 ms | 41 to 63 ms |
+| An arrow key to screen | 51 ms | 46 to 57 ms |
+| Adding a node to screen | 54 ms | 50 to 142 ms |
+| Naming it to screen | 34 ms | 32 to 40 ms |
+| Deleting it to screen | 61 ms | 58 to 79 ms |
 | JavaScript heap, everything in view | 524 MB | |
 | JavaScript heap, close in | 64 MB | |
 

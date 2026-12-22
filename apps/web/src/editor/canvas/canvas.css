@@ -123,6 +123,12 @@
     opacity: 1;
   }
 
+  /* Several selected cannot be connected from, and their dots would be everywhere. */
+  [data-several] .react-flow__node.selected:not(:hover, :focus-within) .react-flow__handle {
+    opacity: 0;
+    pointer-events: none;
+  }
+
   /* Unseen, the dots must not catch a finger that is panning. */
   @media (pointer: coarse) {
     .react-flow__node:not(.selected) .react-flow__handle {

@@ -75,7 +75,7 @@ export function Canvas() {
   useShortcuts(commands, places);
 
   const boxing = useRef(false);
-  const gestures = useTouchGestures(commands.rename);
+  const gestures = useTouchGestures(commands.nameOfTarget);
   const drag = useDrag(commands);
   const [target, setTarget] = useState<Target>({ at: { x: 0, y: 0 } });
 
@@ -155,9 +155,8 @@ export function Canvas() {
 
   function onDoubleClick(event: MouseEvent) {
     const element = event.target as Element;
-    const node = element.closest<HTMLElement>(".react-flow__node")?.dataset.id;
-    if (node) commands.rename(node);
-    else if (element.classList.contains("react-flow__pane")) {
+    if (commands.nameOfTarget(element)) return;
+    if (element.classList.contains("react-flow__pane")) {
       commands.addAt(flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }, { snapToGrid: false }));
     }
   }
@@ -200,6 +199,7 @@ export function Canvas() {
     <ContextMenu items={items} aria-label="Canvas actions" onOpenChange={onMenu}>
       <div
         data-canvas
+        data-several={several || undefined}
         // Where the focus goes when there is no node left to take it.
         tabIndex={-1}
         className="relative min-h-0 min-w-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
@@ -217,6 +217,10 @@ export function Canvas() {
         onTouchEndCapture={gestures.onTouchEndCapture}
         onTouchCancelCapture={gestures.cancel}
         onDoubleClick={onDoubleClick}
+        // A second click would select whatever words are nearest.
+        onMouseDown={(event) => {
+          if (event.detail > 1 && !(event.target as Element).closest("input")) event.preventDefault();
+        }}
         onFocus={(event) => {
           const element = event.target as Element;
           if (!element.matches(".react-flow__edge:focus-visible")) return;

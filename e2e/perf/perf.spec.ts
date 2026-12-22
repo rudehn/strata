@@ -140,11 +140,13 @@ async function toScreen(page: Page, type: "keydown" | "pointerup", act: () => Pr
   await page.evaluate((type) => {
     const state = window as unknown as { shown?: number };
     delete state.shown;
-    window.addEventListener(
-      type,
-      (event) => requestAnimationFrame(() => setTimeout(() => (state.shown = performance.now() - event.timeStamp))),
-      { capture: true, once: true },
-    );
+    const timed = (event: Event) => {
+      // A shortcut's modifier goes down first, and does nothing by itself.
+      if (event instanceof KeyboardEvent && (event.key === "Meta" || event.key === "Control")) return;
+      window.removeEventListener(type, timed, { capture: true });
+      requestAnimationFrame(() => setTimeout(() => (state.shown = performance.now() - event.timeStamp)));
+    };
+    window.addEventListener(type, timed, { capture: true });
   }, type);
   await act();
   await page.waitForFunction(() => (window as { shown?: number }).shown !== undefined, null, { timeout: 60_000 });

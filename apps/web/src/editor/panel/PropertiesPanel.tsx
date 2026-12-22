@@ -282,6 +282,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const subject = subjectOf(selection, details);
   const entering = useStore(ui, (state) => state.entering);
   const open = usePanelOpen(subject !== null, entering);
+  const kind = subject?.kind;
   const id = subject && "id" in subject ? subject.id : undefined;
   const node = subject?.kind === "node" ? subject.id : undefined;
 
@@ -293,9 +294,12 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   useEffect(() => {
     if (!open || !entering) return;
     const first = '[data-slot="side-panel-body"] :is(textarea, input, button, a)';
-    document.querySelector<HTMLElement>(first)?.focus({ preventScroll: true });
+    const field = document.querySelector<HTMLElement>(first);
+    field?.focus({ preventScroll: true });
+    // A connection has no name field on the canvas: this is it, so it is taken whole, to be typed over.
+    if (kind === "edge" && field instanceof HTMLTextAreaElement) field.select();
     ui.setState({ entering: false });
-  }, [ui, open, entering]);
+  }, [ui, open, entering, kind]);
 
   useLayoutEffect(() => {
     if (!open || node === undefined) return;

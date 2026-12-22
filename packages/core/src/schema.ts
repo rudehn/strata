@@ -95,7 +95,7 @@ export const propertyKeySchema = textSchema(LIMITS.propertyKey).min(1, "Give the
 // A URL parser trims or drops these, so the link a client holds would not be the one the server stores.
 const linkTextSchema = textSchema(LIMITS.propertyText).refine(
   (value) => !/[\s\p{Cc}]/u.test(value),
-  "Remove the spaces, line breaks and control characters from the link.",
+  "Enter a link that starts with http:, https: or mailto:, with no spaces or line breaks in it.",
 );
 
 export const propertyValueSchema: z.ZodType<PropertyValue> = z.discriminatedUnion("kind", [

@@ -223,3 +223,26 @@ test("offline, the bar at the top stays as tall as it was", async ({ page, seed,
   await expect(status).toHaveText("Offline - changes will be saved when you reconnect");
   expect((await canvas.boundingBox())!.y).toBe(before);
 });
+
+test("a double tap on a connection starts naming it", async ({ page, seed }) => {
+  const [from, to] = [randomUUID(), randomUUID()];
+  const node = (id: string, x: number): Operation => ({
+    op: "addNode",
+    node: { id, parentId: null, type: "service", name: "Node", description: "", properties: {}, x, y: 0, width: 184, height: 64 },
+  });
+  await open(page, seed, [
+    node(from, 0),
+    node(to, 400),
+    { op: "addEdge", edge: { id: randomUUID(), sourceId: from, targetId: to, type: "", name: "", properties: {} } },
+  ]);
+  const line = page.locator(".react-flow__edge-path");
+  const on = await line.evaluate((path: SVGPathElement) => {
+    const { x, y } = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!);
+    return { x, y };
+  });
+
+  await touch(page, [still(on.x, on.y)]);
+  await touch(page, [still(on.x, on.y)]);
+
+  await expect(page.getByRole("complementary").getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+});

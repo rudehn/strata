@@ -133,6 +133,31 @@ describe("a name beside its line", () => {
   });
 });
 
+describe("a loop's name", () => {
+  it("moves along the top of its node rather than be crossed by another line", () => {
+    const nodes = new Map([
+      ["a", rect(0, 200)],
+      // A line straight down through the left of where the name would be.
+      ["high", rect(-72, -100)],
+      ["low", rect(-72, 400)],
+    ]);
+    const edges = [named("1", "a", "a", "retries later"), named("2", "high", "low", "")];
+
+    const label = placeLabels(nodes, edges).get("1")!;
+
+    const { at } = edgePath(nodes.get("high")!, nodes.get("low")!, 0);
+    const box = boxOf(label);
+    const crossed = (of: Rect) =>
+      Array.from({ length: 401 }, (_, i) => at(i / 400)).some(
+        ({ x, y }) => x > of.x && x < of.x + of.width && y > of.y && y < of.y + of.height,
+      );
+    // Without the line it would be above the middle of the loop, where the line passes.
+    const usual = boxOf(placeLabels(nodes, [edges[0]!]).get("1")!);
+    expect(crossed(usual)).toBe(true);
+    expect(crossed(box)).toBe(false);
+  });
+});
+
 describe("after a change", () => {
   const VIEW = { x: -5000, y: -5000, width: 10_000, height: 10_000 };
   // Two rows of pairs, far apart.

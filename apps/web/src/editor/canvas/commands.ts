@@ -130,7 +130,25 @@ export function useCommands() {
       });
     }
 
+    /** Goes into the panel to name a connection, which has no field of its own on the canvas. */
+    function nameConnection(id: string): void {
+      settle();
+      store.getState().select({ nodes: new Set(), edges: new Set([id]) });
+      ui.setState({ entering: true });
+    }
+
     return {
+      nameConnection,
+      /** Starts naming what a double click or double tap was on. @returns whether it was on a node or connection. */
+      nameOfTarget: (target: Element): boolean => {
+        const node = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+        const edge =
+          target.closest<HTMLElement>(".react-flow__edge")?.dataset.id ??
+          target.closest<HTMLElement>("[data-edge]")?.dataset.edge;
+        if (node) rename(node);
+        else if (edge) nameConnection(edge);
+        return Boolean(node || edge);
+      },
       settle,
       addAt,
       addAtCentre,

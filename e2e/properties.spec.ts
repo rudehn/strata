@@ -646,3 +646,25 @@ test("each new selection opens at the top of the panel", async ({ page, seed }) 
   await expect(field(page, "Name")).toHaveValue("API");
   expect(await body.evaluate((element) => element.scrollTop)).toBe(0);
 });
+
+for (const picked of ["queue", "external"]) {
+  test(`Escape leaves the type field after ${picked} is entered, so that what is typed next is not a type`, async ({ page, seed }) => {
+    const id = await open(page, seed);
+    await node(page, "API").click();
+    await page.keyboard.press("e");
+    await expect(field(page, "Name")).toBeFocused();
+    await page.keyboard.press("Tab");
+    const type = panel(page).getByRole("combobox", { name: "Type" });
+    await expect(type).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type(picked);
+    await page.keyboard.press("Enter");
+
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+
+    await expect(page.getByRole("group", { name: `API, ${picked}` })).toBeFocused();
+    await saved(page);
+    expect((await nodeNamed(seed, id, API)).type).toBe(picked);
+  });
+}

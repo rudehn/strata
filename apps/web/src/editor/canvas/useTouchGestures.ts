@@ -20,10 +20,10 @@ interface Press {
   held: boolean;
 }
 
-/** @param onDoubleTap Told the node tapped twice. */
-export function useTouchGestures(onDoubleTap: (node: string) => void) {
+/** @param onDoubleTap Told what was tapped twice, if it is a node or a connection. */
+export function useTouchGestures(onDoubleTap: (target: Element) => void) {
   const press = useRef<Press>(null);
-  const tapped = useRef<{ node: string; at: number }>(null);
+  const tapped = useRef<{ id: string; at: number }>(null);
 
   const handlers = useMemo(() => {
     function cancel() {
@@ -58,15 +58,16 @@ export function useTouchGestures(onDoubleTap: (node: string) => void) {
         if (!from) return;
         // Lifting after a long press must not also click what is under the finger, and so close the menu.
         if (from.held) return event.preventDefault();
-        const node = from.target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+        const on = from.target.closest<HTMLElement>(".react-flow__node, .react-flow__edge, [data-edge]");
+        const id = on?.dataset.id ?? on?.dataset.edge;
         const last = tapped.current;
         tapped.current = null;
-        if (!node || event.timeStamp - from.at > TAP || from.target.closest("input")) return;
-        if (last?.node === node && from.at - last.at < BETWEEN_TAPS) {
+        if (!id || event.timeStamp - from.at > TAP || from.target.closest("input")) return;
+        if (last?.id === id && from.at - last.at < BETWEEN_TAPS) {
           // The clicks a browser makes of a tap would take the focus back from the field.
           event.preventDefault();
-          onDoubleTap(node);
-        } else tapped.current = { node, at: event.timeStamp };
+          onDoubleTap(from.target);
+        } else tapped.current = { id, at: event.timeStamp };
       },
     };
   }, [onDoubleTap]);

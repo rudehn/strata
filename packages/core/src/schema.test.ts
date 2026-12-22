@@ -153,7 +153,7 @@ describe("text", () => {
     const result = operationSchema.safeParse(withProperty({ kind: "link", value }));
 
     expect(result.error?.issues.map((issue) => issue.message)).toEqual([
-      "Remove the spaces, line breaks and control characters from the link.",
+      "Enter a link that starts with http:, https: or mailto:, with no spaces or line breaks in it.",
     ]);
   });
 

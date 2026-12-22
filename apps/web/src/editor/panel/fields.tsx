@@ -1,4 +1,5 @@
 // The name, type and description fields.
+import type { BaseUIEvent } from "@base-ui/react/types";
 import { Combobox, Field, Textarea } from "@rudehn/ui";
 import { GROWS } from "./PropertyValueInput.tsx";
 import { useDraft } from "./useDraft.ts";
@@ -48,6 +49,10 @@ export function TypeField({ value, what, parse, types }: Props & { types: string
         onFocus={onFocus}
         onBlur={onBlur}
         onKeyDown={(event) => {
+          // With the list closed, the component would take Escape to empty the field. It is for leaving the panel.
+          if (event.key === "Escape" && event.currentTarget.getAttribute("aria-expanded") !== "true") {
+            (event as BaseUIEvent<typeof event>).preventBaseUIHandler();
+          }
           // With an entry of the list highlighted, Enter takes that instead.
           if (!event.currentTarget.getAttribute("aria-activedescendant")) onKeyDown(event);
         }}

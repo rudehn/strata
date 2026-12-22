@@ -16,6 +16,13 @@ const addEdge = (sourceId: string, targetId: string, name = ""): Operation => ({
   edge: { id: randomUUID(), sourceId, targetId, type: "", name, properties: {} },
 });
 
+/** A point on a connection's line, halfway along it. */
+const middleOfLine = (connection: Locator) =>
+  connection.locator(".react-flow__edge-path").evaluate((path: SVGPathElement) => {
+    const { x, y } = path.getPointAtLength(path.getTotalLength() * 0.3).matrixTransform(path.getScreenCTM()!);
+    return { x, y };
+  });
+
 /** Web calls API, which writes to Ledger. */
 const SHOP: Operation[] = [
   addNode(WEB, "Web", 0, 0),
@@ -999,4 +1006,51 @@ test("a name that is cut short shows whole when its connection is selected or in
   await expect.poll(() => whole(name)).toBe(false);
   await name.click();
   await expect.poll(() => whole(name)).toBe(true);
+});
+
+test("a connection is named by double-clicking it, or with Enter once it is selected", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  const connection = page.getByRole("group", { name: "Connection from Web to API: calls" });
+  const name = page.getByRole("complementary").getByRole("textbox", { name: "Name", exact: true });
+
+  const { x, y } = await middleOfLine(connection);
+  await page.mouse.dblclick(x, y);
+
+  await expect(name).toBeFocused();
+  // The whole of the old name is taken, so that typing replaces it, and nothing else on the page is.
+  await page.keyboard.type("asks");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await seed.read(id)).edges.map((edge) => edge.name).sort()).toEqual(["asks", "writes"]);
+  expect(await page.evaluate(() => window.getSelection()!.toString())).toBe("");
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("group", { name: "Connection from Web to API: asks" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(name).toBeFocused();
+});
+
+test("with several selected, the cards do not all sprout connection dots", async ({ page, seed }) => {
+  await open(page, seed);
+  const dots = node(page, "Web").locator(".react-flow__handle").first();
+  await node(page, "Web").click();
+  await expect(dots).toHaveCSS("opacity", "1");
+
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.mouse.move(0, 0);
+  await expect(node(page, "API").locator(".react-flow__handle").first()).toHaveCSS("opacity", "0");
+  await node(page, "Web").hover();
+  await expect(dots).toHaveCSS("opacity", "1");
+});
+
+test("a connection with the keyboard's focus is coloured to the tip of its arrow", async ({ page, seed }) => {
+  await open(page, seed);
+  const connection = page.getByRole("group", { name: "Connection from Web to API: calls" });
+  const line = connection.locator(".react-flow__edge-path");
+  await expect(line).toHaveAttribute("marker-end", "url(#strata-arrow)");
+
+  await node(page, "Web").focus();
+  await page.keyboard.press("Tab");
+  while (!(await connection.evaluate((element) => element.matches(":focus-visible")))) await page.keyboard.press("Tab");
+
+  await expect(line).toHaveAttribute("marker-end", "url(#strata-arrow-selected)");
 });
