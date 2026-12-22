@@ -9,6 +9,7 @@ The design asks for models of 10,000 nodes and 20,000 edges, 500 visible nodes t
 `npm run perf` builds the app and measures it on seeded, made-up models, against the real server and a Postgres container.
 It is not part of `npm run e2e`, because timings depend on the machine and on what else it is doing.
 Run it on a quiet machine, and check the load with `uptime` first.
+The machine has to stay awake throughout: on a Mac, `caffeinate -di npm run perf` with the lid open.
 Each line it prints gives the median and the range of the repeated runs.
 
 ## Limits
@@ -16,7 +17,7 @@ Each line it prints gives the median and the range of the repeated runs.
 The test fails when a median misses a target:
 
 - 500 nodes and 1,000 edges open, from the start of the server's answer to the frame that shows them all, in under 200 ms.
-- Their 95th percentile frame while panning, and while zooming, is under 20 ms.
+- Their 95th percentile frame while panning, and while zooming, is under 20 ms, both with all of them in view and in close with edge names showing.
 - A one-node edit of 10,000 nodes and 20,000 edges is accepted by the API in under 100 ms.
 
 The other numbers are recorded but have no limit, so that a busy moment does not fail the test over something that was never promised.
@@ -26,6 +27,11 @@ On a slower one, set `PERF_SLACK` to multiply them, for example `PERF_SLACK=2 np
 ## How it measures
 
 Panning is a real mouse drag and zooming a real wheel, one event per frame.
+
+Edge names show only from a zoom of 0.35, below which they are too small to read.
+All 500 nodes fit the screen only further out than that, so their opening, and the panning and zooming with all of them in view, draw no names.
+Panning and zooming are therefore also measured in close, at a zoom of 0.5, with names showing.
+No opening with names is measured here, since this model does not open close enough to have any.
 A frame time is the time between two animation frames, so 17 ms means no frame was missed on a 60 Hz screen.
 An edit's time runs from the key going down, or the button lifting, to the first frame that shows the result.
 It does not include saving, which happens after and does not hold the screen up.
@@ -33,22 +39,29 @@ The browser is Chromium's full headless build at 1440 by 900 with a device pixel
 
 ## Results
 
-Measured on 2026-12-22 on an Apple M1 (8 cores, 16 GB), with a load average around 4.
+Measured on 2026-12-22 on an Apple M1 (8 cores, 16 GB), with a load average between 5 and 7, which is not a quiet machine.
 
-### 500 nodes and 1,000 edges, all in view
+### 500 nodes and 1,000 edges, all in view, no edge names at this distance
 
 | What | Median | Range |
 | --- | --- | --- |
-| Open, response start to painted | 177 ms | 174 to 178 ms |
+| Open, response start to painted | 188 ms | 173 to 195 ms |
 | Panning, 95th percentile frame | 17 ms | 17 ms |
 | Zooming, 95th percentile frame | 17 ms | 17 ms |
-| A drop to screen | 16 ms | 15 to 20 ms |
-| Undo to screen | 22 ms | 21 to 29 ms |
-| An arrow key to screen | 23 ms | 19 to 27 ms |
-| Adding a node to screen | 31 ms | 24 to 42 ms |
-| Naming it to screen | 20 ms | 16 to 25 ms |
-| Deleting it to screen | 20 ms | 18 to 33 ms |
+| A drop to screen | 16 ms | 16 to 28 ms |
+| Undo to screen | 25 ms | 21 to 34 ms |
+| An arrow key to screen | 26 ms | 18 to 33 ms |
+| Adding a node to screen | 26 ms | 25 to 43 ms |
+| Naming it to screen | 16 ms | 14 to 19 ms |
+| Deleting it to screen | 24 ms | 18 to 30 ms |
 | JavaScript heap | 33 MB | |
+
+### The same model in close, with edge names
+
+| What | Median | Range |
+| --- | --- | --- |
+| Panning, 95th percentile frame | 17 ms | 17 ms |
+| Zooming, 95th percentile frame | 17 ms | 17 ms |
 
 ### 10,000 nodes and 20,000 edges
 
@@ -56,15 +69,15 @@ Measured on 2026-12-22 on an Apple M1 (8 cores, 16 GB), with a load average arou
 | --- | --- | --- |
 | One-node edit accepted by the API | 7 ms | 7 to 15 ms |
 | Open, response start to painted | 4.0 s | 3.9 to 4.0 s |
-| Panning with everything in view, 95th percentile frame | 350 ms | 250 to 350 ms |
-| Zooming from everything, 95th percentile frame | 167 ms | 100 to 250 ms |
+| Panning with everything in view, 95th percentile frame | 350 ms | 350 to 383 ms |
+| Zooming from everything, 95th percentile frame | 467 ms | 383 to 500 ms |
 | Panning close in, 95th percentile frame | 17 ms | 17 ms |
-| A drop to screen | 35 ms | 32 to 44 ms |
-| Undo to screen | 43 ms | 41 to 63 ms |
-| An arrow key to screen | 51 ms | 46 to 57 ms |
-| Adding a node to screen | 54 ms | 50 to 142 ms |
-| Naming it to screen | 34 ms | 32 to 40 ms |
-| Deleting it to screen | 61 ms | 58 to 79 ms |
+| A drop to screen | 36 ms | 32 to 44 ms |
+| Undo to screen | 49 ms | 39 to 59 ms |
+| An arrow key to screen | 52 ms | 45 to 54 ms |
+| Adding a node to screen | 51 ms | 49 to 133 ms |
+| Naming it to screen | 32 ms | 29 to 35 ms |
+| Deleting it to screen | 61 ms | 57 to 74 ms |
 | JavaScript heap, everything in view | 524 MB | |
 | JavaScript heap, close in | 64 MB | |
 
