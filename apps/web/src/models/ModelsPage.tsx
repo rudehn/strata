@@ -12,6 +12,7 @@ import { randomId } from "../lib/randomId.ts";
 import { RelativeTime } from "../lib/RelativeTime.tsx";
 import { useFailure } from "../lib/useFailure.ts";
 import { useFocusAfterRemoval } from "../lib/useFocusAfterRemoval.ts";
+import type { Removal } from "../lib/useFocusAfterRemoval.ts";
 import { asApiError, useLoad } from "../lib/useLoad.ts";
 import { useTitle } from "../lib/useTitle.ts";
 import { DeleteModelDialog } from "./DeleteModelDialog.tsx";
@@ -19,7 +20,11 @@ import { ModelDialog } from "./ModelDialog.tsx";
 import type { ModelFields } from "./ModelDialog.tsx";
 import { ModelList } from "./ModelList.tsx";
 
-type Question = { kind: "create" } | { kind: "rename" | "delete"; model: ModelSummary };
+type Question =
+  | { kind: "create" }
+  | { kind: "rename"; model: ModelSummary }
+  // Where the focus is to go is noted when asking, and so belongs to this dialog alone.
+  | { kind: "delete"; model: ModelSummary; removal: Removal };
 /** A question, numbered so that each time of asking gets a dialog of its own. */
 type Asking = Question & { key: number };
 
@@ -43,7 +48,7 @@ export function ModelsPage() {
   const [asking, setAsking] = useState<Asking>();
   const [open, setOpen] = useState(false);
   const { failure, clear, report } = useFailure();
-  const { fallbackRef, leaving, target } = useFocusAfterRemoval(models.data);
+  const { fallbackRef, removalOf, inPlaceOf, leaving } = useFocusAfterRemoval(models.data);
   const asked = useRef(0);
   // The models being copied. The ref answers at once, the state draws.
   const copying = useRef(new Set<string>());
@@ -185,7 +190,7 @@ export function ModelsPage() {
                 Duplicate
               </MenuItem>
               <MenuSeparator />
-              <MenuItem icon={Trash2} variant="destructive" onClick={() => ask({ kind: "delete", model })}>
+              <MenuItem icon={Trash2} variant="destructive" onClick={() => ask({ kind: "delete", model, removal: removalOf(model.id) })}>
                 Delete
               </MenuItem>
             </Menu>
@@ -220,7 +225,7 @@ export function ModelsPage() {
           name={asking.model.name}
           onDelete={() => remove(asking.model)}
           onLateFailure={reportLate(`Could not delete “${asking.model.name}”.`)}
-          finalFocus={target}
+          finalFocus={() => inPlaceOf(asking.removal)}
         />
       )}
     </div>

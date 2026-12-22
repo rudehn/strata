@@ -265,6 +265,28 @@ test("leaves the focus on a neighbouring row after a deletion", async ({ page, s
   await expect(page.getByRole("button", { name: "New model" })).toBeFocused();
 });
 
+test("returns the focus to its own row when a deletion is cancelled after others", async ({ page, seed }) => {
+  for (const name of ["Fifth", "Fourth", "Third", "Second", "First"]) await seed.model(name);
+  await page.goto("/");
+  const actions = (name: string) => page.getByRole("button", { name: `Actions for ${name}` });
+  const cancelDeleting = async (name: string) => {
+    await actions(name).press("Enter");
+    await page.getByRole("menuitem", { name: "Delete" }).press("Enter");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(actions(name)).toBeFocused();
+  };
+
+  await deleteByKeyboard(page, "First");
+  await expect(actions("Second")).toBeFocused();
+  await cancelDeleting("Fourth");
+
+  await deleteByKeyboard(page, "Second");
+  await deleteByKeyboard(page, "Third");
+  await cancelDeleting("Fifth");
+});
+
 test("leaves the focus on a neighbouring row when the dialog is dismissed first", async ({ page, seed }) => {
   for (const name of ["Second", "First"]) await seed.model(name);
   await page.goto("/");

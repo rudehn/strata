@@ -14,7 +14,11 @@ interface Props {
 
 export function LoadError({ error, retrying, onRetry, nudge }: Props) {
   const alert = useRef<HTMLDivElement>(null);
-  useEffect(() => bringIntoView(alert.current), [nudge]);
+  useEffect(() => bringIntoView(alert.current), []);
+  useEffect(() => {
+    // Not when a nudge is taken away, which is nothing to look at.
+    if (nudge !== undefined) bringIntoView(alert.current);
+  }, [nudge]);
   const unreachable = error.status === 0;
   return (
     <Alert
