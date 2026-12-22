@@ -36,7 +36,10 @@ function modelId(c: Context): string {
 }
 
 async function parseBody<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
-  const text = await readBody(c.req.raw, BODY_LIMIT);
+  // Reading fails only if the client leaves or garbles the upload, which is no fault of the server's to log.
+  const text = await readBody(c.req.raw, BODY_LIMIT).catch(() => {
+    throw new HttpError(400, "malformed", "The request was cut off.");
+  });
   if (text === null) throw new HttpError(413, "too-large", "The request is larger than 32 MB.");
   let json: unknown;
   try {

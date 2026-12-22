@@ -1,35 +1,45 @@
 import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { get } from "node:http";
+import { connect as openSocket } from "node:net";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { serve } from "@hono/node-server";
 import type { ModelDocument, ModelSummary } from "@strata/core";
 import { addNode, id, node } from "@strata/core/testFixtures";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { sql } from "kysely";
 import type { Kysely } from "kysely";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app.ts";
 import { connect } from "./db/connect.ts";
 import { migrate } from "./db/migrate.ts";
 import type { Database } from "./db/schema.ts";
 import { ModelStore } from "./store/modelStore.ts";
+import { freezableProxy, silentDatabase } from "./testServers.ts";
 
 const HOST = "strata.example:8443";
 const THEME_SCRIPT = "document.documentElement.dataset.theme = 'dark';";
 const INDEX = `<!doctype html><title>Strata</title><script>${THEME_SCRIPT}</script>`;
 const ASSET = `console.log(${JSON.stringify("a".repeat(2000))});`;
+const SECRET = "outside the web folder";
 const MISSING = "00000000-0000-4000-8000-000000000000";
 
 let container: StartedPostgreSqlContainer;
 let db: Kysely<Database>;
+let folder: string;
 let webRoot: string;
 let app: ReturnType<typeof createApp>;
 
 beforeAll(async () => {
-  webRoot = await mkdtemp(join(tmpdir(), "strata-web-"));
-  await mkdir(join(webRoot, "assets"));
+  folder = await mkdtemp(join(tmpdir(), "strata-web-"));
+  webRoot = join(folder, "web");
+  await mkdir(join(webRoot, "assets"), { recursive: true });
+  await writeFile(join(folder, "secret.txt"), SECRET);
   await writeFile(join(webRoot, "index.html"), INDEX);
   await writeFile(join(webRoot, "favicon.svg"), "<svg/>");
   await writeFile(join(webRoot, "assets", "index-abc123.js"), ASSET);
@@ -41,7 +51,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await db?.destroy();
   await container?.stop();
-  await rm(webRoot, { recursive: true, force: true });
+  await rm(folder, { recursive: true, force: true });
 });
 
 beforeEach(async () => {
@@ -99,6 +109,100 @@ describe("GET /api/health", () => {
     log.mockRestore();
     await unreachable.destroy();
   });
+});
+
+describe("GET /api/health with a database that does not answer", () => {
+  const check = async () => app.request("/api/health");
+
+  beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
+  afterEach(() => vi.restoreAllMocks());
+
+  it("answers 503 in about 3 seconds when a new connection gets no reply", async () => {
+    const database = await silentDatabase();
+    const silent = connect(database.url);
+    app = createApp({ store: new ModelStore(silent), allowedHosts: [HOST] });
+    const started = Date.now();
+
+    await expectError(await check(), 503, "unavailable");
+
+    expect(Date.now() - started).toBeLessThan(4000);
+    await database.close();
+    await silent.destroy();
+  }, 20_000);
+
+  it("gives up its connection each time, so the pool is whole when the database answers again", async () => {
+    const proxy = await freezableProxy(container.getConnectionUri());
+    const proxied = connect(proxy.url);
+    const store = new ModelStore(proxied);
+    app = createApp({ store, allowedHosts: [HOST] });
+    // Fill the pool, so that the checks start on connections that are already open.
+    await Promise.all(Array.from({ length: 10 }, () => store.list()));
+    proxy.freeze();
+    const started = Date.now();
+
+    // More checks than the pool has connections: the last must wait for one.
+    const answers = await Promise.all(Array.from({ length: 12 }, check));
+
+    expect(answers.map((answer) => answer.status)).toEqual(Array(12).fill(503));
+    expect(Date.now() - started).toBeLessThan(4000);
+    proxy.thaw();
+    await vi.waitFor(() => expect(proxy.open()).toBe(0), { timeout: 12_000 });
+    expect((await check()).status).toBe(200);
+    expect(await Promise.all(Array.from({ length: 10 }, () => store.list()))).toHaveLength(10);
+    await proxied.destroy();
+    await proxy.close();
+  }, 30_000);
+});
+
+describe("over a real connection", () => {
+  const start = async () => {
+    const server = serve({ fetch: app.fetch, port: 0 });
+    await once(server, "listening");
+    return { server, port: (server.address() as AddressInfo).port };
+  };
+
+  it("does not report a client that leaves during an upload as a failure", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const store = new ModelStore(db);
+    const create = vi.spyOn(store, "create");
+    app = createApp({ store, allowedHosts: [HOST] });
+    const { server, port } = await start();
+    const head = `POST /api/models HTTP/1.1\r\nHost: ${HOST}\r\nContent-Type: application/json\r\n`;
+
+    for (const rest of ["Content-Length: 100\r\n\r\n{", "Transfer-Encoding: chunked\r\n\r\n1\r\n{\r\n"]) {
+      const client = openSocket(port, "127.0.0.1");
+      await once(client, "connect");
+      client.write(head + rest);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      client.destroy();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    expect(log).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    server.close();
+    log.mockRestore();
+  });
+
+  // Sent as written: app.request and fetch would resolve the dots before the server saw them.
+  it.each(["/..%2fsecret.txt", "/../secret.txt", "/..%5csecret.txt", "/assets/..%2f..%2fsecret.txt"])(
+    "gives nothing from outside the web folder for %s",
+    async (path) => {
+      const { server, port } = await start();
+
+      const body = await new Promise<string>((resolve, reject) => {
+        get({ host: "127.0.0.1", port, path, headers: { host: HOST }, agent: false }, (response) => {
+          let text = "";
+          response.setEncoding("utf8");
+          response.on("data", (chunk: string) => (text += chunk));
+          response.on("end", () => resolve(text));
+        }).on("error", reject);
+      });
+
+      expect(body).not.toContain(SECRET);
+      server.close();
+    },
+  );
 });
 
 describe("models", () => {
@@ -312,7 +416,7 @@ describe("unexpected errors", () => {
 });
 
 describe("the web app", () => {
-  it.each(["/", "/index.html", "/trash", `/models/${MISSING}`, "/assets/gone.js", "/%2e%2e/%2e%2e/etc/passwd"])(
+  it.each(["/", "/index.html", "/trash", `/models/${MISSING}`, "/assets/gone.js"])(
     "answers %s with index.html, which is not cached",
     async (path) => {
       const response = await request(path);

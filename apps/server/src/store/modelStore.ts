@@ -12,6 +12,7 @@ import type {
 } from "@strata/core";
 import { sql } from "kysely";
 import type { Kysely, Selectable } from "kysely";
+import { ping } from "../db/connect.ts";
 import type { Database, EdgeTable, ModelTable, NodeTable } from "../db/schema.ts";
 
 export type ChangeResult =
@@ -21,6 +22,8 @@ export type ChangeResult =
   | { status: "not-found" };
 
 const AUTHOR = "You";
+// The container's health check allows 5 seconds.
+const PING_WITHIN = 3000;
 const CACHED_GRAPHS = 8;
 const TRASH_DAYS = 30;
 
@@ -165,9 +168,9 @@ export class ModelStore {
     this.#db = db;
   }
 
-  /** Fails unless the database answers. */
+  /** Fails unless the database answers within a few seconds. */
   async ping(): Promise<void> {
-    await sql`select 1`.execute(this.#db);
+    await ping(this.#db, PING_WITHIN);
   }
 
   /** Newest change first. */

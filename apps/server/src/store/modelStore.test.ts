@@ -284,7 +284,8 @@ describe("change", () => {
     expect(undo.conflicts).toEqual([]);
     expect(await change(model, batchSchema.parse(undo.operations))).toEqual({ status: "applied", revision: 3 });
     expect(await graphOf(model)).toEqual(full);
-  }, 120_000);
+    // Far longer than it needs: this checks the result, not the speed, and a busy machine runs it several times slower.
+  }, 600_000);
 });
 
 describe("models", () => {

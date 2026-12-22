@@ -1,0 +1,77 @@
+// Stand-ins for a database that can be reached but does not answer, and help with real connections, for tests.
+import { once } from "node:events";
+import { connect as openSocket, createServer } from "node:net";
+import type { AddressInfo, Server, Socket } from "node:net";
+
+async function listen(server: Server): Promise<number> {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return (server.address() as AddressInfo).port;
+}
+
+function closer(server: Server, sockets: Set<Socket>): () => Promise<void> {
+  return async () => {
+    for (const socket of sockets) socket.destroy();
+    server.close();
+    await once(server, "close");
+  };
+}
+
+/** Accepts connections and never says anything. */
+export async function silentDatabase() {
+  const sockets = new Set<Socket>();
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("error", () => {});
+    socket.resume();
+  });
+  const port = await listen(server);
+  return { url: `postgres://strata@127.0.0.1:${port}/strata`, close: closer(server, sockets) };
+}
+
+/**
+ * Passes connections on to a database. After freeze(), the connections then open carry nothing more, ever, and new
+ * ones are accepted and ignored until thaw().
+ */
+export async function freezableProxy(databaseUrl: string) {
+  const target = new URL(databaseUrl);
+  const clients = new Set<Socket>();
+  const upstreams = new Set<Socket>();
+  let frozen = false;
+  const server = createServer((client) => {
+    clients.add(client);
+    client.on("error", () => {});
+    client.on("close", () => clients.delete(client));
+    if (frozen) {
+      client.resume();
+      return;
+    }
+    const upstream = openSocket(Number(target.port), target.hostname);
+    upstreams.add(upstream);
+    upstream.on("error", () => client.destroy());
+    client.on("close", () => upstream.destroy());
+    client.pipe(upstream).pipe(client);
+  });
+  const port = await listen(server);
+  const url = new URL(databaseUrl);
+  url.hostname = "127.0.0.1";
+  url.port = String(port);
+  const close = closer(server, clients);
+  return {
+    url: url.href,
+    /** How many connections the database's client still holds open. */
+    open: () => clients.size,
+    freeze() {
+      frozen = true;
+      for (const client of clients) client.unpipe().resume();
+      for (const upstream of upstreams) upstream.unpipe().destroy();
+    },
+    thaw() {
+      frozen = false;
+    },
+    async close() {
+      for (const upstream of upstreams) upstream.destroy();
+      await close();
+    },
+  };
+}
