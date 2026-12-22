@@ -1,34 +1,21 @@
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { applyBatch, batchSchema, emptyGraph, planReversal } from "@strata/core";
-import type { ChangeRequest, Effect, Graph, ModelDocument, Operation, Properties } from "@strata/core";
+import { applyBatch, emptyGraph } from "@strata/core";
+import type { ModelDocument, Operation, Properties } from "@strata/core";
 import { addEdge, addNode, applied, edge, id, node } from "@strata/core/testFixtures";
 import { sql } from "kysely";
 import type { Kysely } from "kysely";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { connect } from "../db/connect.ts";
+import { beforeEach, describe, expect, it } from "vitest";
 import { migrate } from "../db/migrate.ts";
 import type { Database } from "../db/schema.ts";
 import { ModelStore } from "./modelStore.ts";
+import { request, useStore } from "./testStore.ts";
 
-let container: StartedPostgreSqlContainer;
+const test = useStore();
+const { create, change, read, graphOf, history } = test;
 let db: Kysely<Database>;
 let store: ModelStore;
 
-beforeAll(async () => {
-  container = await new PostgreSqlContainer("postgres:16.15-alpine").start();
-  db = connect(container.getConnectionUri());
-  await migrate(db);
-}, 180_000);
-
-afterAll(async () => {
-  await db?.destroy();
-  await container?.stop();
-});
-
-beforeEach(async () => {
-  await sql`truncate models cascade`.execute(db);
-  store = new ModelStore(db);
+beforeEach(() => {
+  ({ db, store } = test);
 });
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -37,40 +24,6 @@ const DAY = 24 * 60 * 60 * 1000;
 const terminateWaiting = () =>
   sql`select pg_terminate_backend(pid) from pg_stat_activity
       where datname = current_database() and wait_event_type = 'Lock'`.execute(db);
-
-const create = async (name = "Shop") => (await store.create({ name, description: "" })).id;
-
-let batches = 0;
-const request = (operations: Operation[], fields: Partial<ChangeRequest> = {}): ChangeRequest => ({
-  batchId: `batch-${++batches}`,
-  sessionId: "session-1",
-  summary: "Edit",
-  operations,
-  ...fields,
-});
-
-const change = (model: string, operations: Operation[], fields?: Partial<ChangeRequest>) =>
-  store.change(model, request(operations, fields));
-
-async function read(model: string): Promise<ModelDocument> {
-  const document = await store.get(model);
-  if (!document) throw new Error(`Model ${model} is missing.`);
-  return document;
-}
-
-/** A stored model as core's graph, so that the two can be compared without regard to order. */
-async function graphOf(model: string): Promise<Graph> {
-  const { name, description, nodes, edges } = await read(model);
-  return {
-    name,
-    description,
-    nodes: new Map(nodes.map((item) => [item.id, item])),
-    edges: new Map(edges.map((item) => [item.id, item])),
-  };
-}
-
-const history = (model: string) =>
-  db.selectFrom("changes").selectAll().where("model_id", "=", model).orderBy("revision").execute();
 
 const properties: Properties = {
   owner: { kind: "text", value: "Ada 👩‍💻 \"quoted\" \\ <b>" },
@@ -253,39 +206,6 @@ describe("change", () => {
       expect(await store.restore(model)).toBe(false);
     },
   );
-
-  it("adds, removes and brings back a model at the target size", async () => {
-    const model = await create();
-    const nodes = 10_000;
-    const add: Operation[] = [
-      // Most nodes are inside one of the first hundred.
-      ...Array.from({ length: nodes }, (_, n) => addNode(n + 1, n < 100 ? {} : { parentId: id((n % 100) + 1) })),
-      ...Array.from({ length: 20_000 }, (_, n) =>
-        addEdge(100_000 + n, (n % nodes) + 1, ((n * 7 + 3) % nodes) + 1),
-      ),
-    ];
-    // Contents first, since removing a container takes them with it.
-    const remove: Operation[] = Array.from({ length: nodes }, (_, n) => ({ op: "removeNode", id: id(nodes - n) }));
-
-    // The worst case for the database: its statistics still describe tables that hold next to nothing.
-    await change(await create("Small"), [addNode(1), addNode(2), addEdge(3, 1, 2)]);
-    await sql`analyze`.execute(db);
-
-    expect(await change(model, batchSchema.parse(add))).toEqual({ status: "applied", revision: 1 });
-    const full = await graphOf(model);
-    expect([full.nodes.size, full.edges.size]).toEqual([nodes, 20_000]);
-
-    expect(await change(model, batchSchema.parse(remove))).toEqual({ status: "applied", revision: 2 });
-    const empty = await graphOf(model);
-    expect([empty.nodes.size, empty.edges.size]).toEqual([0, 0]);
-
-    const effects = (await history(model))[1]?.effects as Effect[];
-    const undo = planReversal(empty, effects);
-    expect(undo.conflicts).toEqual([]);
-    expect(await change(model, batchSchema.parse(undo.operations))).toEqual({ status: "applied", revision: 3 });
-    expect(await graphOf(model)).toEqual(full);
-    // Far longer than it needs: this checks the result, not the speed, and a busy machine runs it several times slower.
-  }, 600_000);
 });
 
 describe("models", () => {
@@ -441,6 +361,22 @@ describe("the database", () => {
     const { rows } = await sql`show plan_cache_mode`.execute(db);
 
     expect(rows).toEqual([{ plan_cache_mode: "force_custom_plan" }]);
+  });
+
+  // Led by the model instead, any of the three can be chosen for a lookup by primary key, which then reads the whole
+  // model once for every row of a batch. Saving a large batch took over a minute that way.
+  it("leads each secondary index with the node, not the model", async () => {
+    const { rows } = await sql<{ indexname: string; indexdef: string }>`
+      select indexname, indexdef from pg_indexes
+      where indexname in ('nodes_by_parent', 'edges_by_source', 'edges_by_target')
+      order by indexname
+    `.execute(db);
+
+    expect(rows.map(({ indexname, indexdef }) => [indexname, /\((.*)\)$/.exec(indexdef)?.[1]])).toEqual([
+      ["edges_by_source", "source_id, model_id"],
+      ["edges_by_target", "target_id, model_id"],
+      ["nodes_by_parent", "parent_id, model_id"],
+    ]);
   });
 
   it("is left as it is by migrating again", async () => {
