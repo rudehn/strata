@@ -59,4 +59,27 @@ describe("EditorPage", () => {
     expect(await screen.findByText("Saved")).toBeVisible();
     expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1);
   });
+
+  it("keeps an edit that the server forbids, and says so", async () => {
+    const user = userEvent.setup();
+    const error = { code: "forbidden-host", message: "This server is not set up to answer under that host name." };
+    fakeServer({ [`GET ${PATH}`]: { body: model }, [`POST ${PATH}/changes`]: { status: 403, body: { error } } });
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={[`/models/${MODEL}`]}>
+          <Routes>
+            <Route path="/models/:id" element={<EditorPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Add node" }));
+
+    expect(await screen.findByText("Not saved")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Not saved - the server is refusing changes. Keep this tab open so that they are not lost",
+    );
+    expect(screen.getByRole("group", { name: "New node, service" })).toBeInTheDocument();
+  });
 });

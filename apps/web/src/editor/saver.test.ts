@@ -81,6 +81,26 @@ describe("saver", () => {
     expect(saver.state).toBe("saved");
   });
 
+  it.each(["forbidden-host", "forbidden-origin"])(
+    "keeps what a 403 %s turned away, and sends it once the server takes it",
+    async (code) => {
+      const forbidden = () => new ApiError(403, code, "Not set up for this address.");
+      const { saver, sent, events } = start(forbidden(), forbidden());
+
+      saver.add({ id: "a" });
+      saver.add({ id: "b" });
+      await settle();
+
+      expect(saver.state).toBe("blocked");
+      expect(events).toEqual([]);
+      expect(leave()).toBe(true);
+      await settle(3000);
+      expect(sent.map(({ id }) => id)).toEqual(["a", "a", "a", "b"]);
+      expect(events).toEqual(["saved a", "saved b"]);
+      expect(saver.state).toBe("saved");
+    },
+  );
+
   it("tries at once when the browser is back online, and starts the delays over", async () => {
     const { saver, sent } = start(network(), network(), network());
     saver.add({ id: "a" });

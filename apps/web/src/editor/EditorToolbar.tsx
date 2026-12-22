@@ -1,5 +1,5 @@
 import { Button, cn, Toolbar, Tooltip, TooltipProvider } from "@rudehn/ui";
-import { Check, CloudOff, LoaderCircle, Maximize, PanelRight, Plus, Redo2, Undo2 } from "lucide-react";
+import { Check, CloudAlert, CloudOff, LoaderCircle, Maximize, PanelRight, Plus, Redo2, Undo2 } from "lucide-react";
 import { Link } from "react-router";
 import { useStore } from "zustand";
 import { Mark } from "../shell/Mark.tsx";
@@ -11,6 +11,11 @@ const SAVE_STATES: Record<SaveState, { text: string; rest?: string; icon: typeof
   saved: { text: "Saved", icon: Check },
   saving: { text: "Saving", icon: LoaderCircle },
   offline: { text: "Offline", rest: " - changes will be saved when you reconnect", icon: CloudOff },
+  blocked: {
+    text: "Not saved",
+    rest: " - the server is refusing changes. Keep this tab open so that they are not lost",
+    icon: CloudAlert,
+  },
 };
 
 const COMMAND = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
@@ -50,7 +55,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
           role="status"
           className={cn(
             "flex max-w-full items-center gap-1 text-xs text-muted-foreground",
-            saveState === "offline" && "text-warning-text",
+            (saveState === "offline" || saveState === "blocked") && "text-warning-text",
           )}
         >
           <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", saveState === "saving" && "animate-spin motion-reduce:animate-none")} />

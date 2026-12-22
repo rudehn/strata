@@ -1,7 +1,10 @@
 import type { ChangeRequest, ChangeResponse } from "@strata/core";
 import { ApiError } from "../api/client.ts";
 
-export type SaveState = "saved" | "saving" | "offline";
+/** Why the queue is waiting: the server cannot be reached, or it refuses whatever this tab sends for now. */
+type Held = "offline" | "blocked";
+
+export type SaveState = "saved" | "saving" | Held;
 
 /** What the saver asks of, and tells, whoever fills its queue. */
 export interface Outbox<Batch> {
@@ -46,6 +49,8 @@ const KEEPALIVE_LIMIT = 64 * 1024;
 
 /** Whether the same request may succeed later. */
 function passing({ status, code }: ApiError): boolean {
+  // The server refuses the host or the website, not the change: a setting that can be put right.
+  if (status === 403) return true;
   // An answer that is not the server's own comes from something in between, such as a proxy or a sign-in page.
   // What it says about the batch cannot be trusted, except that it is too large.
   if (code === "unexpected") return status !== 413;
@@ -64,7 +69,7 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
   // The request is kept from the first time it is sent, so that a retry repeats it exactly.
   let queue: { batch: Batch; request?: ChangeRequest }[] = [];
   let sending = false;
-  let offline = false;
+  let held: Held | undefined;
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let listening = false;
@@ -89,7 +94,7 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
   function update(): void {
     if (queue.length === 0) {
       stopWaiting();
-      offline = false;
+      held = undefined;
       failures = 0;
     }
     listen();
@@ -145,7 +150,7 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
             head.request = undefined;
             outbox.outdated(head.batch);
           } else if (passing(error)) {
-            offline = true;
+            held = error.status === 403 ? "blocked" : "offline";
             waitAndSend();
             update();
             break;
@@ -158,7 +163,7 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
         }
         if (gone(head)) continue;
         queue.shift();
-        offline = false;
+        held = undefined;
         failures = 0;
         outbox.saved(head.batch, answer);
         update();
@@ -170,7 +175,7 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
 
   function retryNow(): void {
     stopWaiting();
-    offline = false;
+    held = undefined;
     failures = 0;
     outbox.changed();
     send();
@@ -200,7 +205,7 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
   return {
     get state() {
       if (queue.length === 0) return "saved";
-      return offline ? "offline" : "saving";
+      return held ?? "saving";
     },
     batches: () => queue.map(({ batch }) => batch),
     add(batch) {
