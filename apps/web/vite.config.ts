@@ -39,6 +39,9 @@ export default defineConfig({
   server: { proxy: { "/api": "http://localhost:8080" } },
   test: {
     environment: "jsdom",
+    // Not a speed limit: a test of 100 property rows takes over 2 seconds on an idle machine, and several times that
+    // on a busy one.
+    testTimeout: 20_000,
     setupFiles: ["./src/testSetup.ts"],
     unstubGlobals: true,
     restoreMocks: true,

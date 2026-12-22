@@ -106,6 +106,8 @@ const CELL = 128;
 const PIECES = 8;
 // What a place has to cost, of what the held one does, for a name to move there when neither is clear.
 const CLEARLY_BETTER = 0.5;
+// How much worse it is for a name to cover another name than a card: there, neither can be read.
+const ON_A_NAME = 30;
 // What crossing a line costs, for each unit of its length under a name: about what a stroke of it covers.
 const STROKE = 4 / 3;
 
@@ -214,14 +216,20 @@ function candidates({ edge, source, loops, path }: Line): Candidate[] {
   // On the line, unless that would cut it short and beside it would cut less. Either is better than on top of
   // something.
   const places = beside > inline && inline < full ? [...off, ...on] : [...on, ...off];
-  return [PLACES, ENDS].flatMap((along) =>
-    places.flatMap(({ width, dx, dy, lines }) =>
+  const at = (along: number[], sides: typeof places) =>
+    sides.flatMap(({ width, dx, dy, lines }) =>
       along.map((t) => {
         const point = path.at(t);
         return { label: { x: point.x + dx, y: point.y + dy, width, lines }, beside: dx !== 0 || dy !== 0 };
       }),
-    ),
-  );
+    );
+  // Beside the line and a row further out, for where another name has all that is closer.
+  const further = off.map((side) => ({
+    ...side,
+    dx: side.dx + Math.sign(side.dx) * LABEL_HEIGHT,
+    dy: side.dy + Math.sign(side.dy) * LABEL_HEIGHT,
+  }));
+  return [...at(PLACES, places), ...at(ENDS, places), ...at(PLACES, further), ...at(ENDS, further)];
 }
 
 const NONE: ReadonlyMap<string, Label> = new Map();
@@ -452,7 +460,7 @@ export class Labeller {
     const box = boxAt(label);
     let covered = 0;
     for (const id of this.#nodeGrid.near(box)) covered += area(box, this.#boxes.get(id)!);
-    for (const other of this.#labelGrid.near(box)) covered += area(box, boxAt(other.label!));
+    for (const other of this.#labelGrid.near(box)) covered += area(box, boxAt(other.label!)) * ON_A_NAME;
     const lines = this.#lineGrid.near(box);
     for (const { head, loop } of lines) covered += area(box, head) + (loop ? area(box, loop) : 0);
     // Hiding something is far worse than crossing a line.

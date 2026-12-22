@@ -558,7 +558,7 @@ test("says when the model has been deleted elsewhere, and leads back", async ({ 
 
   await expect(page.getByRole("heading", { name: "There is no such model" })).toBeVisible();
   await page.getByRole("main").getByRole("link", { name: "All models" }).click();
-  await expect(page.getByRole("heading", { name: "Models" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Models", exact: true })).toBeVisible();
 });
 
 for (const colorScheme of ["light", "dark"] as const) {

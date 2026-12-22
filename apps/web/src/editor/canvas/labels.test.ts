@@ -263,6 +263,26 @@ describe("where there is little room", () => {
     expect(covered(label, nodes)).toEqual([]);
   });
 
+  it("goes a row further out rather than on top of another name", () => {
+    // Two lines run through one gap between cards, and the longer name takes two rows on its own.
+    const nodes = new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(600, 0)],
+      ["c", rect(0, 20)],
+      ["d", rect(600, 20)],
+      ["left", wide(184, -150, 156, 364)],
+      ["right", wide(450, -150, 150, 364)],
+      // Just under the gap, where the closer place beside the lower line is.
+      ["under", wide(340, 60, 110, 14)],
+    ]);
+
+    const labels = placeLabels(nodes, [named("1", "a", "b", "charges cards with"), named("2", "c", "d", "writes")]);
+
+    expect(labels.get("1")!.lines).toBe(2);
+    expect(overlap(boxOf(labels.get("1")!), boxOf(labels.get("2")!))).toBe(false);
+    expect(covered(labels.get("2")!, nodes)).toEqual([]);
+  });
+
   it("uses a second line only where the longest word fits on one", () => {
     const nodes = new Map([
       ["a", rect(0, 0)],
@@ -328,5 +348,42 @@ describe("where there is little room", () => {
     labeller.update(new Map([["b", nodes.get("b")!]]), edges, ALL);
 
     expect(labeller.update(nodes, edges, ALL).has("1")).toBe(true);
+  });
+});
+
+describe("names in a crowded model", () => {
+  const cards = 30;
+  // From card, to card, name: a small shop's architecture, with the names it would carry.
+  const links: [number, number, string][] = [
+    [0, 5, "browses"], [0, 6, "signs in with"], [1, 7, "manages stock"], [2, 8, "delivers to"], [5, 10, "calls"],
+    [6, 10, "calls"], [7, 10, "administers"], [10, 11, "routes"], [14, 15, "charges cards with"],
+    [15, 4, "charges cards"], [11, 25, "reads from"], [14, 26, "writes"], [13, 27, "keeps in"], [12, 28, "queries"],
+    [14, 20, "publishes to"], [20, 18, "consumed by"], [20, 23, "consumed by"], [18, 3, "books pickups"],
+    [18, 8, "requests picks"], [23, 9, "posts to"], [19, 21, "takes from"], [21, 24, "sends through"],
+    [11, 22, "publishes to"], [22, 12, "updates"], [16, 29, "reads"], [17, 29, "reads history"], [5, 16, "shows"],
+    [5, 17, "asks"], [14, 19, "notifies"], [13, 14, "checks out"], [8, 11, "updates stock"],
+  ];
+  const edges = links.map(([from, to, name], index) => named(String(index), `${from}`, `${to}`, name));
+
+  it("are seldom on top of one another, however its cards are arranged", () => {
+    // The same arrangements every run.
+    let seed = 1;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const order = Array.from({ length: cards }, (_, i) => i);
+    const found: string[] = [];
+    for (let run = 0; run < 300; run++) {
+      for (let i = cards - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        [order[i], order[j]] = [order[j]!, order[i]!];
+      }
+      const nodes = new Map(
+        order.map((card, i) => [`${card}`, rect((i % 5) * 260 + (Math.floor(i / 5) % 2) * 20, Math.floor(i / 5) * 150)]),
+      );
+      const onNames = clashes(new Map(), placeLabels(nodes, edges));
+      found.push(...onNames.map((pair) => `arrangement ${run}: ${pair}`));
+    }
+    // One is left: two short lines leave one card nearly together, and their names share a sliver of their padding.
+    // With the places and costs as they were before a name could go a row further out, there were 19.
+    expect(found.length, found.join("\n")).toBeLessThanOrEqual(1);
   });
 });

@@ -92,6 +92,15 @@ async function interrupted(page: Page, from: { x: number; y: number }, cut: "tou
   );
 }
 
+/** Taps a node, and waits for the panel to open and to have moved the view out from under itself. */
+async function select(page: Page, node: Locator): Promise<void> {
+  await node.tap();
+  await expect(node).toHaveClass(/selected/);
+  await expect(page.getByRole("complementary")).toBeVisible();
+  // The view is moved in the frame after the panel is first there.
+  await page.evaluate(() => new Promise((shown) => requestAnimationFrame(() => requestAnimationFrame(shown))));
+}
+
 const still = (x: number, y: number): Path => [x, y, x, y];
 
 const card = (name: string, x: number, y: number): Operation => ({
@@ -141,8 +150,7 @@ test("a swipe that starts on a node pans, and only a selected node is dragged", 
   await expect.poll(async () => (await middle(node)).y - from.y).toBeGreaterThan(80);
   expect((await seed.read(id)).revision).toBe(1);
 
-  await node.tap();
-  await expect(node).toHaveClass(/selected/);
+  await select(page, node);
   const now = await middle(node);
   await touch(page, [[now.x, now.y, now.x, now.y + 80]]);
   await expect.poll(async () => (await seed.read(id)).revision).toBe(2);
@@ -197,8 +205,7 @@ for (const [what, cut] of [
   test(`a drag cut off by ${what} goes back, and the editor carries on`, async ({ page, seed }) => {
     const id = await open(page, seed);
     const node = page.getByRole("group", { name: "API, service" });
-    await node.tap();
-    await expect(node).toHaveClass(/selected/);
+    await select(page, node);
     const resting = (await node.boundingBox())!;
 
     await interrupted(page, await middle(node), cut);

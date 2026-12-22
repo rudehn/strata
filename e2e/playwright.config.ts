@@ -10,6 +10,8 @@ export default defineConfig({
   // One server and one database for the whole run. See harness.ts.
   workers: 1,
   forbidOnly: !!process.env.CI,
+  // Not a speed limit, which perf.config.ts is for: a save can take several seconds on a busy machine.
+  expect: { timeout: 15_000 },
   reporter: [["list"]],
   use: {
     ...devices["Desktop Chrome"],
