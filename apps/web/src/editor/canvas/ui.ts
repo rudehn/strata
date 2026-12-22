@@ -17,6 +17,8 @@ export interface CanvasUi {
   dragging: boolean;
   /** Whether the model's name and description were asked for, which shows them while nothing is selected. */
   details: boolean;
+  /** Set to have the panel take the keyboard, as soon as it is there. */
+  entering: boolean;
   /** The edge that has the keyboard's focus. */
   focusedEdge: string | null;
   /** The node a connection being drawn would end on. */
@@ -31,6 +33,7 @@ export function createUi() {
     moving: new Map(),
     dragging: false,
     details: false,
+    entering: false,
     focusedEdge: null,
     target: null,
   }));

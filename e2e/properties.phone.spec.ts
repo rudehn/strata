@@ -51,3 +51,18 @@ test("a tap shows a low sheet with everything in it, above which the node stays 
   await sheet.getByRole("button", { name: "Close" }).tap();
   await expect(sheet).toHaveCount(0);
 });
+
+test("a reason is brought into view above the edge of the sheet", async ({ page, seed }) => {
+  const { id } = await seed.model("Shop");
+  await seed.change(id, [nodeAt(API, "API", 0, properties)]);
+  await page.goto(`/models/${id}`);
+  await page.getByRole("group", { name: "API, service" }).tap();
+  const sheet = page.getByRole("complementary", { name: "Node" });
+  await sheet.getByRole("button", { name: "Add property" }).tap();
+  const field = sheet.getByRole("combobox", { name: "New property name" });
+
+  await field.fill("property 01");
+  await field.press("Enter");
+
+  await expect(sheet.getByRole("alert")).toBeInViewport({ ratio: 1 });
+});

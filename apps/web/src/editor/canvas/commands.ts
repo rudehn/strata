@@ -6,7 +6,7 @@ import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
 import { addNode, connect, deletionOf, moveNodes } from "../actions.ts";
 import type { Deletion, Point } from "../actions.ts";
-import { focusAfter, focusNode, focusPanel } from "./focus.ts";
+import { focusAfter, focusNode } from "./focus.ts";
 import { freeSpot } from "./freeSpot.ts";
 import { linesOf, shown, SNAP } from "./elements.ts";
 import { useEditor } from "./ui.ts";
@@ -165,8 +165,7 @@ export function useCommands() {
       editDetails() {
         settle();
         const { nodes, edges } = store.getState().selection;
-        if (nodes.size + edges.size === 0) ui.setState({ details: true });
-        focusPanel();
+        ui.setState({ entering: true, ...(nodes.size + edges.size === 0 && { details: true }) });
       },
       undo,
       redo: () => reverse(store.getState().redo, BLOCKED_REDO),

@@ -5,42 +5,57 @@ import type { NodeProps } from "@xyflow/react";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { nameOf, renameNode } from "../actions.ts";
+import { useDraft } from "../panel/useDraft.ts";
 import { SIDES } from "./elements.ts";
+import { useKeptKeys } from "./focus.ts";
 import type { CardNode } from "./elements.ts";
 import { typeStyle } from "./typeStyles.ts";
 import { useEditor } from "./ui.ts";
 
 interface NameFieldProps {
   name: string;
+  /** Saves the name. @returns why it cannot be, or null. */
+  rename: (name: string) => string | null;
   /** @param byKey Whether a key ended it, and the focus is to stay on the node. */
-  onDone: (name: string | undefined, byKey: boolean) => void;
+  onDone: (byKey: boolean) => void;
 }
 
-function NameField({ name, onDone }: NameFieldProps) {
+function NameField({ name, rename, onDone }: NameFieldProps) {
   const done = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   // The name as it was when the typing began: it may change elsewhere while the field is open.
   const [initial] = useState(name);
+  const draft = useDraft({
+    stored: initial,
+    what: `The new name of ${initial.trim() || "a node"}`,
+    pause: false,
+    oneLine: true,
+    // Left as it was, the field has nothing to say, and must not undo a rename made elsewhere.
+    parse: (text) => ({ save: () => (text === initial ? null : rename(text)) }),
+  });
+  useKeptKeys(field);
   // Once only, or each redraw would select everything again under the typing.
   useLayoutEffect(() => {
     field.current?.focus({ preventScroll: true });
     field.current?.select();
   }, []);
 
-  function finish(next: string | undefined, byKey: boolean) {
+  function finish(byKey: boolean) {
     if (done.current) return;
     done.current = true;
-    // Left as it was, the field has nothing to say, and must not undo a rename made elsewhere.
-    onDone(next === initial ? undefined : next, byKey);
+    onDone(byKey);
   }
   return (
     <input
+      {...draft.props}
       aria-label="Name"
       className="nodrag nopan w-full min-w-0 rounded-sm bg-background px-1 text-sm font-medium text-foreground outline-2 outline-ring pointer-coarse:text-base"
-      defaultValue={initial}
       maxLength={LIMITS.name}
       ref={field}
-      onBlur={(event) => finish(event.currentTarget.value, false)}
+      onBlur={() => {
+        draft.props.onBlur();
+        finish(false);
+      }}
       onDoubleClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         // An Enter that only accepts a composed character is not the end of the name.
@@ -48,7 +63,9 @@ function NameField({ name, onDone }: NameFieldProps) {
         if (event.key !== "Enter" && event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
-        finish(event.key === "Enter" ? event.currentTarget.value : undefined, true);
+        if (event.key === "Enter") draft.commit();
+        else draft.discard();
+        finish(true);
       }}
     />
   );
@@ -65,9 +82,14 @@ export const NodeCard = memo(function NodeCard({ id, selected }: NodeProps<CardN
   if (!node) return null;
   const { icon: Icon, color } = typeStyle(node.type);
 
-  function done(name: string | undefined, byKey: boolean) {
+  function rename(name: string): string | null {
+    if (!store.getState().graph.nodes.has(id)) return "It has been deleted.";
+    renameNode(store, id, name);
+    return null;
+  }
+
+  function done(byKey: boolean) {
     ui.setState({ naming: null });
-    if (name !== undefined) renameNode(store, id, name);
     if (byKey) card.current?.closest<HTMLElement>(".react-flow__node")?.focus({ preventScroll: true });
   }
 
@@ -90,7 +112,7 @@ export const NodeCard = memo(function NodeCard({ id, selected }: NodeProps<CardN
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
           {naming ? (
-            <NameField name={node.name} onDone={done} />
+            <NameField name={node.name} rename={rename} onDone={done} />
           ) : (
             <span
               className={cn(

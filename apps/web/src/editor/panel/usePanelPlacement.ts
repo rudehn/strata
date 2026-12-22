@@ -1,6 +1,7 @@
 // When the panel opens, and moving the view so that it covers nothing that was picked.
 import type { ReactFlowInstance } from "@xyflow/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useState } from "react";
+import { afterPress, lastPress } from "../press.ts";
 
 // The panel's width, where it stands beside the canvas.
 const WIDTH = 320;
@@ -18,55 +19,20 @@ function wouldCover({ x, y }: { x: number; y: number }): boolean {
   return window.matchMedia?.(PHONE).matches ? y > window.innerHeight / 2 : x > box.right - WIDTH;
 }
 
-/** Runs what it is given once no pointer is down, telling it where the last press was if that was just now. */
-function usePress() {
-  const press = useRef({ down: false, x: 0, y: 0, at: -Infinity, waiting: undefined as (() => void) | undefined });
-  useEffect(() => {
-    function down({ clientX: x, clientY: y }: PointerEvent) {
-      Object.assign(press.current, { down: true, x, y });
-    }
-    function up() {
-      const { waiting } = press.current;
-      Object.assign(press.current, { down: false, at: performance.now(), waiting: undefined });
-      // After the click that the lifting makes.
-      if (waiting) setTimeout(waiting);
-    }
-    window.addEventListener("pointerdown", down, true);
-    window.addEventListener("pointerup", up, true);
-    window.addEventListener("pointercancel", up, true);
-    return () => {
-      window.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("pointerup", up, true);
-      window.removeEventListener("pointercancel", up, true);
-    };
-  }, []);
-
-  /** @returns what calls it off. */
-  return useCallback((then: (pressed: { x: number; y: number } | undefined) => void) => {
-    const run = () => {
-      const { x, y, at } = press.current;
-      then(performance.now() - at < SECOND_CLICK ? { x, y } : undefined);
-    };
-    if (press.current.down) press.current.waiting = run;
-    else run();
-    return () => {
-      press.current.waiting = undefined;
-    };
-  }, []);
-}
-
 /**
  * Whether to show the panel for what is wanted in it. It waits for a press to end, so that it does not move the canvas
  * under a drag, and where it would cover what was pressed, for a second click too.
+ * @param now Whether it has been asked for, and is not to wait.
  */
-export function usePanelOpen(wanted: boolean): boolean {
-  const afterPress = usePress();
+export function usePanelOpen(wanted: boolean, now: boolean): boolean {
   const [open, setOpen] = useState(false);
   if (open && !wanted) setOpen(false);
+  if (!open && wanted && now) setOpen(true);
   useLayoutEffect(() => {
     if (!wanted || open) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const cancel = afterPress((pressed) => {
+    const cancel = afterPress(() => {
+      const pressed = lastPress();
       if (pressed && wouldCover(pressed)) timer = setTimeout(() => setOpen(true), SECOND_CLICK);
       else setOpen(true);
     });
@@ -74,7 +40,7 @@ export function usePanelOpen(wanted: boolean): boolean {
       cancel();
       clearTimeout(timer);
     };
-  }, [wanted, open, afterPress]);
+  }, [wanted, open]);
   return open && wanted;
 }
 

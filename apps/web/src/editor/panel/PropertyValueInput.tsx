@@ -4,7 +4,8 @@ import { propertyValueSchema } from "@strata/core";
 import type { PropertyValue } from "@strata/core";
 import { ExternalLink } from "lucide-react";
 import { useId } from "react";
-import { useDraft } from "./useDraft.ts";
+import { Refusal } from "./Refusal.tsx";
+import type { Draft } from "./useDraft.ts";
 
 export type PropertyKind = PropertyValue["kind"];
 
@@ -68,8 +69,18 @@ export function asText({ kind, value }: PropertyValue): string {
   return String(value);
 }
 
-/** The same value as another kind, only where it reads as one without guessing. */
-export const convert = (value: PropertyValue, kind: PropertyKind): Read => parseValue(kind, asText(value));
+/**
+ * The text as another kind, only where that is no guess and loses nothing: a number must be written back as it was,
+ * which "02134" and "1.10" are not.
+ */
+export function convertText(text: string, kind: PropertyKind): Read {
+  const read = parseValue(kind, text);
+  if (kind !== "number" || "error" in read || asText(read.value) === text.trim()) return read;
+  return { error: `As a number “${text.trim()}” would read ${asText(read.value)}. Type the number, or keep it as text.` };
+}
+
+/** The most lines a field grows to: all of them, as the panel is what scrolls. */
+export const GROWS = 1000;
 
 const PLACEHOLDERS: Partial<Record<PropertyKind, string>> = {
   number: "A number",
@@ -77,22 +88,18 @@ const PLACEHOLDERS: Partial<Record<PropertyKind, string>> = {
   link: "https://",
 };
 
-export const ERROR = "text-sm text-destructive-text wrap-anywhere";
-
 interface Props {
   /** The property's name. */
   name: string;
-  /** Of the thing that has it. */
-  of: string;
   kind: PropertyKind;
-  /** Absent for a property that has none yet, and of another kind while a new one is asked for. */
   value: PropertyValue | undefined;
-  /** Why the value there is cannot be this kind. */
-  asked: string | undefined;
-  onSave: (value: PropertyValue, visit: object) => string | null;
+  /** The text of the field, which outlives a change of kind. */
+  draft: Draft;
+  /** A yes or no that was picked. */
+  onPick: (value: boolean) => void;
 }
 
-function YesOrNo({ name, value, asked, onSave }: Props) {
+function YesOrNo({ name, value, draft, onPick }: Props) {
   const picked = value?.kind === "boolean" ? asText(value) : "";
   return (
     <div className="flex flex-col items-start gap-1">
@@ -100,34 +107,19 @@ function YesOrNo({ name, value, asked, onSave }: Props) {
         size="sm"
         label={name}
         value={picked}
-        onValueChange={(next) => onSave({ kind: "boolean", value: next === "yes" }, {})}
+        onValueChange={(next) => onPick(next === "yes")}
         options={[
           { value: "yes", label: "Yes" },
           { value: "no", label: "No" },
         ]}
       />
-      {asked && (
-        <p role="alert" className={ERROR}>
-          {asked}
-        </p>
-      )}
+      {draft.error !== null && <Refusal>{draft.error}</Refusal>}
     </div>
   );
 }
 
-function Typed({ name, of, kind, value, asked, onSave }: Props) {
+function Typed({ name, kind, value, draft }: Props) {
   const errorId = useId();
-  const own = value?.kind === kind ? asText(value) : "";
-  const draft = useDraft({
-    stored: own,
-    what: `${name} of ${of}`,
-    initial: asked && value ? { text: asText(value), error: asked } : undefined,
-    oneLine: kind !== "text",
-    parse: (text) => {
-      const read = parseValue(kind, text);
-      return "error" in read ? read : { save: (visit) => onSave(read.value, visit) };
-    },
-  });
   const props = {
     ...draft.props,
     "aria-label": name,
@@ -138,9 +130,15 @@ function Typed({ name, of, kind, value, asked, onSave }: Props) {
     <div className="flex flex-col gap-1">
       <div className="flex items-start gap-1">
         {kind === "number" || kind === "date" ? (
-          <Input {...props} size="sm" inputMode={kind === "number" ? "decimal" : undefined} autoComplete="off" />
+          <Input
+            {...props}
+            size="sm"
+            className="px-3"
+            inputMode={kind === "number" ? "decimal" : undefined}
+            autoComplete="off"
+          />
         ) : (
-          <Textarea {...props} autoGrow rows={1} maxRows={8} className="strata-small min-w-0 wrap-anywhere" />
+          <Textarea {...props} autoGrow rows={1} maxRows={GROWS} className="strata-small min-w-0 wrap-anywhere" />
         )}
         {value?.kind === "link" && kind === "link" && (
           <a
@@ -155,11 +153,7 @@ function Typed({ name, of, kind, value, asked, onSave }: Props) {
           </a>
         )}
       </div>
-      {draft.error !== null && (
-        <p id={errorId} role="alert" className={ERROR}>
-          {draft.error}
-        </p>
-      )}
+      {draft.error !== null && <Refusal id={errorId}>{draft.error}</Refusal>}
     </div>
   );
 }

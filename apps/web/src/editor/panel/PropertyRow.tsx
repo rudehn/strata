@@ -4,8 +4,9 @@ import { propertyKeySchema } from "@strata/core";
 import type { PropertyValue } from "@strata/core";
 import { ChevronDown, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef } from "react";
-import { convert, ERROR, KINDS, PropertyValueInput } from "./PropertyValueInput.tsx";
+import { asText, convertText, GROWS, KINDS, parseValue, PropertyValueInput } from "./PropertyValueInput.tsx";
 import type { PropertyKind } from "./PropertyValueInput.tsx";
+import { Refusal } from "./Refusal.tsx";
 import { useDraft } from "./useDraft.ts";
 
 export const taken = (name: string) => `This already has a property called ${name}.`;
@@ -42,11 +43,22 @@ export function PropertyRow({ id, name, of, value, pending, others, focus, onRen
     pause: false,
     oneLine: true,
     parse: (text) => {
-      if (text === name) return { save: () => null };
-      const parsed = propertyKeySchema.safeParse(text);
-      if (!parsed.success || text.trim() === "") return { error: "Give the property a name." };
-      if (others.has(text)) return { error: taken(text) };
-      return { save: () => onRename(text) };
+      const next = text.trim();
+      if (next === name) return { save: () => null };
+      const parsed = propertyKeySchema.safeParse(next);
+      if (!parsed.success) return { error: next === "" ? "Give the property a name." : parsed.error.issues[0]!.message };
+      if (others.has(next)) return { error: taken(next) };
+      return { save: () => onRename(next) };
+    },
+  });
+  const typed = useDraft({
+    // While another kind is asked for, what is there stays in the field to be corrected.
+    stored: value ? asText(value) : "",
+    what: `${name} of ${of}`,
+    oneLine: kind !== "text",
+    parse: (text) => {
+      const read = parseValue(kind, text);
+      return "error" in read ? read : { save: (visit) => onSave(read.value, visit) };
     },
   });
 
@@ -54,15 +66,34 @@ export function PropertyRow({ id, name, of, value, pending, others, focus, onRen
     if (focus) row.current?.querySelector<HTMLElement>("[data-value] :is(textarea, input, button)")?.focus();
   }, [focus]);
 
+  /** Converts what is in the field, saved or not. */
   function choose(next: PropertyKind): void {
-    if (!value) return onAsk(next);
-    const read = convert(value, next);
-    if ("error" in read) return onAsk(next === value.kind ? undefined : next);
-    onAsk(undefined);
-    if (next !== value.kind) onSave(read.value, {});
+    const text = typed.text;
+    const same = next === value?.kind;
+    const read = convertText(text, next);
+    if (text === "" || (same && text === asText(value))) {
+      typed.discard();
+      return onAsk(next);
+    }
+    onAsk(next);
+    if ("error" in read) return typed.refuse(read.error);
+    typed.discard();
+    const refused = onSave(read.value, {});
+    if (refused !== null) typed.refuse(refused);
   }
 
-  const asked = pending && value ? convert(value, pending) : undefined;
+  function pick(yes: boolean): void {
+    typed.discard();
+    const refused = onSave({ kind: "boolean", value: yes }, {});
+    if (refused !== null) typed.refuse(refused);
+  }
+
+  function remove(): void {
+    // What was typed goes with it.
+    naming.discard();
+    typed.discard();
+    onRemove();
+  }
 
   return (
     <li ref={row} data-row={id} className="flex flex-col gap-0.5">
@@ -73,8 +104,8 @@ export function PropertyRow({ id, name, of, value, pending, others, focus, onRen
           aria-describedby={naming.error === null ? undefined : errorId}
           autoGrow
           rows={1}
-          maxRows={4}
-          className="strata-small strata-quiet -ml-2 min-w-0 flex-1 px-2 font-medium wrap-anywhere"
+          maxRows={GROWS}
+          className="strata-small strata-quiet -ml-[calc(var(--space-2)+var(--control-border-width))] min-w-0 flex-1 px-2 font-medium wrap-anywhere"
         />
         <Menu
           align="end"
@@ -103,27 +134,16 @@ export function PropertyRow({ id, name, of, value, pending, others, focus, onRen
           size="sm"
           aria-label={`Remove ${name}`}
           title="Remove property"
-          className="w-(--control-height-compact) shrink-0 px-0 text-muted-foreground"
-          onClick={onRemove}
+          // Centred under the panel's own close button, whose middle is 14px in from the panel's padding.
+          className="mr-[calc(0.875rem-var(--control-height-compact)/2)] w-(--control-height-compact) shrink-0 px-0 text-muted-foreground"
+          onClick={remove}
         >
           <X aria-hidden="true" />
         </Button>
       </div>
-      {naming.error !== null && (
-        <p id={errorId} role="alert" className={ERROR}>
-          {naming.error}
-        </p>
-      )}
+      {naming.error !== null && <Refusal id={errorId}>{naming.error}</Refusal>}
       <div data-value>
-        <PropertyValueInput
-          key={kind}
-          name={name}
-          of={of}
-          kind={kind}
-          value={value}
-          asked={asked && "error" in asked ? asked.error : undefined}
-          onSave={onSave}
-        />
+        <PropertyValueInput name={name} kind={kind} value={value} draft={typed} onPick={pick} />
       </div>
     </li>
   );

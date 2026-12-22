@@ -156,12 +156,20 @@
   }
 }
 
-/* A textarea of one line as tall as the small inputs and buttons beside it, its text in the middle. */
+/* A textarea of one line as tall as the inputs beside and between it, its text in the middle. The design system's
+   textarea is as tall as its padding and line make it, which is not the height of its other controls. */
 @layer utilities {
+  textarea.strata-field,
   textarea.strata-small {
-    --pad: calc((var(--control-height-compact) - var(--control-line-height) - 2 * var(--control-border-width)) / 2);
+    --pad: calc((var(--fit) - var(--control-line-height) - 2 * var(--control-border-width)) / 2);
     --textarea-chrome: calc(2 * var(--pad) + 2 * var(--control-border-width));
     padding-block: var(--pad);
+  }
+  textarea.strata-field {
+    --fit: var(--control-height);
+  }
+  textarea.strata-small {
+    --fit: var(--control-height-compact);
   }
 }
 

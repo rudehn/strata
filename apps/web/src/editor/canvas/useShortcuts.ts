@@ -69,9 +69,12 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       const onCanvas = target === document.body || target.closest("[data-canvas]") !== null;
       const key = event.key;
       const command = event.metaKey || event.ctrlKey;
+      const undoing = command && !event.altKey && key.toLowerCase() === "z";
+      // In the panel, or where a field was taken away, letters mean nothing: only undo and redo are asked for.
+      if (!undoing && target.closest("[data-no-letters]")) return;
       let done = true;
 
-      if (command && !event.altKey && key.toLowerCase() === "z") {
+      if (undoing) {
         stop();
         void (event.shiftKey ? commands.redo() : commands.undo());
       } else if (command && !event.altKey && key.toLowerCase() === "a") commands.selectAll();

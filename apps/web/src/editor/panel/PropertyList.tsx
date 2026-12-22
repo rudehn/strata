@@ -3,12 +3,15 @@ import { Button, Combobox } from "@rudehn/ui";
 import { LIMITS, propertyKeySchema } from "@strata/core";
 import type { Properties, PropertyPatch, PropertyValue } from "@strata/core";
 import { Plus } from "lucide-react";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { FocusEvent } from "react";
 import { randomId } from "../../lib/randomId.ts";
-import { ERROR, KINDS } from "./PropertyValueInput.tsx";
+import { afterPress } from "../press.ts";
+import { KINDS } from "./PropertyValueInput.tsx";
 import type { PropertyKind } from "./PropertyValueInput.tsx";
 import { PropertyRow, taken } from "./PropertyRow.tsx";
+import { Refusal } from "./Refusal.tsx";
+import { useDraft } from "./useDraft.ts";
 
 interface Row {
   /** Stays with the row when the property is renamed. */
@@ -54,12 +57,106 @@ function rowsFor(rows: Row[], properties: Properties, working: string | null): R
   return next.length === rows.length && next.every((row, index) => row === rows[index]) ? rows : next;
 }
 
+interface NewPropertyProps {
+  of: string;
+  /** The suggestions not yet on this thing. */
+  free: Suggestion[];
+  names: ReadonlySet<string>;
+  add: (name: string) => { id: string } | { error: string };
+  /** @param focus The row to take the focus, when the name was entered rather than left. */
+  onDone: (focus?: string) => void;
+  onCancel: () => void;
+}
+
+/** The field a new property is named in. A name that is refused stays in it, with the reason. */
+function NewProperty({ of, free, names, add, onDone, onCancel }: NewPropertyProps) {
+  const errorId = useId();
+  const [open, setOpen] = useState(true);
+  const added = useRef<string>(undefined);
+  const draft = useDraft({
+    stored: "",
+    what: `The new property of ${of}`,
+    pause: false,
+    moves: true,
+    oneLine: true,
+    parse: (text) => {
+      const name = text.trim();
+      if (name === "") return { save: () => null };
+      const parsed = propertyKeySchema.safeParse(name);
+      if (!parsed.success) return { error: parsed.error.issues[0]!.message };
+      if (names.has(name)) return { error: taken(name) };
+      return {
+        save: () => {
+          const result = add(name);
+          if ("error" in result) return result.error;
+          added.current = result.id;
+          return null;
+        },
+      };
+    },
+  });
+  const { onChange, onFocus, onBlur, onKeyDown } = draft.props;
+
+  /** Closes if the name was taken up, and goes to it. */
+  function enter(saved: boolean): void {
+    if (saved && added.current !== undefined) onDone(added.current);
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <Combobox<Suggestion>
+        aria-label="New property name"
+        aria-describedby={draft.error === null ? undefined : errorId}
+        aria-invalid={draft.error !== null || undefined}
+        placeholder="Property name"
+        autoComplete="off"
+        autoFocus
+        open={open}
+        onOpenChange={setOpen}
+        items={free}
+        itemToString={({ name }) => name}
+        inputValue={draft.text}
+        renderItem={({ name, kind }) => (
+          <span className="flex w-full items-center gap-2">
+            <span className="truncate">{name}</span>
+            <span className="ml-auto shrink-0 text-xs text-muted-foreground">{KINDS[kind]}</span>
+          </span>
+        )}
+        emptyMessage={null}
+        onValueChange={(picked) => picked && enter(draft.pick(picked.name))}
+        // Typing only: the component also rewrites its input on its own account, which must not count.
+        onInput={onChange}
+        onFocus={onFocus}
+        onBlur={(event) => {
+          const text = event.currentTarget.value.trim();
+          onBlur();
+          // Closed once the press that left has ended, unless the name is refused.
+          afterPress(() => {
+            if (text === "" || draft.commit()) onDone();
+          });
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            draft.discard();
+            onCancel();
+          } else if (!event.currentTarget.getAttribute("aria-activedescendant")) {
+            // With an entry of the list highlighted, Enter takes that instead.
+            onKeyDown(event);
+            if (event.key === "Enter") enter(draft.commit());
+          }
+        }}
+      />
+      {draft.error !== null && <Refusal id={errorId}>{draft.error}</Refusal>}
+    </div>
+  );
+}
+
 export function PropertyList({ of, properties, suggestions, change }: Props) {
   const [held, setRows] = useState<Row[]>([]);
   const [working, setWorking] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [listOpen, setListOpen] = useState(true);
-  const [refused, setRefused] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const rows = rowsFor(held, properties, working);
@@ -69,21 +166,17 @@ export function PropertyList({ of, properties, suggestions, change }: Props) {
     setRows((all) => all.map((row) => (row.id === id ? { ...row, ...next } : row)));
   const full = rows.length >= LIMITS.properties;
 
-  function add(typed: string): void {
-    const name = typed.trim();
-    if (!propertyKeySchema.safeParse(name).success) return setRefused("Use a shorter name.");
-    if (rows.some((row) => row.name === name)) return setRefused(taken(name));
+  /** Adds the property, leaving the focus where it is. */
+  function add(name: string): { id: string } | { error: string } {
     const kind = suggestions.find((each) => each.name === name)?.kind ?? "text";
     // Text can be empty, so it is there at once. Other kinds are saved with their first value.
     if (kind === "text") {
       const error = change(`Add ${name} to ${of}`, { [name]: { kind, value: "" } });
-      if (error !== null) return setRefused(error);
+      if (error !== null) return { error };
     }
     const id = randomId();
     setRows((all) => [...all, { id, name, pending: kind === "text" ? undefined : kind }]);
-    setAdded(id);
-    setWorking(id);
-    setAdding(false);
+    return { id };
   }
 
   function remove(row: Row): void {
@@ -109,8 +202,8 @@ export function PropertyList({ of, properties, suggestions, change }: Props) {
   const free = suggestions.filter(({ name }) => !rows.some((row) => row.name === name));
 
   return (
-    <section aria-label="Properties" className="flex flex-col gap-3">
-      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Properties</h3>
+    <section aria-label="Properties" className="mt-2 flex flex-col gap-3">
+      <h3 className="-mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Properties</h3>
       {rows.length > 0 && (
         <ul className="flex flex-col gap-3" onFocus={onFocus} onBlur={onBlur}>
           {rows.map((row) => {
@@ -147,58 +240,30 @@ export function PropertyList({ of, properties, suggestions, change }: Props) {
           })}
         </ul>
       )}
-      {adding ? (
-        <div className="flex flex-col gap-1">
-          <Combobox<Suggestion>
-            aria-label="New property name"
-            placeholder="Property name"
-            autoFocus
-            open={listOpen}
-            onOpenChange={setListOpen}
-            items={free}
-            itemToString={({ name }) => name}
-            renderItem={({ name, kind }) => (
-              <span className="flex w-full items-center gap-2">
-                <span className="truncate">{name}</span>
-                <span className="ml-auto shrink-0 text-xs text-muted-foreground">{KINDS[kind]}</span>
-              </span>
-            )}
-            emptyMessage={null}
-            onValueChange={(picked) => picked && add(picked.name)}
-            onCreate={add}
-            createOnBlur
-            createOnExactMatch
-            onInputValueChange={() => setRefused(null)}
-            onBlur={(event) => {
-              // Left empty, it was not wanted.
-              if (event.currentTarget.value.trim() === "") setAdding(false);
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape") return;
-              event.preventDefault();
-              event.stopPropagation();
-              setAdding(false);
-              requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
-            }}
-          />
-          {refused !== null && (
-            <p role="alert" className={ERROR}>
-              {refused}
-            </p>
-          )}
-        </div>
-      ) : null}
+      {adding && (
+        <NewProperty
+          of={of}
+          free={free}
+          names={new Set(rows.map(({ name }) => name))}
+          add={add}
+          onDone={(focus) => {
+            setAdding(false);
+            if (focus === undefined) return;
+            setAdded(focus);
+            setWorking(focus);
+          }}
+          onCancel={() => {
+            setAdding(false);
+            requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
+          }}
+        />
+      )}
       <Button
         ref={addButton}
         variant="ghost"
         aria-disabled={full}
-        className="-ml-3 self-start text-muted-foreground"
-        onClick={() => {
-          if (full) return;
-          setRefused(null);
-          setListOpen(true);
-          setAdding(true);
-        }}
+        className="-ml-[calc(var(--space-2)+var(--control-border-width))] self-start px-2 text-muted-foreground"
+        onClick={() => !full && setAdding(true)}
       >
         <Plus aria-hidden="true" />
         Add property

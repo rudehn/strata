@@ -1,6 +1,8 @@
 // Where the keyboard is left when what had it goes away.
 import type { Graph } from "@strata/core";
 import type { Node } from "@xyflow/react";
+import { useLayoutEffect } from "react";
+import type { RefObject } from "react";
 
 const element = (id: string | undefined) =>
   id === undefined ? null : document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`);
@@ -9,12 +11,22 @@ const element = (id: string | undefined) =>
 export const focusTarget = (id: string | undefined) =>
   element(id) ?? document.querySelector<HTMLElement>("[data-canvas]");
 
-/** Puts the keyboard on the first thing in the panel, once it is there. */
-export function focusPanel(): void {
-  const first = '[data-slot="side-panel-body"] :is(textarea, input, button, a)';
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(first)?.focus({ preventScroll: true })),
-  );
+/**
+ * For what may be taken away while it has the focus, as when someone else deletes the thing being typed about: what is
+ * typed next was meant for the field, so the focus goes where keys mean no commands.
+ */
+export function useKeptKeys(ref: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const it = ref.current;
+    return () => {
+      if (!it?.contains(document.activeElement)) return;
+      // Once it is gone, and unless the focus has been put somewhere.
+      queueMicrotask(() => {
+        if (it.isConnected || document.activeElement !== document.body) return;
+        document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
+      });
+    };
+  }, [ref]);
 }
 
 /** Once it has been drawn, and whatever was closing has given the focus back. */

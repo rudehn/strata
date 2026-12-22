@@ -5,13 +5,13 @@ import type { Graph, GraphEdge, GraphNode, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { ArrowLeft, ArrowRight, RefreshCw, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useLayoutEffect } from "react";
-import type { KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 import { nameOf } from "../actions.ts";
 import { useCommands } from "../canvas/commands.ts";
-import { focusNode } from "../canvas/focus.ts";
+import { focusNode, useKeptKeys } from "../canvas/focus.ts";
 import { useEditor } from "../canvas/ui.ts";
 import type { EditorState, Selection } from "../store.ts";
 import { DescriptionField, NameField, TypeField } from "./fields.tsx";
@@ -259,13 +259,25 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
   );
 }
 
+/** What the panel says about one thing, which may go while it is being typed in. */
+function Content({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useKeptKeys(ref);
+  return (
+    <div ref={ref} className="flex flex-col gap-4">
+      {children}
+    </div>
+  );
+}
+
 export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const { ui } = useEditor();
   const flow = useReactFlow();
   const selection = useStore(store, (state) => state.selection);
   const details = useStore(ui, (state) => state.details);
   const subject = subjectOf(selection, details);
-  const open = usePanelOpen(subject !== null);
+  const entering = useStore(ui, (state) => state.entering);
+  const open = usePanelOpen(subject !== null, entering);
   const id = subject && "id" in subject ? subject.id : undefined;
   const node = subject?.kind === "node" ? subject.id : undefined;
 
@@ -273,6 +285,13 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   useEffect(() => {
     if (details && selection.nodes.size + selection.edges.size > 0) ui.setState({ details: false });
   }, [ui, details, selection]);
+
+  useEffect(() => {
+    if (!open || !entering) return;
+    const first = '[data-slot="side-panel-body"] :is(textarea, input, button, a)';
+    document.querySelector<HTMLElement>(first)?.focus({ preventScroll: true });
+    ui.setState({ entering: false });
+  }, [ui, open, entering]);
 
   useLayoutEffect(() => {
     if (!open || node === undefined) return;
@@ -312,15 +331,16 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
       title={TITLES[subject.kind]}
       onClose={close}
       onKeyDown={onKeyDown}
+      data-no-letters
       className="strata-panel max-sm:max-h-[45dvh]"
     >
       {/* Fields belong to one thing: another gets its own, and what was typed goes where it was typed. */}
-      <div key={id ?? subject.kind} className="flex flex-col gap-4">
+      <Content key={id ?? subject.kind}>
         {subject.kind === "node" && <NodeDetails store={store} id={subject.id} />}
         {subject.kind === "edge" && <EdgeDetails store={store} id={subject.id} />}
         {subject.kind === "several" && <Several store={store} />}
         {subject.kind === "model" && <ModelDetails store={store} />}
-      </div>
+      </Content>
     </SidePanel>
   );
 }

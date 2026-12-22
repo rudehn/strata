@@ -2,6 +2,7 @@
 import { useToast } from "@rudehn/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
+import { afterPress, isPressed } from "../press.ts";
 
 /** How long typing rests before it is saved. */
 const PAUSE = 1000;
@@ -22,8 +23,8 @@ export interface DraftOptions {
   lines?: boolean;
   /** Line breaks are turned into spaces. */
   oneLine?: boolean;
-  /** A value to be corrected, shown as though it had been typed. */
-  initial?: { text: string; error: string };
+  /** Saving moves things on the page, so that on leaving it waits for the press that left to end. */
+  moves?: boolean;
 }
 
 /** What the field shows while it differs from the model, or may. */
@@ -36,12 +37,13 @@ interface Held {
 
 /**
  * Saves on Enter, on leaving and after a rest. While the field is being typed in it keeps its text, whatever happens to
- * the model; once left, or not yet typed in, it shows what the model holds.
+ * the model; once left, or not yet typed in, it shows what the model holds. Text not yet saved is saved, or said to be
+ * lost, when the field goes and when the page does. Everything that is typed goes through here.
  */
 export function useDraft(options: DraftOptions) {
-  const { initial, stored } = options;
+  const { stored } = options;
   const toast = useToast();
-  const [held, setHeld] = useState<Held | null>(initial ? { ...initial, unsaved: false } : null);
+  const [held, setHeld] = useState<Held | null>(null);
   // The same, for what runs between a change and the next drawing.
   const now = useRef(held);
   const latest = useRef(options);
@@ -80,6 +82,34 @@ export function useDraft(options: DraftOptions) {
     committer.current = commit;
   });
 
+  /** Lets the text go, saved or not. */
+  function discard(): void {
+    clearTimeout(timer.current);
+    hold(null);
+  }
+
+  function rest(): void {
+    if (!now.current?.unsaved && !now.current?.error) hold(null);
+  }
+
+  function leave(): void {
+    if (latest.current.moves && isPressed()) {
+      afterPress(() => {
+        committer.current();
+      });
+      return;
+    }
+    // An error takes room, which would move what is being clicked: it is shown once the click is over.
+    const pressed = isPressed();
+    const error = commit(pressed);
+    if (error !== null && pressed) {
+      afterPress(() => {
+        if (now.current?.unsaved) hold({ ...now.current, error });
+      });
+    }
+    rest();
+  }
+
   // Gone with something unsaved, as when another thing is selected: saved, or said to be lost.
   useLayoutEffect(
     () => () => {
@@ -92,19 +122,15 @@ export function useDraft(options: DraftOptions) {
 
   // The page may be closing. These listen on the way down, ahead of the store's own, which then has the text to send.
   useEffect(() => {
-    const leave = () => void committer.current();
+    const send = () => void committer.current();
+    // Whatever has not been saved: a browser cannot say whether the server can be reached.
     const warn = (event: BeforeUnloadEvent) => {
-      const last = now.current;
-      if (!last?.unsaved) return;
-      // Nothing can be sent without a connection, and what cannot be saved would go without a word.
-      if (navigator.onLine && !("error" in latest.current.parse(last.text))) return;
-      event.preventDefault();
-      committer.current();
+      if (now.current?.unsaved) event.preventDefault();
     };
-    window.addEventListener("pagehide", leave, true);
+    window.addEventListener("pagehide", send, true);
     window.addEventListener("beforeunload", warn, true);
     return () => {
-      window.removeEventListener("pagehide", leave, true);
+      window.removeEventListener("pagehide", send, true);
       window.removeEventListener("beforeunload", warn, true);
     };
   }, []);
@@ -116,10 +142,17 @@ export function useDraft(options: DraftOptions) {
     text,
     error,
     change,
-    /** Takes a value that was picked rather than typed. */
-    pick(value: string): void {
+    discard,
+    /** @returns whether nothing is left unsaved. */
+    commit: () => commit() === null,
+    /** Takes a value that was picked rather than typed. @returns whether it was saved. */
+    pick(value: string): boolean {
       change(value);
-      commit();
+      return commit() === null;
+    },
+    /** Says why the text cannot be taken, and keeps it. */
+    refuse(error: string): void {
+      hold({ text, unsaved: now.current?.unsaved ?? false, error });
     },
     /** What the input or textarea is given. */
     props: {
@@ -128,12 +161,9 @@ export function useDraft(options: DraftOptions) {
       onChange: (event: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) => change(event.currentTarget.value),
       onFocus: () => {
         visit.current = {};
-        if (!now.current?.unsaved && !now.current?.error) hold(null);
+        rest();
       },
-      onBlur: () => {
-        commit();
-        if (!now.current?.unsaved && !now.current?.error) hold(null);
-      },
+      onBlur: leave,
       onKeyDown: (event: KeyboardEvent) => {
         // An Enter that only accepts a composed character is not the end of the text.
         if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
@@ -144,3 +174,5 @@ export function useDraft(options: DraftOptions) {
     },
   };
 }
+
+export type Draft = ReturnType<typeof useDraft>;

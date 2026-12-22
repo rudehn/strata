@@ -67,7 +67,22 @@ async function addProperty(page: Page, name: string): Promise<void> {
 async function setKind(page: Page, name: string, from: string, to: string): Promise<void> {
   await panel(page).getByRole("button", { name: `Kind of ${name}: ${from}` }).click();
   await page.getByRole("menuitemradio", { name: to }).click();
+  // It fades out, and until it has, the next one opened is one of two.
+  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
 }
+
+/** Agrees to leave, and says what was asked. */
+const leaving = (page: Page) =>
+  new Promise<string>((resolve) => {
+    page.once("dialog", (dialog) => {
+      resolve(dialog.type());
+      void dialog.accept();
+    });
+  });
+
+const nodeCount = async (seed: Seeding, model: string) => (await seed.read(model)).nodes.length;
+/** Has the page look for what others have changed, as it does on return to the tab. */
+const look = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
 test("properties of each kind are added, edited, renamed and removed", async ({ page, seed }) => {
   const id = await open(page, seed);
@@ -163,12 +178,15 @@ test("typed text goes to the thing it was typed for", async ({ page, seed }) => 
   expect((await nodeNamed(seed, id, LEDGER)).name).toBe("Ledger");
 });
 
-test("closing the tab at once keeps what was typed", async ({ page, seed, context }) => {
+test("closing the tab at once warns, and keeps what was typed", async ({ page, seed, context }) => {
   const id = await open(page, seed);
   await node(page, "API").click();
   await field(page, "Description").pressSequentially("Serves the shop.");
+  const asked = leaving(page);
 
   await page.close({ runBeforeUnload: true });
+
+  expect(await asked).toBe("beforeunload");
 
   await expect.poll(async () => (await nodeNamed(seed, id, API)).description).toBe("Serves the shop.");
   expect(context.pages()).toHaveLength(0);
@@ -347,4 +365,168 @@ test("a type is picked from the list or typed, and Escape leaves the field as it
   if (await type.evaluate((element) => element === document.activeElement)) await page.keyboard.press("Escape");
   await expect(page.locator(`.react-flow__node[data-id="${API}"]`)).toBeFocused();
   await expect.poll(typeOf).toBe("system");
+});
+
+test("letters typed in the panel are not commands, while undo still is", async ({ page, seed }) => {
+  const id = await open(page, seed, [addNode(API, "API", 0, 0, { public: { kind: "boolean", value: false } })]);
+  await node(page, "API").click();
+  const yes = panel(page).getByRole("button", { name: "Yes", exact: true });
+  await yes.click();
+  await saved(page);
+
+  await expect(yes).toBeFocused();
+  for (const key of ["n", "c", "e"]) await page.keyboard.press(key);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".react-flow__node")).toHaveCount(1);
+  await page.keyboard.press("ControlOrMeta+z");
+
+  await expect.poll(async () => (await nodeNamed(seed, id, API)).properties.public).toEqual({
+    kind: "boolean",
+    value: false,
+  });
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect.poll(async () => (await nodeNamed(seed, id, API)).properties.public).toEqual({
+    kind: "boolean",
+    value: true,
+  });
+});
+
+for (const where of ["the panel", "the node"] as const) {
+  test(`typing on after the thing is deleted elsewhere, in ${where}, does nothing`, async ({ page, seed }) => {
+    const id = await open(page, seed);
+    if (where === "the panel") {
+      await node(page, "API").click();
+      await field(page, "Description").click();
+    } else await node(page, "API").dblclick();
+    await page.keyboard.type("Some ");
+
+    await seed.change(id, [{ op: "removeNode", id: API }]);
+    await look(page);
+    await expect(page.locator(".react-flow__node")).toHaveCount(2);
+    await expect(page.getByText(/was not saved/)).toBeVisible();
+    await page.keyboard.type("connection details");
+    await page.keyboard.press("Delete");
+
+    await expect(page.locator(".react-flow__node")).toHaveCount(2);
+    await expect(page.getByRole("dialog", { name: /Connect to/ })).toHaveCount(0);
+    expect(await nodeCount(seed, id)).toBe(2);
+    // Until the person points at something else.
+    await node(page, "Web").click();
+    await page.keyboard.press("n");
+    await expect(page.locator(".react-flow__node")).toHaveCount(3);
+  });
+}
+
+test("closing the tab while naming a node on the canvas keeps the name", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  await node(page, "API").dblclick();
+  await page.keyboard.type("Gateway");
+  const asked = leaving(page);
+
+  await page.close({ runBeforeUnload: true });
+
+  expect(await asked).toBe("beforeunload");
+  await expect.poll(async () => (await nodeNamed(seed, id, API)).name).toBe("Gateway");
+});
+
+test("closing the tab while naming a new property keeps it", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  await node(page, "API").click();
+  await panel(page).getByRole("button", { name: "Add property" }).click();
+  await page.keyboard.type("owner");
+  const asked = leaving(page);
+
+  await page.close({ runBeforeUnload: true });
+
+  expect(await asked).toBe("beforeunload");
+  await expect.poll(async () => (await nodeNamed(seed, id, API)).properties).toHaveProperty("owner");
+});
+
+test("a click is not lost to an error that leaving the field brings up", async ({ page, seed }) => {
+  await open(page, seed, [addNode(API, "API", 0, 0, { replicas: { kind: "number", value: 2 } })]);
+  await node(page, "API").click();
+  await field(page, "replicas").fill("lots");
+
+  await panel(page).getByRole("button", { name: "Add property" }).click();
+
+  await expect(panel(page).getByRole("combobox", { name: "New property name" })).toBeFocused();
+  await expect(panel(page).getByRole("alert")).toContainText("not a number");
+});
+
+test("a new name left for a click elsewhere takes neither the focus nor the click", async ({ page, seed }) => {
+  const id = await open(page, seed, [addNode(API, "API", 0, 0, { z: { kind: "text", value: "" } })]);
+  await node(page, "API").click();
+  await panel(page).getByRole("button", { name: "Add property" }).click();
+  await page.keyboard.type("owner");
+
+  await field(page, "z").click();
+  await page.keyboard.type("hello");
+  await page.keyboard.press("Enter");
+
+  await expect.poll(async () => (await nodeNamed(seed, id, API)).properties).toEqual({
+    owner: { kind: "text", value: "" },
+    z: { kind: "text", value: "hello" },
+  });
+});
+
+test("E goes into the panel straight after a click on a node the panel will cover", async ({ page, seed }) => {
+  await page.setViewportSize({ width: 1200, height: 700 });
+  await open(page, seed, [addNode(WEB, "Web", 0, 0), addNode(API, "API", 900, 0)]);
+
+  await node(page, "API").click();
+  await page.keyboard.press("e");
+
+  await expect(field(page, "Name")).toBeFocused();
+});
+
+test("the panel's parts line up and are of one height", async ({ page, seed }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, seed, [
+    addNode(API, "API", 0, 0, {
+      count: { kind: "number", value: 1 },
+      owner: { kind: "text", value: "a" },
+    }),
+  ]);
+  await node(page, "API").click();
+  const inside = (locator: Locator) =>
+    locator.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const box = element.getBoundingClientRect();
+      return { left: box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft), height: box.height };
+    });
+  const icon = (button: Locator) => box(button.locator("svg").last());
+
+  const name = await inside(field(page, "Name"));
+  // The box drawn round a combobox is its parent's.
+  const type = await inside(panel(page).getByRole("combobox", { name: "Type" }).locator("xpath=.."));
+  const description = await inside(field(page, "Description"));
+  expect([name.height, type.height, description.height]).toEqual([36, 36, 36]);
+
+  const number = await inside(field(page, "count"));
+  const text = await inside(field(page, "owner"));
+  expect([number.left, number.height]).toEqual([text.left, text.height]);
+  const edge = (await box(field(page, "Name"))).x;
+  // A name's letters start where the boxes do.
+  expect((await inside(field(page, "Name of property owner"))).left).toBe(edge);
+  expect((await icon(panel(page).getByRole("button", { name: "Add property" }))).x).toBeCloseTo(edge, 0);
+  const close = await icon(panel(page).getByRole("button", { name: "Close" }));
+  const remove = await icon(panel(page).getByRole("button", { name: "Remove owner" }));
+  expect(remove.x + remove.width / 2).toBeCloseTo(close.x + close.width / 2, 0);
+
+  const heading = await box(panel(page).getByRole("heading", { name: "Properties" }));
+  const above = heading.y - (await box(field(page, "Description"))).y - description.height;
+  const below = (await box(field(page, "Name of property count"))).y - heading.y - heading.height;
+  expect(above).toBeGreaterThanOrEqual(20);
+  expect(below).toBeLessThanOrEqual(6);
+});
+
+test("a long description is scrolled by the panel, not inside it", async ({ page, seed }) => {
+  await open(page, seed);
+  await node(page, "API").click();
+  const description = field(page, "Description");
+
+  await description.fill(Array.from({ length: 80 }, (_, line) => `Line ${line}`).join("\n"));
+
+  expect(await description.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+  expect((await box(description)).height).toBeGreaterThan(80 * 20);
 });

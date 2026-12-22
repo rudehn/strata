@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asText, convert, parseValue } from "./PropertyValueInput.tsx";
+import { asText, convertText, parseValue } from "./PropertyValueInput.tsx";
 
 const number = (text: string) => parseValue("number", text);
 
@@ -71,12 +71,15 @@ describe("changing the kind", () => {
     expect(asText({ kind: "date", value: "2026-01-02" })).toBe("2026-01-02");
   });
 
-  it("converts what reads as the new kind, and nothing that would be a guess", () => {
-    expect(convert({ kind: "text", value: "12" }, "number")).toEqual({ value: { kind: "number", value: 12 } });
-    expect(convert({ kind: "number", value: 12 }, "text")).toEqual({ value: { kind: "text", value: "12" } });
-    expect(convert({ kind: "text", value: "Yes" }, "boolean")).toEqual({ value: { kind: "boolean", value: true } });
-    expect(convert({ kind: "number", value: 1 }, "boolean")).toHaveProperty("error");
-    expect(convert({ kind: "boolean", value: true }, "number")).toHaveProperty("error");
-    expect(convert({ kind: "text", value: "soon" }, "date")).toHaveProperty("error");
+  it("converts what reads as the new kind, and nothing that would be a guess or lose anything", () => {
+    expect(convertText("12", "number")).toEqual({ value: { kind: "number", value: 12 } });
+    expect(convertText("12", "text")).toEqual({ value: { kind: "text", value: "12" } });
+    expect(convertText("Yes", "boolean")).toEqual({ value: { kind: "boolean", value: true } });
+    expect(convertText("1", "boolean")).toHaveProperty("error");
+    expect(convertText("yes", "number")).toHaveProperty("error");
+    expect(convertText("soon", "date")).toHaveProperty("error");
+    for (const lossy of ["02134", "1.10", "+7", "1 000", "1e3"]) {
+      expect(convertText(lossy, "number"), lossy).toHaveProperty("error");
+    }
   });
 });

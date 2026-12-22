@@ -74,6 +74,8 @@ function Workspace({ store }: { store: EditorStore }) {
         <Canvas />
         <PropertiesPanel store={store} />
       </div>
+      {/* Where the keyboard goes when what was being typed in is taken away. */}
+      <div data-key-sink data-no-letters tabIndex={-1} className="sr-only" />
       <ConnectDialog commands={commands} />
       <DeleteDialog commands={commands} />
     </>

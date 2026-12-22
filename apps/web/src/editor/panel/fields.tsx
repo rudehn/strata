@@ -1,5 +1,6 @@
 // The name, type and description fields.
 import { Combobox, Field, Textarea } from "@rudehn/ui";
+import { GROWS } from "./PropertyValueInput.tsx";
 import { useDraft } from "./useDraft.ts";
 import type { Parsed } from "./useDraft.ts";
 
@@ -15,7 +16,7 @@ export function NameField({ value, what, parse }: Props) {
   const draft = useDraft({ stored: value, what, parse, oneLine: true });
   return (
     <Field label="Name" error={draft.error ?? undefined} className="max-w-none">
-      <Textarea {...draft.props} autoGrow rows={1} maxRows={6} className="font-medium wrap-anywhere" />
+      <Textarea {...draft.props} autoGrow rows={1} maxRows={GROWS} className="strata-field font-medium wrap-anywhere" />
     </Field>
   );
 }
@@ -24,7 +25,7 @@ export function DescriptionField({ value, what, parse }: Props) {
   const draft = useDraft({ stored: value, what, parse, lines: true });
   return (
     <Field label="Description" error={draft.error ?? undefined} className="max-w-none">
-      <Textarea {...draft.props} autoGrow rows={1} maxRows={12} className="wrap-anywhere" />
+      <Textarea {...draft.props} autoGrow rows={1} maxRows={GROWS} className="strata-field wrap-anywhere" />
     </Field>
   );
 }

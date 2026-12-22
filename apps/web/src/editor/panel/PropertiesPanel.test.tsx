@@ -312,9 +312,123 @@ describe("properties", () => {
     await user.type(field("Name of property engine"), "team{Enter}");
 
     expect(screen.getByRole("alert")).toHaveTextContent("already has a property called team");
-    await add(user, "team");
-    expect(screen.getAllByRole("alert").length).toBeGreaterThan(0);
     expect(sent()).toHaveLength(0);
+  });
+
+  const newName = () => screen.getByRole("combobox", { name: "New property name" });
+  const complaint = (input: HTMLElement) =>
+    document.getElementById(input.getAttribute("aria-describedby") ?? "none")?.textContent;
+
+  it.each([
+    ["team", "already has a property called team"],
+    ["x".repeat(101), "at most 100"],
+    ["__proto__", "cannot be named"],
+  ])("keeps a refused new name %s with its reason, on Enter and on leaving", async (typed, reason) => {
+    change({ op: "updateNode", id: API, properties: { team: { kind: "text", value: "core" } } });
+    const { user } = show();
+
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await user.type(newName(), `${typed}{Enter}`);
+
+    expect(newName()).toHaveValue(typed);
+    expect(complaint(newName())).toContain(reason);
+    await user.click(field("Description"));
+    expect(newName()).toHaveValue(typed);
+    expect(complaint(newName())).toContain(reason);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it.each(["value", "name"])("leaves the focus where it was clicked when a new name is left for a %s", async (target) => {
+    change({ op: "updateNode", id: API, properties: { z: { kind: "text", value: "" } } });
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await user.type(newName(), "owner");
+    const clicked = target === "value" ? field("z") : name();
+
+    await user.click(clicked);
+    expect(clicked).toHaveFocus();
+    await user.keyboard("hello{Enter}");
+
+    await waitFor(() => expect(target === "value" ? valueOf("z")?.value : stored().name).toContain("hello"));
+    expect(valueOf("owner")).toEqual({ kind: "text", value: "" });
+  });
+
+  it("converts what is in the field, not what was last saved", async () => {
+    change({ op: "updateNode", id: API, properties: { replicas: { kind: "number", value: 2 } } });
+    const { user } = show();
+    await user.clear(field("replicas"));
+    await user.type(field("replicas"), "12 apples");
+
+    await kindOf(user, "replicas", "number", "text");
+
+    await waitFor(() => expect(valueOf("replicas")).toEqual({ kind: "text", value: "12 apples" }));
+    expect(field("replicas")).toHaveValue("12 apples");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each(["02134", "1.10"])("asks rather than drop characters from %s in making it a number", async (text) => {
+    change({ op: "updateNode", id: API, properties: { code: { kind: "text", value: text } } });
+    const { user } = show();
+
+    await kindOf(user, "code", "text", "number");
+
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(field("code")).toHaveValue(text);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it.each(["number", "date", "link", "yes/no"])("shows no error for a new property made a %s", async (kind) => {
+    const { user } = show();
+    await add(user, "thing");
+
+    await kindOf(user, "thing", "text", kind);
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("removes a property with invalid text in it without a word", async () => {
+    change({ op: "updateNode", id: API, properties: { replicas: { kind: "number", value: 2 } } });
+    const { user } = show();
+    await user.type(field("replicas"), "x");
+
+    await user.click(screen.getByRole("button", { name: "Remove replicas" }));
+
+    await waitFor(() => expect(valueOf("replicas")).toBeUndefined());
+    expect(screen.queryByText(/was not saved/)).not.toBeInTheDocument();
+  });
+
+  it("trims a new name in renaming, as in adding", async () => {
+    change({ op: "updateNode", id: API, properties: { team: { kind: "text", value: "core" } } });
+    const { user } = show();
+
+    await user.clear(field("Name of property team"));
+    await user.type(field("Name of property team"), "  squad  {Enter}");
+
+    await waitFor(() => expect(Object.keys(stored().properties)).toEqual(["squad"]));
+  });
+
+  it("adds a name still being typed when the page is let go", async () => {
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await user.type(newName(), "owner");
+    tab.keepaliveInOrder = true;
+    const leaving = new Event("beforeunload", { cancelable: true });
+
+    fireEvent(window, leaving);
+    expect(leaving.defaultPrevented).toBe(true);
+    fireEvent(window, new Event("pagehide"));
+
+    expect(valueOf("owner")).toEqual({ kind: "text", value: "" });
+  });
+
+  it("warns before the page closes on anything typed and not saved", async () => {
+    const { user } = show();
+    await user.type(name(), "!");
+    const leaving = new Event("beforeunload", { cancelable: true });
+
+    fireEvent(window, leaving);
+
+    expect(leaving.defaultPrevented).toBe(true);
   });
 
   it("shows why an invalid value is not saved", async () => {
