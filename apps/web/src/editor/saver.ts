@@ -7,10 +7,11 @@ export type SaveState = "saved" | "saving" | "offline";
 export interface Outbox<Batch> {
   /** Readies the batch at the head of the queue for being written, which may take a request of its own. */
   prepare(batch: Batch): Promise<void>;
-  /** The request for the batch at the head, or null when there is nothing to send for it. */
-  write(batch: Batch): ChangeRequest | null;
-  /** The request for a batch that far behind the head, or null if it cannot be written ahead of its turn. */
-  draft(batch: Batch, ahead: number): ChangeRequest | null;
+  /**
+   * The request for a batch that far behind the head. Null at the head means that there is nothing to send for it;
+   * further back, that it cannot be written ahead of its turn.
+   */
+  write(batch: Batch, ahead: number): ChangeRequest | null;
   /** The batch is on its way and may reach the server, so what it says can no longer change. */
   sent(batch: Batch): void;
   send(request: ChangeRequest, options?: { keepalive: boolean }): Promise<ChangeResponse>;
@@ -38,6 +39,8 @@ export interface Saver<Batch> {
 
 // In milliseconds; the last one repeats.
 const RETRY_AFTER = [1000, 2000, 4000, 8000, 15_000];
+/** How long to wait before trying again what has failed this many times before. */
+export const retryDelay = (failures: number) => RETRY_AFTER[Math.min(failures, RETRY_AFTER.length - 1)]!;
 // A browser refuses keepalive requests once those on their way hold more than this.
 const KEEPALIVE_LIMIT = 64 * 1024;
 
@@ -47,6 +50,13 @@ function passing({ status, code }: ApiError): boolean {
   // What it says about the batch cannot be trusted, except that it is too large.
   if (code === "unexpected") return status !== 413;
   return status === 0 || status >= 500 || status === 408 || status === 429;
+}
+
+/** The answer, if it is one. Anything else leaves open whether the server has the batch. */
+function checked(answer: ChangeResponse): ChangeResponse {
+  const { revision, effects } = (answer ?? {}) as Partial<ChangeResponse>;
+  if (Number.isInteger(revision) && Array.isArray(effects)) return answer;
+  throw new ApiError(200, "unexpected", "The server gave an unexpected answer.");
 }
 
 /** Sends batches one at a time, in order, until the server has each of them or refuses one. */
@@ -86,58 +96,76 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
     outbox.changed();
   }
 
+  function waitAndSend(): void {
+    const wait = retryDelay(failures);
+    failures += 1;
+    timer = setTimeout(() => {
+      timer = undefined;
+      send();
+    }, wait);
+  }
+
+  function send(): void {
+    // A failure here is a fault in the app, not in the connection. It is reported, and the queue tries again later.
+    pump().catch((error: unknown) => {
+      reportError(error);
+      listen();
+      if (!disposed && timer === undefined && queue.length > 0) waitAndSend();
+    });
+  }
+
   async function pump(): Promise<void> {
     if (sending || timer !== undefined || disposed) return;
     sending = true;
-    // A batch dropped or a saver disposed while waiting is no longer this loop's to handle.
-    const gone = (head: (typeof queue)[number]) => disposed || queue[0] !== head;
-    while (!disposed && queue.length > 0) {
-      const head = queue[0]!;
-      try {
-        if (!head.request) {
-          await outbox.prepare(head.batch);
-          if (gone(head)) continue;
-          const request = head.request ?? outbox.write(head.batch);
-          if (!request) {
-            queue.shift();
-            outbox.skipped(head.batch);
-            update();
-            continue;
+    try {
+      // A batch dropped or a saver disposed while waiting is no longer this loop's to handle.
+      const gone = (head: (typeof queue)[number]) => disposed || queue[0] !== head;
+      while (!disposed && queue.length > 0) {
+        const head = queue[0]!;
+        let answer: ChangeResponse;
+        try {
+          if (!head.request) {
+            await outbox.prepare(head.batch);
+            if (gone(head)) continue;
+            const request = head.request ?? outbox.write(head.batch, 0);
+            if (!request) {
+              queue.shift();
+              outbox.skipped(head.batch);
+              update();
+              continue;
+            }
+            head.request = request;
+            outbox.sent(head.batch);
           }
-          head.request = request;
-          outbox.sent(head.batch);
+          answer = checked(await outbox.send(head.request));
+        } catch (error) {
+          if (!(error instanceof ApiError)) throw error;
+          if (gone(head)) continue;
+          if (error.status === 409 && head.request?.expectedRevision !== undefined) {
+            head.request = undefined;
+            outbox.outdated(head.batch);
+          } else if (passing(error)) {
+            offline = true;
+            waitAndSend();
+            update();
+            break;
+          } else {
+            const lost = queue.splice(0).map(({ batch }) => batch);
+            outbox.refused(error, lost);
+            update();
+          }
+          continue;
         }
-        const answer = await outbox.send(head.request);
         if (gone(head)) continue;
         queue.shift();
         offline = false;
         failures = 0;
         outbox.saved(head.batch, answer);
         update();
-      } catch (error) {
-        if (gone(head)) continue;
-        const reason = error instanceof ApiError ? error : new ApiError(0, "unknown", "Something went wrong.");
-        if (reason.status === 409 && head.request?.expectedRevision !== undefined) {
-          head.request = undefined;
-          outbox.outdated(head.batch);
-        } else if (passing(reason)) {
-          offline = true;
-          const wait = RETRY_AFTER[Math.min(failures, RETRY_AFTER.length - 1)]!;
-          failures += 1;
-          timer = setTimeout(() => {
-            timer = undefined;
-            void pump();
-          }, wait);
-          update();
-          break;
-        } else {
-          const lost = queue.splice(0).map(({ batch }) => batch);
-          outbox.refused(reason, lost);
-          update();
-        }
       }
+    } finally {
+      sending = false;
     }
-    sending = false;
   }
 
   function retryNow(): void {
@@ -145,14 +173,14 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
     offline = false;
     failures = 0;
     outbox.changed();
-    void pump();
+    send();
   }
 
   /** As the page is hidden, which may be its end: sends what fits, never a batch without those before it. */
   function flush(): void {
     let room = KEEPALIVE_LIMIT;
     for (const [ahead, entry] of queue.entries()) {
-      const request = entry.request ?? outbox.draft(entry.batch, ahead);
+      const request = entry.request ?? outbox.write(entry.batch, ahead);
       if (!request) break;
       room -= new TextEncoder().encode(JSON.stringify(request)).length;
       if (room < 0) break;
@@ -178,7 +206,7 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
     add(batch) {
       queue.push({ batch });
       listen();
-      void pump();
+      send();
     },
     drop() {
       const lost = queue.map(({ batch }) => batch);

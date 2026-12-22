@@ -1,12 +1,12 @@
 import { applyBatch, batchSchema, planReversal } from "@strata/core";
-import type { ChangeRequest, Conflict, Effect, Graph, ModelDocument, Operation, OperationError } from "@strata/core";
+import type { Conflict, Effect, Graph, ModelDocument, Operation, OperationError } from "@strata/core";
 import { createStore } from "zustand/vanilla";
 import type { StoreApi } from "zustand/vanilla";
 import { ApiError, sessionId } from "../api/client.ts";
 import type { api } from "../api/client.ts";
 import { randomId } from "../lib/randomId.ts";
 import { graphOf, keepIdentity, pruned } from "./graph.ts";
-import { createSaver } from "./saver.ts";
+import { createSaver, retryDelay } from "./saver.ts";
 import type { SaveState } from "./saver.ts";
 
 export type { SaveState };
@@ -43,13 +43,20 @@ export interface EditorState {
 export interface EditorStore extends StoreApi<EditorState> {
   /** Refreshes when the tab regains focus or the network returns, until the returned function is called. */
   watch(): () => void;
-  /** Stops all timers, listeners and requests. Anything unsaved is lost. */
+  /** Whether nothing shows it and everything is saved, so that it can be let go. */
+  idle(): boolean;
+  /**
+   * Stops all timers, listeners and requests. Anything unsaved is lost: from then on edit returns an error, watch does
+   * nothing, and undo and redo reject, as do those still waiting.
+   */
   dispose(): void;
 }
 
 const UNDO_LIMIT = 100;
 // The server's limit on a batch's summary.
 const SUMMARY_LIMIT = 200;
+// How many editors that nothing shows are kept, for their history.
+const KEPT = 3;
 // How many lost changes a message names.
 const NAMED = 10;
 
@@ -70,20 +77,21 @@ interface Batch {
   entry: Entry;
   /** For an undo or a redo, the entry it takes back. */
   source?: Entry;
-  /**
-   * Set once the server may have it: the revision this tab knew of then, which its expected effects go with, or -1
-   * if it already knew that it lacked changes.
-   */
-  sentAt?: number;
+  /** Set once the server may have it: how many models had been taken from the server by then. */
+  sentAfter?: number;
   /** What stands in the way of an undo or a redo that has not been sent. */
   conflicts: Conflict[];
   /** Puts the history back as it was before this batch, which is never going to be saved. */
   revert(): void;
   answer(conflicts: Conflict[]): void;
+  /** Tells whoever waits for the answer that none is coming. */
+  abandon(error: Error): void;
 }
 
 const clip = (summary: string) =>
   summary.toWellFormed().replaceAll("\0", "").slice(0, SUMMARY_LIMIT).replace(/[\uD800-\uDBFF]$/, "");
+
+const closed = () => new Error("This editor has been closed.");
 
 const isDeleted = (error: unknown) => error instanceof ApiError && error.status === 404 && error.code === "not-found";
 
@@ -109,6 +117,10 @@ export function createEditorStore(
   let revision = document.revision;
   // Set when the server is known to hold changes that `server` lacks.
   let stale = false;
+  // How many models have been taken from the server.
+  let reads = 0;
+  let catching: ReturnType<typeof setTimeout> | undefined;
+  let catchFailures = 0;
   let screen = server;
   let selection: Selection = { nodes: new Set(), edges: new Set() };
   let gone = false;
@@ -140,7 +152,7 @@ export function createEditorStore(
     let graph = server;
     for (const batch of saver.batches()) {
       // An undo or redo still to be sent is planned again, so that it overwrites nothing that is new.
-      if (batch.source && batch.sentAt === undefined) {
+      if (batch.source && batch.sentAfter === undefined) {
         const plan = planReversal(graph, batch.source.effects);
         batch.conflicts = plan.conflicts;
         batch.operations = plan.conflicts.length > 0 ? [] : plan.operations;
@@ -151,21 +163,31 @@ export function createEditorStore(
       if (!result.ok) continue;
       graph = result.graph;
       // Once sent, the graph may include the batch already, and applying it again says nothing of what it did.
-      if (batch.sentAt === undefined) batch.entry.effects = result.effects;
+      if (batch.sentAfter === undefined) batch.entry.effects = result.effects;
     }
     screen = keepIdentity(screen, graph);
     publish();
   }
 
-  /** Takes a model as read from the server, unless it is older than what is known. */
-  function take(model: ModelDocument): void {
-    if (disposed || model.revision < revision) return;
+  /** Takes a model as read from the server, which was asked for when `known` was the latest revision. */
+  function take(model: ModelDocument, known: number): void {
+    if (disposed) return;
+    // An older model than is known was overtaken on its way. If nothing newer came in meanwhile and nothing is
+    // unsaved, it is the server that has gone back, as it does when restored from a backup.
+    if (model.revision < revision && (known !== revision || saver.batches().length > 0)) return;
     const current = !gone && !stale && model.revision === revision;
     gone = false;
     if (current) return publish();
+    // Only a page that was hidden and lived on has sent more than the batch at the head. The server may have them all,
+    // and applying them again could bring back what a later one removed. Their replies will tell; read after those.
+    if (saver.batches().slice(1).some(({ sentAfter }) => sentAfter !== undefined)) {
+      stale = true;
+      return publish();
+    }
     server = graphOf(model);
     revision = model.revision;
     stale = false;
+    reads += 1;
     rebuild();
   }
 
@@ -178,28 +200,38 @@ export function createEditorStore(
     rebuild();
     for (const batch of lost) batch.answer([]);
     if (news) notify(lostMessage(reason, lost));
-    if (!gone) void refresh();
+    void catchUp();
   }
 
-  const load = async () => take(await api.getModel(modelId));
+  async function load(): Promise<void> {
+    const known = revision;
+    const model = await api.getModel(modelId);
+    if (!Number.isInteger(model?.revision) || !Array.isArray(model.nodes) || !Array.isArray(model.edges)) {
+      throw new ApiError(200, "unexpected", "The server gave an unexpected answer.");
+    }
+    take(model, known);
+  }
 
   async function refresh(): Promise<void> {
+    if (disposed) return;
     try {
       await load();
     } catch (error) {
-      if (!disposed && isDeleted(error)) lose(error as ApiError, saver.drop());
+      if (!(error instanceof ApiError)) throw error;
+      if (!disposed && isDeleted(error)) lose(error, saver.drop());
     }
   }
 
-  function draft({ batchId, summary, operations, source }: Batch, ahead: number): ChangeRequest | null {
-    const request = { batchId, sessionId, summary, operations };
-    if (!source) return request;
-    if (stale || operations.length === 0) return null;
-    // Sent ahead of its turn it would be accepted as planned, so what it takes back must still be expected rightly.
-    const before = saver.batches().slice(0, ahead);
-    const doubtful = before.some(({ sentAt }) => sentAt !== undefined && sentAt !== revision);
-    if (doubtful) return null;
-    return { ...request, expectedRevision: revision + ahead };
+  /** Reads the model if it is known to be out of date, and tries again until it has. */
+  async function catchUp(): Promise<void> {
+    clearTimeout(catching);
+    // With something unsaved, the queue's end brings this round again.
+    const needed = () => !disposed && !gone && stale && saver.batches().length === 0;
+    if (!needed()) return;
+    await refresh();
+    clearTimeout(catching);
+    if (needed()) catching = setTimeout(() => void catchUp(), retryDelay(catchFailures++));
+    else catchFailures = 0;
   }
 
   const saver = createSaver<Batch>({
@@ -210,31 +242,36 @@ export function createEditorStore(
       // Only an answer older than what is known leaves it so, and nothing can be planned on that. Try again later.
       if (stale) throw new ApiError(0, "stale-read", "The server's answer was out of date.");
     },
-    write(batch) {
-      if (batch.source) rebuild();
-      return draft(batch, 0);
+    write(batch, ahead) {
+      const { batchId, summary, operations, source } = batch;
+      if (!source) return { batchId, sessionId, summary, operations };
+      // An undo or redo goes only in its turn: the revision it expects says nothing about what is queued ahead of it,
+      // as other tabs raise the revision too.
+      if (ahead > 0 || stale) return null;
+      rebuild();
+      if (batch.operations.length === 0) return null;
+      return { batchId, sessionId, summary, operations: batch.operations, expectedRevision: revision };
     },
-    draft,
     sent(batch) {
-      batch.sentAt ??= stale ? -1 : revision;
+      batch.sentAfter ??= reads;
     },
     send: (request, options) => api.changeModel(modelId, request, options),
     saved(batch, { revision: confirmed, effects }) {
       // What the server did, which takes in any changes it had that this tab had not seen. An undo of this batch is
       // planned from it when its turn comes.
       batch.entry.effects = effects;
-      // A refresh may have brought the batch in already.
-      if (confirmed > revision) {
+      // Only a model read since the batch set off can have brought it in already.
+      if (confirmed <= revision && reads > batch.sentAfter!) {
+        rebuild();
+      } else {
         const result = applyBatch(server, batch.operations);
         if (result.ok) server = result.graph;
         stale ||= confirmed !== revision + 1 || !result.ok;
-        revision = confirmed;
+        revision = Math.max(revision, confirmed);
         publish();
-      } else {
-        rebuild();
       }
       batch.answer([]);
-      if (stale && saver.batches().length === 0) void refresh();
+      void catchUp();
     },
     skipped(batch) {
       batch.entry.effects = [];
@@ -242,22 +279,24 @@ export function createEditorStore(
       forget("redo", batch.entry);
       rebuild();
       batch.answer(batch.conflicts);
+      void catchUp();
     },
     outdated(batch) {
-      batch.sentAt = undefined;
+      batch.sentAfter = undefined;
       stale = true;
     },
     refused: lose,
     changed: () => publish(),
   });
 
-  function queue(batch: Omit<Batch, "batchId" | "sentAt" | "conflicts">, graph: Graph): void {
+  function queue(batch: Omit<Batch, "batchId" | "sentAfter" | "conflicts">, graph: Graph): void {
     screen = keepIdentity(screen, graph);
     saver.add({ ...batch, batchId: randomId(), conflicts: [] });
     publish();
   }
 
   function edit(summary: string, operations: Operation[]): OperationError | null {
+    if (disposed) return { index: 0, code: "closed", message: closed().message };
     if (gone) return { index: 0, code: "not-found", message: "This model has been deleted." };
     if (operations.length === 0) return null;
     // The server would refuse an invalid value and take the whole queue with it.
@@ -277,12 +316,14 @@ export function createEditorStore(
       forget("undo", entry);
       history.redo = redo;
     };
-    queue({ summary: entry.label, operations: parsed.data, entry, revert, answer: () => {} }, result.graph);
+    const batch = { summary: entry.label, operations: parsed.data, entry, revert };
+    queue({ ...batch, answer: () => {}, abandon: () => {} }, result.graph);
     return null;
   }
 
   /** Takes the last change of one stack back, which makes an entry for the other. */
   function reverse(from: Stack, to: Stack, verb: string): Promise<Conflict[]> {
+    if (disposed) return Promise.reject(closed());
     if (gone) return Promise.resolve([]);
     let source = history[from].pop();
     while (source && source.effects.length === 0) source = history[from].pop();
@@ -305,10 +346,13 @@ export function createEditorStore(
       forget(to, entry);
       history[from].push(reversed);
     };
-    return new Promise((answer) => {
+    const answered = new Promise<Conflict[]>((answer, abandon) => {
       const summary = clip(`${verb}: ${reversed.label}`);
-      queue({ summary, operations, entry, source: reversed, revert, answer }, result.graph);
+      queue({ summary, operations, entry, source: reversed, revert, answer, abandon }, result.graph);
     });
+    // Nobody need listen, so an editor closed under an undo must not count as a fault.
+    answered.catch(() => {});
+    return answered;
   }
 
   const store = createStore<EditorState>()(() => ({
@@ -332,6 +376,7 @@ export function createEditorStore(
   const editor: EditorStore = {
     ...store,
     watch() {
+      if (disposed) return () => {};
       const look = () => void refresh();
       window.addEventListener("focus", look);
       window.addEventListener("online", look);
@@ -339,13 +384,21 @@ export function createEditorStore(
         window.removeEventListener("focus", look);
         window.removeEventListener("online", look);
         watchers.delete(stop);
+        // The one just left is the one most likely to be returned to.
+        if (editors.get(modelId) === editor) latest(modelId, editor);
+        trim();
       };
       watchers.add(stop);
       return stop;
     },
+    idle: () => watchers.size === 0 && saver.batches().length === 0,
     dispose() {
+      if (disposed) return;
       disposed = true;
+      const unsaved = saver.batches();
       saver.dispose();
+      clearTimeout(catching);
+      for (const batch of unsaved) batch.abandon(closed());
       for (const stop of watchers) stop();
       if (editors.get(modelId) === editor) editors.delete(modelId);
     },
@@ -353,18 +406,30 @@ export function createEditorStore(
   return editor;
 }
 
-// The models opened in this tab. A store outlives its page, so that leaving it neither loses nor repeats an edit, and
-// the history is still there on the way back.
+// The models opened in this tab, the latest last. A store outlives its page, so that leaving it neither loses nor
+// repeats an edit, and the history is still there on the way back.
 const editors = new Map<string, EditorStore>();
 
-export const findEditor = (modelId: string): EditorStore | undefined => editors.get(modelId);
+/** Lets go of all but the last few of the editors that nothing needs. */
+function trim(): void {
+  const idle = [...editors.values()].filter((editor) => editor.idle());
+  for (const editor of idle.slice(0, -KEPT)) editor.dispose();
+}
+
+function latest(modelId: string, editor: EditorStore): EditorStore {
+  editors.delete(modelId);
+  editors.set(modelId, editor);
+  return editor;
+}
+
+export function findEditor(modelId: string): EditorStore | undefined {
+  const editor = editors.get(modelId);
+  return editor && latest(modelId, editor);
+}
 
 /** The tab's store for a model, made from the document if it has none yet. */
 export function openEditor(document: ModelDocument, api: EditorApi, notify: (message: string) => void): EditorStore {
-  let editor = editors.get(document.id);
-  if (!editor) {
-    editor = createEditorStore(document, api, notify);
-    editors.set(document.id, editor);
-  }
+  const editor = latest(document.id, editors.get(document.id) ?? createEditorStore(document, api, notify));
+  trim();
   return editor;
 }

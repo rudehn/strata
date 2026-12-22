@@ -85,4 +85,23 @@ describe("api", () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response("<h1>Sign in</h1>")));
     expect(await failure(api.listModels())).toMatchObject({ status: 200, code: "unexpected" });
   });
+
+  it("gives up on reading and saving a model after a minute, and on nothing else", async () => {
+    const times: number[] = [];
+    const aborted = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      times.push(ms);
+      return aborted.signal;
+    });
+    fakeServer({ "GET /api/models/m1": "silent", "POST /api/models/m1/changes": "silent" });
+    const change = { batchId: "b", sessionId: "s", summary: "Edit", operations: [] };
+
+    const reading = failure(api.getModel("m1"));
+    const saving = failure(api.changeModel("m1", change));
+    aborted.abort();
+
+    expect(await reading).toMatchObject({ status: 0, code: "network" });
+    expect(await saving).toMatchObject({ status: 0, code: "network" });
+    expect(times).toEqual([60_000, 60_000]);
+  });
 });

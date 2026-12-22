@@ -1,4 +1,4 @@
-import type { ChangeRequest } from "@strata/core";
+import type { ChangeRequest, ChangeResponse } from "@strata/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.ts";
 import { createSaver } from "./saver.ts";
@@ -21,13 +21,12 @@ const request = ({ id, text = "", expected }: Batch, ahead = 0): ChangeRequest =
 let savers: Saver<Batch>[] = [];
 
 /** A saver with an outbox that answers as told, one answer per request, and then succeeds. */
-function start(...answers: (ApiError | "never")[]) {
+function start(...answers: (ApiError | "never" | { body: unknown })[]) {
   const sent: { id: string; at: number; keepalive: boolean; bytes: number }[] = [];
   const events: string[] = [];
   const outbox: Outbox<Batch> = {
     prepare: () => Promise.resolve(),
-    write: (batch) => request(batch),
-    draft: request,
+    write: request,
     sent: () => {},
     send: (body, options) => {
       sent.push({
@@ -38,7 +37,8 @@ function start(...answers: (ApiError | "never")[]) {
       });
       const answer = answers.shift();
       if (answer === "never") return new Promise(() => {});
-      if (answer) return Promise.reject(answer);
+      if (answer instanceof ApiError) return Promise.reject(answer);
+      if (answer) return Promise.resolve(answer.body as ChangeResponse);
       return Promise.resolve({ revision: sent.length, effects: [] });
     },
     saved: (batch) => events.push(`saved ${batch.id}`),
@@ -105,6 +105,41 @@ describe("saver", () => {
     await settle(1000);
 
     expect(events).toEqual(["saved a"]);
+  });
+
+  it.each([undefined, null, {}, { revision: 1 }, { effects: [] }, { revision: "1", effects: [] }])(
+    "keeps the batch when the answer is %j",
+    async (body) => {
+      const { saver, events, sent } = start({ body });
+
+      saver.add({ id: "a" });
+      await settle();
+      expect(saver.state).toBe("offline");
+      await settle(1000);
+
+      expect(events).toEqual(["saved a"]);
+      expect(sent).toHaveLength(2);
+    },
+  );
+
+  it("reports a fault in the outbox, and goes on with what is queued", async () => {
+    const reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
+    const fault = new TypeError("A fault.");
+    const { saver, events, sent } = start();
+    const saved = vi.spyOn(events, "push").mockImplementationOnce(() => {
+      throw fault;
+    });
+
+    saver.add({ id: "a" });
+    saver.add({ id: "b" });
+    await settle(1000);
+
+    expect(reported).toHaveBeenCalledExactlyOnceWith(fault);
+    expect(sent.map(({ id }) => id)).toEqual(["a", "b"]);
+    expect(saved).toHaveBeenCalledTimes(2);
+    expect(events).toEqual(["saved b"]);
+    expect(saver.state).toBe("saved");
   });
 
   it.each([400, 404, 409, 413, 422])("drops the whole queue on a %i", async (status) => {

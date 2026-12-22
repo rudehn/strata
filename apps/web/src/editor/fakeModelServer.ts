@@ -44,16 +44,29 @@ export function modelServer(initial: Graph = emptyGraph("Shop")) {
     return structuredClone(answer);
   }
 
+  /** Puts the model back as it was, as restoring a backup does. */
+  function restore(to: { graph: Graph; revision: number }): void {
+    ({ graph, revision } = to);
+    applied.clear();
+  }
+
   /** One browser tab's way to the server. */
   function client() {
     const tab = {
       /** Nothing gets there. */
       offline: false,
+      /** Only reading the model fails. */
+      failReads: false,
+      /** How many of the coming changes the server fails on, without applying them. */
+      serverErrors: 0,
       /** How many of the coming replies get lost, after the server has done its part. */
       loseReplies: 0,
       /** Refuses the next change with this, without applying it. */
       refuse: undefined as ApiError | undefined,
-      /** Keepalive changes arrive at once, in the order sent. A browser does not promise any order. */
+      /**
+       * Keepalive changes all arrive at once, in the order sent, and the server fails on none of them. A browser
+       * promises no order, and one that fails leaves those behind it to arrive without it.
+       */
       keepaliveInOrder: false,
       /** How long each request takes, in milliseconds. */
       delay: () => 0,
@@ -73,17 +86,22 @@ export function modelServer(initial: Graph = emptyGraph("Shop")) {
         // Read as the request arrives, so that the answer can be out of date by the time it gets back.
         const read = document();
         await travel();
-        if (tab.offline) throw unreachable();
+        if (tab.offline || tab.failReads) throw unreachable();
         if (state.deleted) throw new ApiError(404, "not-found", "There is no such model.");
         return read;
       },
       async changeModel(_id, request, options) {
         tab.sent.push({ request: structuredClone(request), keepalive: options?.keepalive ?? false });
-        if (!(options?.keepalive && tab.keepaliveInOrder)) await travel();
+        const early = options?.keepalive && tab.keepaliveInOrder;
+        if (!early) await travel();
         if (tab.offline) throw unreachable();
         const refusal = tab.refuse;
-        tab.refuse = undefined;
-        if (refusal) throw refusal;
+        if (!early) tab.refuse = undefined;
+        if (refusal && !early) throw refusal;
+        if (tab.serverErrors > 0 && !early) {
+          tab.serverErrors -= 1;
+          throw new ApiError(500, "internal", "Something went wrong.");
+        }
         const answer = change(request);
         if (tab.loseReplies > 0) {
           tab.loseReplies -= 1;
@@ -101,6 +119,7 @@ export function modelServer(initial: Graph = emptyGraph("Shop")) {
     client,
     document,
     change,
+    restore,
     get graph() {
       return graph;
     },

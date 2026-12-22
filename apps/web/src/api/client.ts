@@ -31,11 +31,20 @@ export const sessionId = randomId();
 const unexpected = (status: number) =>
   new ApiError(status, "unexpected", `The server gave an unexpected answer (${status}).`);
 
+// The server can take 10 seconds over the largest batch.
+const TIMEOUT = 60_000;
+
+interface Options {
+  keepalive?: boolean;
+  /** In milliseconds. A request without one waits as long as the browser does. */
+  timeout?: number;
+}
+
 async function request<T>(
   method: "GET" | "POST" | "DELETE",
   path: string,
   body?: unknown,
-  keepalive?: boolean,
+  { keepalive, timeout }: Options = {},
 ): Promise<T> {
   let response: Response;
   let text: string;
@@ -46,6 +55,7 @@ async function request<T>(
       headers: method === "POST" ? { "Content-Type": "application/json" } : undefined,
       body: body === undefined ? undefined : JSON.stringify(body),
       keepalive,
+      signal: timeout === undefined ? undefined : AbortSignal.timeout(timeout),
     });
     text = await response.text();
   } catch {
@@ -71,10 +81,11 @@ export const api = {
   listModels: () => request<ModelSummary[]>("GET", "/models"),
   listTrash: () => request<ModelSummary[]>("GET", "/trash"),
   createModel: (body: CreateModelRequest) => request<ModelSummary>("POST", "/models", body),
-  getModel: (id: string) => request<ModelDocument>("GET", model(id)),
+  // Saving waits for these two, so neither may hang for good. A change that arrived after all is harmless to repeat.
+  getModel: (id: string) => request<ModelDocument>("GET", model(id), undefined, { timeout: TIMEOUT }),
   /** With keepalive the request is sent even as the page closes, if it is small enough. */
   changeModel: (id: string, body: ChangeRequest, options?: { keepalive: boolean }) =>
-    request<ChangeResponse>("POST", `${model(id)}/changes`, body, options?.keepalive),
+    request<ChangeResponse>("POST", `${model(id)}/changes`, body, { ...options, timeout: TIMEOUT }),
   duplicateModel: (id: string, body: DuplicateModelRequest) =>
     request<ModelSummary>("POST", `${model(id)}/duplicate`, body),
   deleteModel: (id: string) => request<void>("DELETE", model(id)),

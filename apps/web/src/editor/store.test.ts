@@ -393,6 +393,154 @@ describe("saving", () => {
   });
 });
 
+describe("answers and reads that go wrong", () => {
+  it("keeps a saved edit on screen when it was confirmed while the screen was behind", async () => {
+    const a = open();
+    a.tab.offline = true;
+    a.state.edit("Add one", [addNode(1)]);
+    a.state.edit("Add two", [addNode(2)]);
+    await settle();
+    // The page is hidden, and of the two requests only the second arrives.
+    window.dispatchEvent(new Event("pagehide"));
+    const second = a.tab.sent.find(({ request, keepalive }) => keepalive && request.summary === "Add two");
+    server.change(second!.request);
+    seed(addNode(5));
+    a.tab.offline = false;
+    a.tab.failReads = true;
+
+    await settle(1000);
+
+    expect(a.state.saveState).toBe("saved");
+    expect(a.name(2)).toBe("Node 2");
+    a.tab.failReads = false;
+    await settle(15_000);
+    expect(a.state.graph).toEqual(server.graph);
+  });
+
+  it("takes an older model from a server that has been put back, once nothing is unsaved", async () => {
+    const backup = { graph: server.graph, revision: server.revision };
+    const a = open();
+    a.state.edit("Add one", [addNode(1)]);
+    await settle();
+    server.restore(backup);
+
+    void a.state.refresh();
+    await settle();
+
+    expect(a.state.graph.nodes.size).toBe(0);
+    expect(a.state.revision).toBe(0);
+  });
+
+  it("shows an edit saved to a server that has been put back", async () => {
+    seed(addNode(1));
+    const backup = { graph: server.graph, revision: server.revision };
+    seed(addNode(2));
+    seed(addNode(3));
+    const a = open();
+    server.restore(backup);
+
+    a.state.edit("Add four", [addNode(4)]);
+    await settle();
+
+    expect(a.state.graph).toEqual(server.graph);
+    expect(a.state.revision).toBe(2);
+  });
+
+  it("brings back nothing it removed when a hidden page lives on and reads before the replies", async () => {
+    const a = open();
+    a.tab.keepaliveInOrder = true;
+    a.tab.delay = () => 500;
+    a.state.edit("Add", [addNode(1)]);
+    a.state.edit("Delete", [{ op: "removeNode", id: id(1) }]);
+    window.dispatchEvent(new Event("pagehide"));
+    a.tab.delay = () => 0;
+
+    void a.state.refresh();
+    await settle();
+
+    expect(a.name(1)).toBeUndefined();
+    await settle(30_000);
+    expect(a.state.graph).toEqual(server.graph);
+    expect(a.state.saveState).toBe("saved");
+  });
+
+  it("tries the automatic refresh again until it works", async () => {
+    const a = open();
+    seed(addNode(5));
+    a.tab.failReads = true;
+
+    a.state.edit("Add API", [addNode(1)]);
+    await settle(30_000);
+    expect(a.name(5)).toBeUndefined();
+    expect(a.tab.reads).toBeGreaterThan(3);
+    a.tab.failReads = false;
+    await settle(15_000);
+
+    expect(a.name(5)).toBe("Node 5");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("changes neither of two names when someone else has renamed one unseen", async () => {
+    seed(addNode(1), addNode(2));
+    const a = open();
+    a.state.edit("Rename both", [rename(1, "One"), rename(2, "Two")]);
+    await settle();
+    seed(rename(2, "Theirs"));
+
+    const undone = a.state.undo();
+    await settle();
+
+    expect(await undone).toEqual([{ entity: "node", id: id(2), reason: "changed" }]);
+    for (const graph of [server.graph, a.state.graph]) {
+      expect([...graph.nodes.values()].map(({ name }) => name)).toEqual(["One", "Theirs"]);
+    }
+    expect(server.log.map(({ summary }) => summary)).not.toContain("Undo: Rename both");
+  });
+
+  it("sends no undo while anything is queued ahead of it, even at the revision it would expect", async () => {
+    seed(addNode(1), addNode(2));
+    const b = open();
+    const c = open();
+    b.tab.delay = () => 100;
+    b.state.edit("Delete in B", [{ op: "removeNode", id: id(2) }]);
+    const undone = b.state.undo();
+    await settle(10);
+    // C's delete gets there first, which raises the revision to what B's undo would expect.
+    c.state.edit("Delete in C", [{ op: "removeNode", id: id(2) }]);
+    await settle();
+
+    window.dispatchEvent(new Event("pagehide"));
+    await settle(30_000);
+
+    expect(server.graph.nodes.has(id(2))).toBe(false);
+    expect(server.log.map(({ summary }) => summary)).toEqual(["Seed", "Delete in C"]);
+    expect(await undone).toEqual([]);
+    expect(b.state.graph).toEqual(server.graph);
+  });
+});
+
+describe("a disposed editor", () => {
+  it("refuses edits, adds no listeners and ends the waiting undos", async () => {
+    const a = open();
+    a.tab.offline = true;
+    a.state.edit("Add", [addNode(1)]);
+    const waiting = a.state.undo();
+    const failed = expect(waiting).rejects.toThrow("closed");
+
+    a.store.dispose();
+
+    await failed;
+    expect(a.state.edit("Add", [addNode(2)])).toMatchObject({ code: "closed" });
+    await expect(a.state.undo()).rejects.toThrow("closed");
+    await expect(a.state.redo()).rejects.toThrow("closed");
+    const listen = vi.spyOn(window, "addEventListener");
+    a.store.watch()();
+    void a.state.refresh();
+    expect(listen).not.toHaveBeenCalled();
+    expect(a.tab.reads).toBe(0);
+  });
+});
+
 describe("undo and redo", () => {
   it("undoes and redoes a delete with its edges and position", async () => {
     seed(addNode(1), addNode(2), addEdge(3, 1, 2));
@@ -701,6 +849,25 @@ describe("undo and redo", () => {
 });
 
 describe("open editors", () => {
+  it("lets go of all but the last few that are saved and not shown", () => {
+    const tab = server.client();
+    const model = (n: number) => ({ ...server.document(), id: id(n) });
+    const opened = (n: number) => openEditor(model(n), tab.api, () => {});
+    tab.offline = true;
+    const unsaved = opened(1);
+    unsaved.getState().edit("Add", [addNode(1)]);
+    const shown = opened(2);
+    const stop = shown.watch();
+
+    const rest = [3, 4, 5, 6, 7].map(opened);
+    stores.push(unsaved, shown, ...rest);
+
+    expect([1, 2, 3, 4, 5, 6, 7].filter((n) => findEditor(id(n)))).toEqual([1, 2, 5, 6, 7]);
+    expect(rest[0]!.getState().edit("Add", [addNode(1)])).toMatchObject({ code: "closed" });
+    stop();
+    expect([1, 2, 3, 4, 5, 6, 7].filter((n) => findEditor(id(n)))).toEqual([1, 2, 6, 7]);
+  });
+
   it("gives one store for a model, however often it is opened", () => {
     const tab = server.client();
     const first = openEditor(server.document(), tab.api, () => {});
