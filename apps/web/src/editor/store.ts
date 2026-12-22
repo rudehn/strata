@@ -1,4 +1,4 @@
-import { applyBatch, batchSchema, planReversal } from "@strata/core";
+import { applyBatch, batchSchema, LIMITS, planReversal } from "@strata/core";
 import type { Conflict, Effect, Graph, ModelDocument, Operation, OperationError } from "@strata/core";
 import { createStore } from "zustand/vanilla";
 import type { StoreApi } from "zustand/vanilla";
@@ -140,6 +140,14 @@ interface Batch {
   /** Tells whoever waits for the answer that none is coming. */
   abandon(error: Error): void;
 }
+
+/** Why an edit cannot be made, for a person: core's own words name operations and ids. */
+const PLAINLY: Record<string, string> = {
+  "duplicate-id": "This has been changed elsewhere.",
+  "not-found": "Something this was about has been deleted.",
+  "parent-loop": "A thing cannot be inside itself.",
+  "too-many-properties": `A thing can hold ${LIMITS.properties} properties.`,
+};
 
 const clip = (summary: string) =>
   summary.toWellFormed().replaceAll("\0", "").slice(0, SUMMARY_LIMIT).replace(/[\uD800-\uDBFF]$/, "");
@@ -377,7 +385,7 @@ export function createEditorStore(
       return { index: Number(issue?.path[0] ?? 0), code: "invalid", message: issue?.message ?? "Invalid change." };
     }
     const result = applyBatch(screen, parsed.data);
-    if (!result.ok) return result.error;
+    if (!result.ok) return { ...result.error, message: PLAINLY[result.error.code]! };
     if (result.effects.length === 0) return null;
     const part: Part = { effects: result.effects };
     const last = history.undo.at(-1);

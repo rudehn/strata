@@ -58,8 +58,11 @@ function rowsFor(rows: Row[], properties: Properties, working: string | null): R
 }
 
 interface NewPropertyHandle {
-  /** Takes up the name in the field. @returns false if it is refused, and the field has the focus again. */
-  finish: () => boolean;
+  /**
+   * Takes up the name in the field.
+   * @returns how many properties that added, or null if the name is refused and the field has the focus again.
+   */
+  finish: () => number | null;
 }
 
 interface NewPropertyProps {
@@ -109,9 +112,10 @@ function NewProperty({ ref, of, free, names, add, onDone, onCancel }: NewPropert
 
   useImperativeHandle(ref, () => ({
     finish() {
-      const taken = draft.commit();
-      if (!taken) input.current?.focus();
-      return taken;
+      const before = added.current;
+      if (draft.commit()) return added.current === before ? 0 : 1;
+      input.current?.focus();
+      return null;
     },
   }));
 
@@ -187,9 +191,12 @@ export function PropertyList({ of, properties, suggestions, change }: Props) {
   const update = (id: string, next: Partial<Row>) =>
     setRows((all) => all.map((row) => (row.id === id ? { ...row, ...next } : row)));
   const full = rows.length >= LIMITS.properties;
+  const roomFor = `A thing can hold ${LIMITS.properties} properties.`;
 
   /** Adds the property, leaving the focus where it is. */
   function add(name: string): { id: string } | { error: string } {
+    // The last place may have been taken, elsewhere, while the name was being typed.
+    if (full) return { error: roomFor };
     const kind = suggestions.find((each) => each.name === name)?.kind ?? "text";
     // Text can be empty, so it is there at once. Other kinds are saved with their first value.
     if (kind === "text") {
@@ -289,14 +296,17 @@ export function PropertyList({ of, properties, suggestions, change }: Props) {
         className="-ml-[calc(var(--space-2)+var(--control-border-width))] self-start px-2 text-muted-foreground"
         onClick={() => {
           // A name still in the open field is taken up first. One that is refused stays, to be put right.
-          if (full || newName.current?.finish() === false) return;
-          setAdding((opened.current += 1));
+          if (full) return;
+          const added = newName.current ? newName.current.finish() : 0;
+          if (added === null) return;
+          // That may have been the last there is room for.
+          setAdding(rows.length + added < LIMITS.properties ? (opened.current += 1) : null);
         }}
       >
         <Plus aria-hidden="true" />
         Add property
       </Button>
-      {full && <p className="text-xs text-muted-foreground">A thing can hold {LIMITS.properties} properties.</p>}
+      {full && <p className="text-xs text-muted-foreground">{roomFor}</p>}
     </section>
   );
 }

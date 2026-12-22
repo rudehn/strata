@@ -263,6 +263,10 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
 function Content({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useKeptKeys(ref);
+  // The panel keeps its scroll from what it showed before, which would hide the top of this.
+  useLayoutEffect(() => {
+    ref.current?.closest('[data-slot="side-panel-body"]')?.scrollTo?.(0, 0);
+  }, []);
   return (
     <div ref={ref} className="flex flex-col gap-4">
       {children}

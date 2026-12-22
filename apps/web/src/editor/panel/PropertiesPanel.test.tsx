@@ -315,6 +315,34 @@ describe("properties", () => {
     expect(sent()).toHaveLength(0);
   });
 
+  const many = (n: number): Properties =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, { kind: "text", value: "" }]));
+
+  it("opens no field for a 101st name when the 100th is taken up by Add property", async () => {
+    change({ op: "updateNode", id: API, properties: many(99) });
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await user.type(screen.getByRole("combobox", { name: "New property name" }), "last");
+
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+
+    await waitFor(() => expect(Object.keys(stored().properties)).toHaveLength(100));
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: "New property name" })).toBeNull());
+    expect(screen.getByText("A thing can hold 100 properties.")).toBeInTheDocument();
+  });
+
+  it("says plainly that there is no room, when the last one was taken while a name was typed", async () => {
+    change({ op: "updateNode", id: API, properties: many(99) });
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    change({ op: "updateNode", id: API, properties: { theirs: { kind: "text", value: "" } } });
+    await refresh();
+
+    await user.type(screen.getByRole("combobox", { name: "New property name" }), "mine{Enter}");
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/^A thing can hold 100 properties\.$/);
+  });
+
   const newName = () => screen.getByRole("combobox", { name: "New property name" });
   const complaint = (input: HTMLElement) =>
     document.getElementById(input.getAttribute("aria-describedby") ?? "none")?.textContent;

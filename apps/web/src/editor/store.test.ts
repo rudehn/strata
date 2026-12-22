@@ -105,6 +105,27 @@ describe("editing", () => {
     expect(a.state.graph.nodes.size).toBe(0);
   });
 
+  it.each<[string, Operation[], string]>([
+    ["a thing that is not there", [rename(2, "x")], "Something this was about has been deleted."],
+    [
+      "one property too many",
+      [{
+        op: "updateNode",
+        id: id(1),
+        properties: Object.fromEntries(
+          Array.from({ length: LIMITS.properties + 1 }, (_, i) => [`p${i}`, { kind: "text" as const, value: "" }]),
+        ),
+      }],
+      `A thing can hold ${LIMITS.properties} properties.`,
+    ],
+    ["something that is there already", [addNode(1)], "This has been changed elsewhere."],
+  ])("says plainly why it refuses %s", (_, operations, message) => {
+    seed(addNode(1));
+    const a = open();
+
+    expect(a.state.edit("Change", operations)?.message).toBe(message);
+  });
+
   it("keeps an edit that changes nothing out of the queue and the history", () => {
     seed(addNode(1));
     const a = open();

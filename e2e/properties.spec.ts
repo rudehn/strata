@@ -630,3 +630,19 @@ for (const [width, height, hasTouch] of [
     });
   });
 }
+
+test("each new selection opens at the top of the panel", async ({ page, seed }) => {
+  const long: Properties = Object.fromEntries(
+    Array.from({ length: 30 }, (_, i) => [`key ${i}`, { kind: "text", value: "" }]),
+  );
+  await open(page, seed, [addNode(WEB, "Web", 0, 0, long), addNode(API, "API", 320, 0, long)]);
+  const body = panel(page).locator('[data-slot="side-panel-body"]');
+  await node(page, "Web").click();
+  await panel(page).getByRole("button", { name: "Add property" }).scrollIntoViewIfNeeded();
+  expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+  await node(page, "API").click();
+
+  await expect(field(page, "Name")).toHaveValue("API");
+  expect(await body.evaluate((element) => element.scrollTop)).toBe(0);
+});
