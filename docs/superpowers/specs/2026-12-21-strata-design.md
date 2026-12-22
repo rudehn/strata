@@ -1,7 +1,7 @@
 # Strata - Design
 
 **Date:** 2026-12-21
-**Status:** Draft, waiting for the owner's approval
+**Status:** Approved by the owner, 2026-12-21
 
 "Strata" is a working name.
 
@@ -60,10 +60,10 @@ These would make it a failure even if it works:
 
 ### Backend
 
-| | A. TypeScript server (recommended) | B. FastAPI, like the owner's other apps |
+| | A. TypeScript server (chosen) | B. FastAPI, like the owner's other apps |
 |---|---|---|
-| Upside | One set of types and rules for the browser, API and agent tools. ELK, the layout engine, is JavaScript and runs in the server itself. | Same backend tooling as the other apps. |
-| Cost | A new kind of backend for the owner to maintain. | Layout needs a second Node service, and every rule and type is written twice. |
+| Upside | The editing and undo rules run in both the browser and the server, and are written once. ELK, the layout engine, is JavaScript and runs in the server itself. | Same backend tooling as the other apps. |
+| Cost | A new kind of backend for the owner to maintain. | The editing rules are written twice and must be kept in step, and layout later needs a second Node service. |
 
 B was the first proposal, before agent access was a requirement.
 
@@ -215,7 +215,6 @@ The owner has not decided these; they are proposals to correct.
 - **`render_view` is a simplified picture**: the same positions, sizes, names and edge ends as the canvas, without matching every icon and font.
   This avoids running a browser on the server.
 - **Drill-down is second, not first.** It was in the first version only because agents would nest things straight away.
-- **TypeScript stays the backend choice.** The browser and server still share one set of rules, and it avoids a second service when layout arrives.
 - **Atlas-style live facts are out.** A script could keep a model up to date through the same API later.
 
 ## Build order
