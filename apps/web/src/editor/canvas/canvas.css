@@ -38,18 +38,26 @@
     fill: var(--ring);
   }
 
-  /* A halo of the background's color keeps the name clear of the lines under it. */
+  /* Its own background, so that no line runs through it. Clicks reach the edge it names. */
   .strata-edge-name {
+    position: absolute;
+    overflow: hidden;
+    padding: 0 0.375rem;
+    border-radius: var(--radius-sm);
+    background: var(--background);
+    color: var(--muted-foreground);
     font-size: 0.75rem;
-    fill: var(--muted-foreground);
-    stroke: var(--background);
-    stroke-width: 5px;
-    stroke-linejoin: round;
-    paint-order: stroke;
+    line-height: 1.125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+    pointer-events: all;
   }
-  .react-flow__edge.selected .strata-edge-name {
-    fill: var(--primary-text);
-    font-weight: 500;
+  .strata-edge-name:hover {
+    color: var(--foreground);
+  }
+  .strata-edge-name.selected {
+    color: var(--primary-text);
   }
 
   .react-flow__node {
@@ -59,7 +67,7 @@
   .react-flow__node.dragging {
     cursor: grabbing;
   }
-  .react-flow__node.dragging .strata-card {
+  .react-flow__node.dragging .strata-card:not(:has(input)) {
     box-shadow: var(--shadow-md);
   }
   .react-flow__node:hover .strata-card:not(.border-ring) {
@@ -67,7 +75,11 @@
   }
   .react-flow__node:focus-visible {
     outline: 2px solid var(--ring);
-    outline-offset: 3px;
+    outline-offset: 2px;
+  }
+  /* A selected card has its ring already, which turns solid in focus. */
+  .react-flow__node.selected:focus-visible {
+    outline: none;
   }
 
   /* The dots a connection is dragged from: there when pointed at, focused or selected. */
@@ -93,6 +105,13 @@
   .react-flow__handle.connectingfrom,
   .react-flow__handle.connectingto {
     opacity: 1;
+  }
+
+  /* Unseen, the dots must not catch a finger that is panning. */
+  @media (pointer: coarse) {
+    .react-flow__node:not(.selected) .react-flow__handle {
+      pointer-events: none;
+    }
   }
 
   /* The box round a selection of several stays for dragging them, but their own borders show what is in it. */

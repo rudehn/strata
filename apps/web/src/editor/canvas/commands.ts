@@ -6,6 +6,8 @@ import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
 import { addNode, connect, deletionOf, moveNodes } from "../actions.ts";
 import type { Deletion, Point } from "../actions.ts";
+import { focusNode, focusAfter } from "./focus.ts";
+import { freeSpot } from "./freeSpot.ts";
 import { linesOf, shown, SNAP } from "./elements.ts";
 import { useEditor } from "./ui.ts";
 
@@ -15,8 +17,6 @@ const BLOCKED_REDO = "Nothing was redone, because newer changes are in the way."
 export const FIT = { maxZoom: 1, padding: "10%" } as const;
 
 /** How a model is first shown. A phone would have to shrink most models past reading to get all of one in. */
-export const openingFit = () => (window.matchMedia?.("(max-width: 40rem)").matches ? { ...FIT, minZoom: 0.6 } : FIT);
-
 export function useCommands() {
   const { store, ui } = useEditor();
   const flow = useReactFlow();
@@ -27,26 +27,56 @@ export function useCommands() {
 
     /** Makes the move in hand part of the model. */
     function settle(): void {
-      const { moving } = ui.getState();
-      if (moving.size === 0) return;
+      const { moving, drag } = ui.getState();
+      // A drag is one change, made when it ends.
+      if (drag !== "none" || moving.size === 0) return;
       moveNodes(store, moving);
       ui.setState({ moving: new Map() });
     }
 
-    /** Adds a node there, snapped and clear of one already at that very place, and starts naming it. */
-    function addAt({ x, y }: Point): void {
-      settle();
-      const snap = (value: number) => Math.round(value / SNAP) * SNAP;
-      const at = { x: snap(x - DEFAULT_NODE_SIZE.width / 2), y: snap(y - DEFAULT_NODE_SIZE.height / 2) };
-      const nodes = [...store.getState().graph.nodes.values()];
-      while (nodes.some((node) => node.x !== null && node.y !== null && Math.abs(node.x - at.x) < 16 && Math.abs(node.y - at.y) < 16)) {
-        at.x += SNAP * 3;
-        at.y += SNAP * 3;
-      }
-      const id = addNode(store, at);
-      if (!id) return;
+    const snap = (value: number) => Math.round(value / SNAP) * SNAP;
+    const cornerFor = ({ x, y }: Point) => ({
+      x: snap(x - DEFAULT_NODE_SIZE.width / 2),
+      y: snap(y - DEFAULT_NODE_SIZE.height / 2),
+    });
+
+    /** Adds a node with its corner there and starts naming it. */
+    function add(corner: Point): string | undefined {
+      const id = addNode(store, corner);
+      if (!id) return undefined;
       store.getState().select({ nodes: new Set([id]), edges: new Set() });
       ui.setState({ naming: id });
+      return id;
+    }
+
+    /** Adds a node centred on the point, as near as the grid allows: where someone pointed. */
+    function addAt(point: Point): void {
+      settle();
+      add(cornerFor(point));
+    }
+
+    /** Adds a node in the free space nearest the middle of what is in view, and brings it into view. */
+    function addAtCentre(): void {
+      settle();
+      const box = canvas()?.getBoundingClientRect();
+      if (!box) return;
+      const middle = flow.screenToFlowPosition(
+        { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+        { snapToGrid: false },
+      );
+      const taken = flow.getNodes().map(({ position, width = 0, height = 0 }) => ({ ...position, width, height }));
+      const corner = freeSpot(cornerFor(middle), DEFAULT_NODE_SIZE, taken);
+      if (!add(corner)) return;
+      const from = flow.flowToScreenPosition(corner);
+      const to = flow.flowToScreenPosition({
+        x: corner.x + DEFAULT_NODE_SIZE.width,
+        y: corner.y + DEFAULT_NODE_SIZE.height,
+      });
+      if (from.x < box.left || to.x > box.right || from.y < box.top || to.y > box.bottom) {
+        void flow.setCenter(corner.x + DEFAULT_NODE_SIZE.width / 2, corner.y + DEFAULT_NODE_SIZE.height / 2, {
+          zoom: flow.getZoom(),
+        });
+      }
     }
 
     function rename(id: string): void {
@@ -64,6 +94,8 @@ export function useCommands() {
     }
 
     async function reverse(change: () => Promise<Conflict[]>, blocked: string): Promise<void> {
+      // Mid-drag there is nothing whole to take back yet.
+      if (ui.getState().drag !== "none") return;
       settle();
       const conflicts = await change();
       if (conflicts.length > 0) toast.show({ title: blocked, variant: "destructive" });
@@ -71,30 +103,36 @@ export function useCommands() {
 
     const undo = () => reverse(store.getState().undo, BLOCKED);
 
+    /** Deletes, and says so with a way back. The focus goes to a node near what went. */
     function remove({ what, operations }: Deletion): void {
-      const { edit } = store.getState();
+      const { graph, edit } = store.getState();
+      const gone = operations.flatMap((operation) => (operation.op === "removeNode" ? [operation.id] : []));
+      const next = focusAfter(graph, gone, flow.getNodes());
       if (edit(`Delete ${what}`, operations)) return;
+      focusNode(next);
       const deleted = store.getState().latest;
-      toast.show({
+      const said = toast.show({
         title: `Deleted ${what}`,
         action: {
           label: "Undo",
-          // Undo takes back the last change, which by now may be another one.
           onClick: () => {
-            if (store.getState().latest === deleted) void undo();
-            else toast.show({ title: `Not brought back: the model has changed since`, description: "Use Undo to step back through the changes." });
+            void undo();
+            focusNode(gone[0] ?? next);
           },
         },
+      });
+      // Undo takes back the last change: once that is another one, the offer would not be true.
+      const stop = store.subscribe(({ latest }) => {
+        if (latest === deleted) return;
+        stop();
+        said.close();
       });
     }
 
     return {
       settle,
       addAt,
-      addAtCentre: () => {
-        const box = canvas()?.getBoundingClientRect();
-        if (box) addAt(flow.screenToFlowPosition({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, { snapToGrid: false }));
-      },
+      addAtCentre,
       rename,
       startConnecting(id: string) {
         settle();
@@ -106,19 +144,17 @@ export function useCommands() {
       },
       /** Deletes the selection, asking first if that would take more than what is selected. */
       deleteSelected: () => {
+        if (ui.getState().drag !== "none") return;
         settle();
-        const { graph, selection } = store.getState();
+        const { graph, selection, refresh } = store.getState();
         const deletion = deletionOf(graph, selection);
         if (!deletion) return;
-        if (deletion.question) ui.setState({ asking: deletion });
-        else remove(deletion);
+        if (!deletion.question) return remove(deletion);
+        ui.setState({ asking: true });
+        // Others may have changed the model since it was last read, and the question is to be true.
+        void refresh();
       },
-      /** Deletes what has been agreed to, as far as it is still there. */
-      deleteAgreed() {
-        const { graph, selection } = store.getState();
-        const deletion = deletionOf(graph, selection);
-        if (deletion) remove(deletion);
-      },
+      remove,
       selectAll: () => {
         const { graph, selection, select } = store.getState();
         select({

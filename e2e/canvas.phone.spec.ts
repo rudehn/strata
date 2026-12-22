@@ -1,53 +1,79 @@
 import { randomUUID } from "node:crypto";
 import { devices } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import type { Operation } from "@strata/core";
 import { expect, test } from "./fixtures.ts";
+
+type Seeding = Parameters<Parameters<typeof test>[2]>[0]["seed"];
 
 // The host rules in the config are Chromium's.
 test.use({ ...devices["iPhone 15"], launchOptions: {} });
 
-/** A finger, or two, moving across the canvas. Playwright has no gestures of its own beyond a tap. */
-async function touch(page: Page, paths: [number, number, number, number][]): Promise<void> {
-  await page.evaluate(async (paths) => {
-    const pane = document.querySelector(".react-flow__pane")!;
-    // WebKit on a desktop has the Touch interface but no constructor for it, so the events carry plain objects.
-    const touches = (step: number) =>
-      paths.map(([x1, y1, x2, y2], identifier) => {
-        const x = x1 + ((x2 - x1) * step) / 10;
-        const y = y1 + ((y2 - y1) * step) / 10;
-        return { identifier, target: pane, clientX: x, clientY: y, pageX: x, pageY: y };
-      });
-    const send = (type: string, all: object[]) => {
-      const event = new Event(type, { bubbles: true, cancelable: true });
-      const still = type === "touchend" ? [] : all;
-      Object.defineProperties(event, {
-        touches: { value: still },
-        targetTouches: { value: still },
-        changedTouches: { value: all },
-        view: { value: window },
-      });
-      pane.dispatchEvent(event);
-    };
-    send("touchstart", touches(0));
-    for (let step = 1; step <= 10; step++) {
-      send("touchmove", touches(step));
-      await new Promise(requestAnimationFrame);
-    }
-    send("touchend", touches(10));
-  }, paths);
+type Path = [fromX: number, fromY: number, toX: number, toY: number];
+
+/**
+ * A finger, or two, put down on what is there and moved. Playwright has no gestures of its own beyond a tap.
+ * @param hold How long to stay before lifting.
+ */
+async function touch(page: Page, paths: Path[], hold = 0): Promise<void> {
+  await page.evaluate(
+    async ({ paths, hold }) => {
+      const [first] = paths;
+      const target = document.elementFromPoint(first![0], first![1])!;
+      // WebKit on a desktop has the Touch interface but no constructor for it, so the events carry plain objects.
+      const touches = (step: number) =>
+        paths.map(([x1, y1, x2, y2], identifier) => {
+          const x = x1 + ((x2 - x1) * step) / 10;
+          const y = y1 + ((y2 - y1) * step) / 10;
+          return { identifier, target, clientX: x, clientY: y, pageX: x, pageY: y };
+        });
+      const send = (type: string, all: object[]) => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        const still = type === "touchend" ? [] : all;
+        Object.defineProperties(event, {
+          touches: { value: still },
+          targetTouches: { value: still },
+          changedTouches: { value: all },
+          view: { value: window },
+        });
+        target.dispatchEvent(event);
+      };
+      send("touchstart", touches(0));
+      const moves = paths.some(([x1, y1, x2, y2]) => x1 !== x2 || y1 !== y2);
+      for (let step = 1; moves && step <= 10; step++) {
+        send("touchmove", touches(step));
+        await new Promise(requestAnimationFrame);
+      }
+      await new Promise((resolve) => setTimeout(resolve, hold));
+      send("touchend", touches(10));
+    },
+    { paths, hold },
+  );
+}
+
+const still = (x: number, y: number): Path => [x, y, x, y];
+
+const card = (name: string, x: number, y: number): Operation => ({
+  op: "addNode",
+  node: { id: randomUUID(), parentId: null, type: "service", name, description: "", properties: {}, x, y, width: 184, height: 64 },
+});
+
+async function open(page: Page, seed: Seeding, operations: Operation[] = [card("API", 0, 0)]): Promise<string> {
+  const { id } = await seed.model("Shop");
+  await seed.change(id, operations);
+  await page.goto(`/models/${id}`);
+  await expect(page.locator(".react-flow__node").first()).toBeVisible();
+  return id;
+}
+
+async function middle(locator: Locator) {
+  const { x, y, width, height } = (await locator.boundingBox())!;
+  return { x: x + width / 2, y: y + height / 2 };
 }
 
 test("on a phone, a drag and a pinch move the view and a tap selects", async ({ page, seed }) => {
-  const { id } = await seed.model("Shop");
-  await seed.change(id, [
-    {
-      op: "addNode",
-      node: { id: randomUUID(), parentId: null, type: "service", name: "API", description: "", properties: {}, x: 0, y: 0, width: 184, height: 64 },
-    },
-  ]);
-  await page.goto(`/models/${id}`);
+  const id = await open(page, seed);
   const node = page.getByRole("group", { name: "API, service" });
-  await expect(node).toBeVisible();
   const start = (await node.boundingBox())!;
 
   await touch(page, [[60, 600, 140, 660]]);
@@ -63,4 +89,62 @@ test("on a phone, a drag and a pinch move the view and a tap selects", async ({ 
   await node.tap();
   await expect(node).toHaveClass(/selected/);
   expect((await seed.read(id)).revision).toBe(1);
+});
+
+test("a swipe that starts on a node pans, and only a selected node is dragged", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  const node = page.getByRole("group", { name: "API, service" });
+  const from = await middle(node);
+
+  await touch(page, [[from.x, from.y, from.x + 40, from.y + 120]]);
+  await expect.poll(async () => (await middle(node)).y - from.y).toBeGreaterThan(80);
+  expect((await seed.read(id)).revision).toBe(1);
+
+  await node.tap();
+  await expect(node).toHaveClass(/selected/);
+  const now = await middle(node);
+  await touch(page, [[now.x, now.y, now.x, now.y + 80]]);
+  await expect.poll(async () => (await seed.read(id)).revision).toBe(2);
+  expect((await seed.read(id)).nodes[0]!.y).toBeGreaterThan(40);
+});
+
+test("a long press opens the menu, from which a node can be deleted", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  const on = await middle(page.getByRole("group", { name: "API, service" }));
+
+  await touch(page, [still(on.x, on.y)], 700);
+  await page.getByRole("menuitem", { name: "Delete" }).tap();
+
+  await expect.poll(async () => (await seed.read(id)).nodes).toHaveLength(0);
+});
+
+test("a double tap on a node starts naming it", async ({ page, seed }) => {
+  await open(page, seed);
+  const on = await middle(page.getByRole("group", { name: "API, service" }));
+
+  await touch(page, [still(on.x, on.y)]);
+  await touch(page, [still(on.x, on.y)]);
+
+  await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();
+});
+
+test("a wide model opens whole, or from where it starts, and the bar at the top is one", async ({ page, seed }) => {
+  await open(page, seed, [card("Start", 0, 0), card("Middle", 320, 120), card("End", 640, 0)]);
+  const width = page.viewportSize()!.width;
+
+  for (const name of ["Start", "Middle", "End"]) {
+    const { x, width: wide } = (await page.getByRole("group", { name: `${name}, service` }).boundingBox())!;
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(x + wide).toBeLessThanOrEqual(width);
+  }
+  expect((await page.locator(".react-flow").boundingBox())!.y).toBeLessThanOrEqual(68);
+});
+
+test("a model too wide to read whole opens at its start", async ({ page, seed }) => {
+  await open(page, seed, [card("Start", 0, 0), card("End", 3000, 0)]);
+
+  const { x, width } = (await page.getByRole("group", { name: "Start, service" }).boundingBox())!;
+  expect(x).toBeGreaterThanOrEqual(0);
+  expect(x).toBeLessThan(40);
+  expect(width).toBeGreaterThan(100);
 });

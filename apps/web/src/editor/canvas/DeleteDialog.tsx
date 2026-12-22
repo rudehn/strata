@@ -1,33 +1,67 @@
 import { Button, Dialog, DialogClose } from "@rudehn/ui";
+import { useRef, useState } from "react";
 import { useStore } from "zustand";
+import { deletionOf } from "../actions.ts";
+import type { Deletion } from "../actions.ts";
 import type { Commands } from "./commands.ts";
+import { focusAfter, focusTarget } from "./focus.ts";
 import { useEditor } from "./ui.ts";
+import { useReactFlow } from "@xyflow/react";
 
 /** Asks before a deletion that takes more than what is selected. */
 export function DeleteDialog({ commands }: { commands: Commands }) {
-  const { ui } = useEditor();
+  const { store, ui } = useEditor();
   const asking = useStore(ui, (state) => state.asking);
-  if (!asking?.question) return null;
-  const close = () => ui.setState({ asking: null });
-  const split = asking.question.indexOf("? ") + 1;
+  // Worked out from the model as it is now, so that the question stays true while it is open.
+  const graph = useStore(store, (state) => state.graph);
+  const selection = useStore(store, (state) => state.selection);
+  const deletion = asking ? deletionOf(graph, selection) : undefined;
+  // What was last asked, still to be read while the dialog closes.
+  const [shown, setShown] = useState<Deletion>();
+  if (deletion && deletion.question !== shown?.question) setShown(deletion);
+  // The node the keyboard goes back to.
+  const next = useRef<string>(undefined);
+  const flow = useReactFlow();
+  const close = () => ui.setState({ asking: false });
+  // Gone meanwhile, there is nothing left to ask about.
+  if (asking && !deletion) close();
+
+  const question = deletion?.question ?? shown?.question ?? "";
+  const what = deletion?.what ?? shown?.what;
+  const rest = question.slice(question.indexOf("? ") + 2);
+
+  async function confirm() {
+    const asked = deletion?.question;
+    await store.getState().refresh();
+    const { graph, selection } = store.getState();
+    const now = deletionOf(graph, selection);
+    if (!now || !ui.getState().asking) return;
+    // More, or less, would go than was said: the new question is on screen to be answered.
+    if (now.question !== asked) return;
+    next.current = focusAfter(
+      graph,
+      now.operations.flatMap((operation) => (operation.op === "removeNode" ? [operation.id] : [])),
+      flow.getNodes(),
+    );
+    close();
+    commands.remove(now);
+  }
 
   return (
     <Dialog
-      open
-      onOpenChange={close}
-      title={asking.question.slice(0, split)}
-      description={asking.question.slice(split + 1)}
+      open={deletion !== undefined}
+      onOpenChange={(open) => {
+        if (open) return;
+        next.current = undefined;
+        close();
+      }}
+      title={`Delete ${what}?`}
+      description={question ? rest : undefined}
+      finalFocus={() => focusTarget(next.current ?? selection.nodes.values().next().value) ?? true}
       footer={
         <>
           <DialogClose>Cancel</DialogClose>
-          <Button
-            variant="destructive"
-            autoFocus
-            onClick={() => {
-              commands.deleteAgreed();
-              close();
-            }}
-          >
+          <Button variant="destructive" autoFocus onClick={() => void confirm()}>
             Delete
           </Button>
         </>

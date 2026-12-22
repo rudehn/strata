@@ -6,11 +6,12 @@ import { nameOf } from "../actions.ts";
 import type { Point } from "../actions.ts";
 import type { Selection } from "../store.ts";
 import { fanOut } from "./edgePaths.ts";
+import type { Label } from "./labels.ts";
 
 export const SNAP = 8;
 
 export type CardNode = Node<Record<string, never>, "card">;
-export type LineEdge = Edge<{ name: string; offset: number }, "line">;
+export type LineEdge = Edge<{ name: string; offset: number; label?: Label }, "line">;
 
 /** Version 1 shows the top of the model only. */
 export const shown = (graph: Graph) => [...graph.nodes.values()].filter((node) => node.parentId === null);
@@ -65,10 +66,25 @@ function handlesOf({ width, height }: GraphNode) {
 
 const cards = new WeakMap<GraphNode, CardNode>();
 
+interface Drawn {
+  position: Point;
+  selected: boolean;
+  /** Kept drawn although out of view, as React Flow does a node being dragged: a name is being typed, or it is. */
+  held: boolean;
+  draggable: boolean;
+}
+
 /** The same object for a node that is drawn as before, so that React Flow leaves it alone. */
-function card(node: GraphNode, position: Point, selected: boolean): CardNode {
+function card(node: GraphNode, { position, selected, held, draggable }: Drawn): CardNode {
   const last = cards.get(node);
-  if (last && last.selected === selected && last.position.x === position.x && last.position.y === position.y) {
+  if (
+    last &&
+    last.selected === selected &&
+    last.dragging === held &&
+    last.draggable === draggable &&
+    last.position.x === position.x &&
+    last.position.y === position.y
+  ) {
     return last;
   }
   const { id, width, height, type } = node;
@@ -78,6 +94,8 @@ function card(node: GraphNode, position: Point, selected: boolean): CardNode {
     data: {},
     position,
     selected,
+    dragging: held,
+    draggable,
     width,
     height,
     measured: { width, height },
@@ -88,15 +106,29 @@ function card(node: GraphNode, position: Point, selected: boolean): CardNode {
   return next;
 }
 
-export function cardsOf(
-  graph: Graph,
-  selection: Selection,
-  places: ReadonlyMap<string, Point>,
-  moving: ReadonlyMap<string, Point>,
-): CardNode[] {
-  return shown(graph).map((node) =>
-    card(node, moving.get(node.id) ?? positionOf(node, places), selection.nodes.has(node.id)),
-  );
+export interface CardState {
+  selection: Selection;
+  places: ReadonlyMap<string, Point>;
+  moving: ReadonlyMap<string, Point>;
+  naming: string | null;
+  /** On a touch screen a swipe that starts on a node is meant for the view, unless the node has been picked first. */
+  onlySelectedDrag: boolean;
+}
+
+/** In reading order, which is the order Tab goes in: down, then across, by where each node is in the model. */
+export function cardsOf(graph: Graph, { selection, places, moving, naming, onlySelectedDrag }: CardState): CardNode[] {
+  return shown(graph)
+    .map((node) => ({ node, place: positionOf(node, places) }))
+    .sort((a, b) => a.place.y - b.place.y || a.place.x - b.place.x || (a.node.id < b.node.id ? -1 : 1))
+    .map(({ node, place }) => {
+      const selected = selection.nodes.has(node.id);
+      return card(node, {
+        position: moving.get(node.id) ?? place,
+        selected,
+        held: naming === node.id || moving.has(node.id),
+        draggable: !onlySelectedDrag || selected,
+      });
+    });
 }
 
 const lines = new WeakMap<GraphEdge, LineEdge>();
@@ -126,6 +158,22 @@ export function linesOf(graph: Graph, selection: Selection): LineEdge[] {
       interactionWidth: 16,
     };
     lines.set(edge, next);
+    return next;
+  });
+}
+
+const named = new WeakMap<LineEdge, LineEdge>();
+
+/** The edges with where each one's name goes. */
+export function labelled(edges: LineEdge[], labels: ReadonlyMap<string, Label>): LineEdge[] {
+  return edges.map((edge) => {
+    const label = labels.get(edge.id);
+    if (!label) return edge;
+    const last = named.get(edge);
+    const was = last?.data!.label;
+    if (was && was.x === label.x && was.y === label.y && was.width === label.width) return last;
+    const next = { ...edge, data: { ...edge.data!, label } };
+    named.set(edge, next);
     return next;
   });
 }

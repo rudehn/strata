@@ -60,6 +60,7 @@ export const NodeCard = memo(function NodeCard({ id, selected }: NodeProps<CardN
   // Its own node only, so that editing one redraws no other.
   const node = useStore(store, (state) => state.graph.nodes.get(id));
   const naming = useStore(ui, (state) => state.naming === id);
+  const target = useStore(ui, (state) => state.target === id);
   const card = useRef<HTMLDivElement>(null);
   if (!node) return null;
   const { icon: Icon, color } = typeStyle(node.type);
@@ -77,7 +78,8 @@ export const NodeCard = memo(function NodeCard({ id, selected }: NodeProps<CardN
         title={naming ? undefined : node.name}
         className={cn(
           "strata-card flex size-full items-center gap-2.5 overflow-hidden rounded-lg border border-border bg-card px-2.5 text-card-foreground shadow-sm",
-          selected && "border-ring ring-2 ring-ring/35",
+          selected && "border-ring ring-2 ring-ring/35 [.react-flow\\_\\_node:focus-visible_&]:ring-ring",
+          target && "strata-target border-ring ring-2 ring-ring",
         )}
       >
         <span

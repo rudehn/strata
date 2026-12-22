@@ -35,7 +35,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
 
     function nudge(step: Point, by: number): boolean {
       const { graph, selection } = store.getState();
-      if (selection.nodes.size === 0) return false;
+      // The pointer has the nodes while it drags them.
+      if (selection.nodes.size === 0 || ui.getState().drag !== "none") return false;
       const moving = new Map(ui.getState().moving);
       for (const id of selection.nodes) {
         const node = graph.nodes.get(id);
@@ -65,7 +66,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target instanceof Element ? event.target : document.body;
       if (event.defaultPrevented || target.closest(ELSEWHERE)) return;
-      const onCanvas = target === document.body || target.closest(".react-flow") !== null;
+      const onCanvas = target === document.body || target.closest("[data-canvas]") !== null;
       const key = event.key;
       const command = event.metaKey || event.ctrlKey;
       let done = true;
@@ -82,7 +83,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         const [only] = selection.nodes;
         if (only && selection.nodes.size === 1) commands.startConnecting(only);
         else done = false;
-      } else if (key === "Delete" || key === "Backspace") commands.deleteSelected();
+      } else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
+      else if (key === "Escape" && ui.getState().drag === "moving") ui.setState({ drag: "cancelled", moving: new Map() });
       else if (key === "Escape") store.getState().select({ nodes: new Set(), edges: new Set() });
       else if (onCanvas && ARROWS[key]) done = nudge(ARROWS[key], event.shiftKey ? BIG_STEP : STEP);
       else if (onCanvas && (key === "Enter" || key === " ") && !target.closest(PRESSABLE)) done = open(key, target);

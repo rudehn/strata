@@ -1,4 +1,5 @@
-import { useInternalNode } from "@xyflow/react";
+import { cn } from "@rudehn/ui";
+import { EdgeLabelRenderer, useInternalNode } from "@xyflow/react";
 import type { EdgeProps, InternalNode } from "@xyflow/react";
 import { memo } from "react";
 import { edgePath } from "./edgePaths.ts";
@@ -6,32 +7,40 @@ import type { LineEdge } from "./elements.ts";
 
 export const ARROW = "strata-arrow";
 
-// A longer name would run over the nodes at either end. The whole of it is in the tooltip.
-const LABEL = 28;
-
-const rectOf = ({ internals, measured }: InternalNode) => ({
+export const rectOf = ({ internals, measured }: InternalNode) => ({
   ...internals.positionAbsolute,
   width: measured.width ?? 0,
   height: measured.height ?? 0,
 });
 
 /** A connection from border to border, with its arrowhead and name. */
-export const EdgeLine = memo(function EdgeLine({ source, target, data, selected }: EdgeProps<LineEdge>) {
+export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selected }: EdgeProps<LineEdge>) {
   // Follows these two nodes only, so that a drag redraws no other edge.
   const from = useInternalNode(source);
   const to = useInternalNode(target);
   if (!from || !to || !data) return null;
-  const { path, labelX, labelY } = edgePath(rectOf(from), rectOf(to), data.offset, source === target);
-  const characters = [...data.name];
+  const { path } = edgePath(rectOf(from), rectOf(to), data.offset, source === target);
+  const { name, label } = data;
   return (
     <>
       <path className="react-flow__edge-path" d={path} markerEnd={`url(#${ARROW}${selected ? "-selected" : ""})`} />
-      <path className="react-flow__edge-interaction" d={path} fill="none" strokeOpacity={0} strokeWidth={16} />
-      {data.name && (
-        <text className="strata-edge-name" x={labelX} y={labelY} textAnchor="middle" dominantBaseline="central">
-          <title>{data.name}</title>
-          {characters.length > LABEL ? `${characters.slice(0, LABEL - 1).join("")}…` : data.name}
-        </text>
+      <path className="react-flow__edge-interaction" d={path} fill="none" strokeOpacity={0} strokeWidth={16}>
+        {/* For a line too short to carry its name. */}
+        {name && <title>{name}</title>}
+      </path>
+      {name && label && label.width > 0 && (
+        <EdgeLabelRenderer>
+          {/* The edge's own label says the name to a screen reader, and takes the keyboard. */}
+          <div
+            aria-hidden="true"
+            data-edge={id}
+            title={name}
+            className={cn("strata-edge-name nodrag nopan", selected && "selected")}
+            style={{ maxWidth: label.width, transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)` }}
+          >
+            {name}
+          </div>
+        </EdgeLabelRenderer>
       )}
     </>
   );

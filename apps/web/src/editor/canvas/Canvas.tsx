@@ -6,13 +6,18 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { MouseEvent, TouchEvent } from "react";
 import { useStore } from "zustand";
 import type { Point } from "../actions.ts";
-import { openingFit, useCommands } from "./commands.ts";
+import { useCommands } from "./commands.ts";
+import { ConnectionPreview } from "./ConnectionPreview.tsx";
 import { ArrowHeads, EdgeLine } from "./EdgeLine.tsx";
-import { cardsOf, linesOf, placesOf, SNAP } from "./elements.ts";
+import { cardsOf, labelled, linesOf, placesOf, SNAP } from "./elements.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 import { NodeCard } from "./NodeCard.tsx";
+import { useOpening } from "./opening.ts";
 import { useEditor } from "./ui.ts";
+import { useCoarsePointer } from "./useCoarsePointer.ts";
+import { useLabels } from "./useLabels.ts";
 import { useShortcuts } from "./useShortcuts.ts";
+import { useTouchGestures } from "./useTouchGestures.ts";
 
 const NODE_TYPES = { card: NodeCard };
 const EDGE_TYPES = { line: EdgeLine };
@@ -45,12 +50,20 @@ export function Canvas() {
   // Filled as nodes without a position turn up. It gives the same answer however often it is asked.
   const [known] = useState(() => new Map<string, Point>());
   const places = placesOf(graph, known);
-  const nodes = useMemo(() => cardsOf(graph, selection, places, moving), [graph, selection, places, moving]);
-  const edges = useMemo(() => linesOf(graph, selection), [graph, selection]);
+  const naming = useStore(ui, (state) => state.naming);
+  const onlySelectedDrag = useCoarsePointer();
+  const nodes = useMemo(
+    () => cardsOf(graph, { selection, places, moving, naming, onlySelectedDrag }),
+    [graph, selection, places, moving, naming, onlySelectedDrag],
+  );
+  const lines = useMemo(() => linesOf(graph, selection), [graph, selection]);
+  const labels = useLabels(graph, lines, places, moving);
+  const edges = useMemo(() => labelled(lines, labels), [lines, labels]);
   useShortcuts(commands, places);
 
   const boxing = useRef(false);
-  const [opening] = useState(openingFit);
+  const opening = useOpening(nodes);
+  const gestures = useTouchGestures(commands.rename);
   const [target, setTarget] = useState<Target>({ at: { x: 0, y: 0 } });
 
   const onNodesChange = useCallback(
@@ -60,19 +73,22 @@ export function Canvas() {
       if (picked) select({ ...selection, nodes: picked });
 
       let next: Map<string, Point> | undefined;
-      let dropped = false;
       for (const change of changes.toArray()) {
-        if (change.type !== "position") continue;
+        if (change.type !== "position" || !change.position || ui.getState().drag !== "moving") continue;
         next ??= new Map(ui.getState().moving);
-        if (change.position) next.set(change.id, change.position);
-        dropped ||= !change.dragging;
+        next.set(change.id, change.position);
       }
       if (next) ui.setState({ moving: next });
-      // One change, when the drag ends.
-      if (dropped) commands.settle();
     },
-    [store, ui, commands],
+    [store, ui],
   );
+
+  const onDragStart = useCallback(() => ui.setState({ drag: "moving" }), [ui]);
+  /** One change, when the drag ends. After Escape there is nothing to keep. */
+  const onDragStop = useCallback(() => {
+    ui.setState({ drag: "none" });
+    commands.settle();
+  }, [ui, commands]);
 
   const onEdgesChange = useCallback(
     (changes: EdgeChangeset<LineEdge>) => {
@@ -114,7 +130,9 @@ export function Canvas() {
   function aim(event: MouseEvent | TouchEvent) {
     const element = event.target as Element;
     const node = element.closest<HTMLElement>(".react-flow__node")?.dataset.id;
-    const edge = element.closest<HTMLElement>(".react-flow__edge")?.dataset.id;
+    const edge =
+      element.closest<HTMLElement>(".react-flow__edge")?.dataset.id ??
+      element.closest<HTMLElement>("[data-edge]")?.dataset.edge;
     const point = "touches" in event ? event.touches[0] : event;
     if (node) setTarget({ node });
     else if (edge) setTarget({ edge });
@@ -175,9 +193,23 @@ export function Canvas() {
   return (
     <ContextMenu items={items} aria-label="Canvas actions" onOpenChange={onMenu}>
       <div
-        className="relative min-h-0 min-w-0 flex-1"
-        onContextMenuCapture={aim}
-        onTouchStartCapture={aim}
+        data-canvas
+        // Where the focus goes when there is no node left to take it.
+        tabIndex={-1}
+        className="relative min-h-0 min-w-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        onContextMenuCapture={(event) => {
+          // A browser that makes its own contextmenu of a long press has no need of ours. Ours is not trusted, and
+          // must leave the press in hand, so that lifting does not click.
+          if (event.nativeEvent.isTrusted) gestures.cancel();
+          aim(event);
+        }}
+        onTouchStartCapture={(event) => {
+          gestures.onTouchStartCapture(event);
+          aim(event);
+        }}
+        onTouchMoveCapture={gestures.onTouchMoveCapture}
+        onTouchEndCapture={gestures.onTouchEndCapture}
+        onTouchCancelCapture={gestures.cancel}
         onDoubleClick={onDoubleClick}
       >
         <ArrowHeads />
@@ -192,12 +224,16 @@ export function Canvas() {
           onSelectionStart={onSelectionStart}
           onSelectionEnd={onSelectionEnd}
           onConnectEnd={onConnectEnd}
+          onNodeDragStart={onDragStart}
+          onNodeDragStop={onDragStop}
+          onSelectionDragStart={onDragStart}
+          onSelectionDragStop={onDragStop}
+          connectionLineComponent={ConnectionPreview}
           connectionMode={ConnectionMode.Loose}
           connectOnClick={false}
           snapToGrid
           snapGrid={GRID}
-          fitView
-          fitViewOptions={opening}
+          {...opening}
           minZoom={0.1}
           maxZoom={2}
           onlyRenderVisibleElements

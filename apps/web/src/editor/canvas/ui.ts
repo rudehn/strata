@@ -1,7 +1,7 @@
 // What the canvas is in the middle of, which is no part of the model.
 import { createContext, useContext } from "react";
 import { createStore } from "zustand/vanilla";
-import type { Deletion, Point } from "../actions.ts";
+import type { Point } from "../actions.ts";
 import type { EditorStore } from "../store.ts";
 
 export interface CanvasUi {
@@ -9,14 +9,25 @@ export interface CanvasUi {
   naming: string | null;
   /** The node being connected from, while its picker is open. */
   connecting: string | null;
-  /** A deletion waiting to be agreed to. */
-  asking: Deletion | null;
+  /** Whether a deletion of the selection is waiting to be agreed to. */
+  asking: boolean;
   /** Where nodes are while a drag or a held arrow key moves them: not yet part of the model. */
   moving: ReadonlyMap<string, Point>;
+  /** Whether the pointer is moving nodes, or was until Escape and has yet to let go. */
+  drag: "none" | "moving" | "cancelled";
+  /** The node a connection being drawn would end on. */
+  target: string | null;
 }
 
 export function createUi() {
-  return createStore<CanvasUi>()(() => ({ naming: null, connecting: null, asking: null, moving: new Map() }));
+  return createStore<CanvasUi>()(() => ({
+    naming: null,
+    connecting: null,
+    asking: false,
+    moving: new Map(),
+    drag: "none",
+    target: null,
+  }));
 }
 
 export type UiStore = ReturnType<typeof createUi>;

@@ -114,7 +114,8 @@ test.describe("adding and naming", () => {
     await expect(node(page, "First")).toBeVisible();
     await expect(node(page, "Second")).toBeVisible();
     const [one, two] = (await seed.read(id)).nodes.sort((a, b) => a.x! - b.x!);
-    expect([two!.x! - one!.x!, two!.y! - one!.y!]).toEqual([24, 24]);
+    // Clear of one another, with room between.
+    expect(Math.abs(two!.x! - one!.x!) >= 200 || Math.abs(two!.y! - one!.y!) >= 80).toBe(true);
   });
 
   test("a double-click or Enter renames, and Escape leaves the name as it was", async ({ page, seed }) => {
@@ -416,23 +417,31 @@ test.describe("deleting and undoing", () => {
 
     await reload(page);
     await expect(node(page, "API")).toBeVisible();
-    await expect(connection(page, "Web to API: calls")).toBeVisible();
-    await expect(connection(page, "API to Ledger: writes")).toBeVisible();
+    // A level line has no height, so Playwright does not call it visible.
+    await expect(connection(page, "Web to API: calls")).toBeAttached();
+    await expect(connection(page, "API to Ledger: writes")).toBeAttached();
   });
 
-  test("the toast's Undo takes nothing else back once there are later edits", async ({ page, seed }) => {
-    await open(page, seed);
-    await node(page, "API").click();
-    await page.keyboard.press("Delete");
-    await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
-    await node(page, "Web").click();
-    await page.keyboard.press("ArrowDown");
+  for (const [what, change] of [
+    ["another change", async (page: Page) => {
+      await node(page, "Web").click();
+      await page.keyboard.press("ArrowDown");
+    }],
+    ["an undo from the keyboard", (page: Page) => page.keyboard.press("ControlOrMeta+z")],
+  ] as const) {
+    test(`the delete toast goes after ${what}, when its Undo would no longer be true`, async ({ page, seed }) => {
+      await open(page, seed);
+      await node(page, "API").click();
+      await page.keyboard.press("Delete");
+      await question(page).getByRole("button", { name: "Delete" }).click();
+      await expect(page.getByText("Deleted API")).toBeVisible();
+      await expect(page.locator(".react-flow__node:focus")).toHaveCount(1);
 
-    await page.getByRole("button", { name: "Undo", exact: true }).last().click();
+      await change(page);
 
-    await expect(page.getByText("Not brought back: the model has changed since")).toBeVisible();
-    await expect(node(page, "API")).toBeHidden();
-  });
+      await expect(page.getByText("Deleted API")).toBeHidden();
+    });
+  }
 
   test("the toolbar and Cmd or Ctrl+Z undo, and redo with Shift", async ({ page, seed }) => {
     const id = await open(page, seed);
@@ -571,3 +580,237 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
   });
 }
+
+test("a name being typed stays when its node is zoomed out of view, and no key runs as a shortcut", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  await node(page, "Web").getByText("Web").dblclick();
+  await page.keyboard.type("Pay");
+
+  // Zooming in on the far corner takes the node off the screen.
+  const { x, y, width, height } = await box(page.locator(".react-flow"));
+  await page.mouse.move(x + width - 5, y + height - 40);
+  for (let turn = 0; turn < 6; turn++) await page.mouse.wheel(0, -300);
+  await expect(page.locator(`.react-flow__node[data-id="${WEB}"]`)).not.toBeInViewport();
+  await page.keyboard.type("ments nc");
+  await page.keyboard.press("Enter");
+
+  await expect.poll(async () => (await seed.read(id)).nodes.find((item) => item.id === WEB)?.name).toBe("Payments nc");
+  expect((await seed.read(id)).nodes).toHaveLength(3);
+});
+
+test("a deletion asks again when more would go than it said", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  await node(page, "API").click();
+  await page.keyboard.press("Delete");
+  await expect(question(page)).toContainText("2 connections go with it.");
+  await seed.change(id, [addEdge(LEDGER, API), addEdge(API, WEB)]);
+
+  await question(page).getByRole("button", { name: "Delete" }).click();
+
+  await expect(question(page)).toContainText("4 connections go with it.");
+  expect((await seed.read(id)).nodes).toHaveLength(3);
+  await question(page).getByRole("button", { name: "Delete" }).click();
+  await expect.poll(async () => (await seed.read(id)).edges).toHaveLength(0);
+});
+
+test("a new node lands in free space, and on the pointer with a double-click", async ({ page, seed }) => {
+  const id = await open(page, seed, [addNode(WEB, "Web", 0, 0), addNode(API, "API", 200, 0), addNode(LEDGER, "Ledger", 400, 0)]);
+
+  for (const add of [() => page.keyboard.press("n"), () => page.getByRole("button", { name: "Add node" }).click()]) {
+    await add();
+    await nameField(page).press("Enter");
+  }
+
+  await expect.poll(async () => (await seed.read(id)).nodes).toHaveLength(5);
+  const { nodes } = await seed.read(id);
+  for (const one of nodes) {
+    for (const other of nodes) {
+      if (one.id >= other.id) continue;
+      const apart =
+        Math.abs(one.x! - other.x!) >= 184 + 16 || Math.abs(one.y! - other.y!) >= 64 + 16;
+      // The three set up closer together than the margin stay as they were.
+      if (one.name === "New node" || other.name === "New node") expect(apart).toBe(true);
+    }
+  }
+  const canvas = await box(page.locator(".react-flow"));
+  const on = { x: canvas.x + 160, y: canvas.y + canvas.height - 120 };
+  await page.mouse.dblclick(on.x, on.y);
+  await nameField(page).press("Enter");
+  await expect.poll(async () => (await seed.read(id)).nodes).toHaveLength(6);
+  const placed = await box(page.locator(".react-flow__node.selected"));
+  expect(Math.abs(placed.x + placed.width / 2 - on.x)).toBeLessThan(10);
+  expect(Math.abs(placed.y + placed.height / 2 - on.y)).toBeLessThan(10);
+});
+
+test("the focus stays somewhere useful around a deletion", async ({ page, seed }) => {
+  await open(page, seed);
+  await node(page, "API").click();
+  await page.keyboard.press("Delete");
+  await question(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(node(page, "API")).toBeFocused();
+
+  await page.keyboard.press("Delete");
+  await question(page).getByRole("button", { name: "Delete" }).click();
+  // A neighbour of what went.
+  await expect(page.locator(".react-flow__node:focus")).toHaveAttribute("aria-label", /^(Web|Ledger),/);
+
+  await page.getByRole("button", { name: "Undo", exact: true }).last().click();
+  await expect(node(page, "API")).toBeFocused();
+
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Delete");
+  await expect(page.locator("[data-canvas]")).toBeFocused();
+});
+
+test("undo waits for a drag to end, and Escape cancels the drag", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  await node(page, "Web").click();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await seed.read(id)).revision).toBe(2);
+  const from = await middle(node(page, "Web"));
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y + 80, { steps: 5 });
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.mouse.move(from.x, from.y + 120, { steps: 3 });
+  await page.mouse.up();
+  await expect.poll(async () => (await seed.read(id)).revision).toBe(3);
+  await expect(status(page)).toHaveText("Saved");
+  expect((await at(seed, id, WEB)).x).toBe(8);
+  expect((await at(seed, id, WEB)).y).toBeGreaterThan(48);
+
+  const dropped = await box(node(page, "Web"));
+  const again = await middle(node(page, "Web"));
+  await page.mouse.move(again.x, again.y);
+  await page.mouse.down();
+  await page.mouse.move(again.x + 80, again.y, { steps: 5 });
+  await page.keyboard.press("Escape");
+  expect(await box(node(page, "Web"))).toEqual(dropped);
+  await page.mouse.move(again.x + 120, again.y, { steps: 3 });
+  expect(await box(node(page, "Web"))).toEqual(dropped);
+  await page.mouse.up();
+  expect((await seed.read(id)).revision).toBe(3);
+});
+
+test("a connection being drawn runs as it will, to the card it would end on", async ({ page, seed }) => {
+  await open(page, seed);
+  await node(page, "Ledger").hover();
+  const from = await middle(node(page, "Ledger").locator('[data-handleid="left"]'));
+  const to = await box(node(page, "Web"));
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 20, to.y + to.height - 10, { steps: 8 });
+
+  await expect(page.locator(`.react-flow__node[data-id="${WEB}"] .strata-target`)).toBeVisible();
+  // A straight line between the borders, not a curve from the dot.
+  await expect(page.locator(".react-flow__connectionline path")).toHaveAttribute("d", /^M [\d.,-]+ L [\d.,-]+$/);
+  await page.mouse.up();
+  await expect(page.locator(".strata-target")).toHaveCount(0);
+});
+
+test("the connection picker's list is below its field and covers neither title nor description", async ({ page, seed }) => {
+  await open(page, seed);
+  await node(page, "Web").click();
+  await page.keyboard.press("c");
+  const dialog = page.getByRole("dialog", { name: "Connect to…" });
+  const field = await box(dialog.getByRole("combobox"));
+  const list = await box(page.getByRole("listbox"));
+  const popup = await box(dialog);
+
+  expect(list.y).toBeGreaterThanOrEqual(field.y + field.height);
+  expect(list.y + list.height).toBeLessThanOrEqual(popup.y + popup.height);
+  // The field spans the dialog, inside its padding.
+  expect(field.width).toBeGreaterThan(popup.width - 60);
+  await expect(dialog.getByText("A connection from Web.")).toBeInViewport();
+});
+
+test("a selected node in focus shows one ring", async ({ page, seed }) => {
+  await open(page, seed);
+  await node(page, "Web").focus();
+  await expect(node(page, "Web")).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Enter");
+  await expect(node(page, "Web")).toHaveClass(/selected/);
+  await expect(node(page, "Web")).toHaveCSS("outline-style", "none");
+});
+
+test("Saved is level with the model's name", async ({ page, seed }) => {
+  await open(page, seed);
+  const title = await middle(page.getByRole("heading", { name: "Shop" }));
+  const saved = await middle(status(page));
+
+  expect(Math.abs(title.y - saved.y)).toBeLessThanOrEqual(0.5);
+});
+
+test("Delete and Backspace work on the canvas, not from the toolbar", async ({ page, seed }) => {
+  await open(page, seed);
+  await node(page, "API").click();
+  await page.getByRole("button", { name: "Zoom to fit" }).focus();
+
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Delete");
+
+  await expect(question(page)).toBeHidden();
+  await expect(page.locator(".react-flow__node")).toHaveCount(3);
+});
+
+test("Tab goes through the nodes in reading order, and a moved node keeps the focus", async ({ page, seed }) => {
+  // Ids that sort against the reading order.
+  const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  await open(page, seed, [addNode(id(1), "Third", 0, 200), addNode(id(2), "Second", 320, 0), addNode(id(3), "First", 0, 0)]);
+
+  await node(page, "First").focus();
+  await page.keyboard.press("Tab");
+  await expect(node(page, "Second")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(node(page, "Third")).toBeFocused();
+
+  await node(page, "First").click();
+  for (let step = 0; step < 8; step++) await page.keyboard.press("Shift+ArrowDown");
+  await expect(status(page)).toHaveText("Saved");
+  await expect(node(page, "First")).toBeFocused();
+  await node(page, "Third").focus();
+  await page.keyboard.press("Tab");
+  await expect(node(page, "First")).toBeFocused();
+});
+
+test("edge names keep clear of the cards and of one another, and give the whole name on hover", async ({ page, seed }) => {
+  const long = "browses the whole catalogue of things on sale";
+  await open(page, seed, [
+    ...SHOP,
+    addEdge(API, API, "retries"),
+    addEdge(API, API, "expires stale carts"),
+    addEdge(LEDGER, WEB, long),
+    addEdge(API, WEB, "answers"),
+  ]);
+  const names = page.locator(".strata-edge-name");
+  await expect(names).toHaveCount(6);
+  await expect(names.filter({ hasText: "browses" })).toHaveAttribute("title", long);
+
+  const boxes = await Promise.all((await names.all()).map(box));
+  const cards = await Promise.all((await page.locator(".react-flow__node").all()).map(box));
+  const overlaps = (a: (typeof boxes)[0], b: (typeof boxes)[0]) =>
+    a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1;
+  for (const [index, one] of boxes.entries()) {
+    expect(boxes.slice(index + 1).filter((other) => overlaps(one, other))).toEqual([]);
+    expect(cards.filter((card) => overlaps(one, card))).toEqual([]);
+  }
+
+  await names.filter({ hasText: "answers" }).click();
+  await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
+});
+
+test("an edge's name goes with a node being dragged", async ({ page, seed }) => {
+  await open(page, seed);
+  const name = page.locator(".strata-edge-name", { hasText: "calls" });
+  const before = await middle(name);
+  const from = await middle(node(page, "Web"));
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y + 160, { steps: 5 });
+  // Half as far as the node at one end, as the middle of the line does.
+  await expect.poll(async () => (await middle(name)).y - before.y).toBeGreaterThan(40);
+  await page.mouse.up();
+});
