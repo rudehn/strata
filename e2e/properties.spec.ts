@@ -290,6 +290,34 @@ test("a double click still renames a node that the panel would cover", async ({ 
   await expect(page.locator(".react-flow").getByRole("textbox", { name: "Name" })).toBeFocused();
 });
 
+test("a node dragged straight after a click stays under the pointer, where the panel will be", async ({ page, seed }) => {
+  await page.setViewportSize({ width: 1200, height: 700 });
+  await open(page, seed, [addNode(WEB, "Web", 0, 0), addNode(API, "API", 900, 0)]);
+  const start = await box(node(page, "API"));
+  const from = { x: start.x + start.width / 2, y: start.y + start.height / 2 };
+  const to = { x: from.x - 40, y: from.y + 120 };
+  const offPointer = async () => {
+    const { x, y, width, height } = await box(node(page, "API"));
+    return Math.hypot(x + width / 2 - to.x, y + height / 2 - to.y);
+  };
+
+  await page.mouse.click(from.x, from.y);
+  // Sooner than the panel opens after a click it would cover.
+  await page.waitForTimeout(150);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  // Held for well past the time the panel would have opened.
+  await page.waitForTimeout(800);
+
+  // A drag starts only once the pointer has gone a little way, so the node trails it by that much.
+  expect(await offPointer()).toBeLessThan(32);
+  await expect(panel(page)).toHaveCount(0);
+
+  await page.mouse.up();
+
+  await expect(panel(page)).toBeVisible();
+});
+
 test("a connection is read whole, and choosing an end brings it into view", async ({ page, seed }) => {
   const long = "publishes every accepted order to the ledger and waits for the receipt before answering the customer";
   await open(page, seed, [

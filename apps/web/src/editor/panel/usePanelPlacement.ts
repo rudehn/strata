@@ -31,14 +31,17 @@ export function usePanelOpen(wanted: boolean, now: boolean): boolean {
   useLayoutEffect(() => {
     if (!wanted || open) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelSecond: (() => void) | undefined;
     const cancel = afterPress(() => {
       const pressed = lastPress();
-      if (pressed && wouldCover(pressed)) timer = setTimeout(() => setOpen(true), SECOND_CLICK);
-      else setOpen(true);
+      if (!pressed || !wouldCover(pressed)) return setOpen(true);
+      // What was pressed may be pressed again by then, to drag it, and is not to move while it is.
+      timer = setTimeout(() => (cancelSecond = afterPress(() => setOpen(true))), SECOND_CLICK);
     });
     return () => {
       cancel();
       clearTimeout(timer);
+      cancelSecond?.();
     };
   }, [wanted, open]);
   return open && wanted;
