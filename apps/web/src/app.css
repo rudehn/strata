@@ -1,0 +1,15 @@
+@import "tailwindcss";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@rudehn/tokens/theme.css";
+@import "@rudehn/ui/styles.css";
+
+/* What Base UI otherwise adds in a <style> element, which the content security policy forbids. */
+@layer components {
+  .base-ui-disable-scrollbar {
+    scrollbar-width: none;
+  }
+  .base-ui-disable-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

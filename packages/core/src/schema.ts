@@ -59,6 +59,9 @@ export const LIMITS = {
   properties: 100,
 };
 
+/** How long a deleted model is kept. */
+export const TRASH_DAYS = 30;
+
 // Undoing the removal of a model at the target size takes about 30,000 operations.
 const BATCH_LIMIT = 50_000;
 

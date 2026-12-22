@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { applyBatch } from "@strata/core";
+import { applyBatch, TRASH_DAYS } from "@strata/core";
 import type {
   ChangeRequest,
   Effect,
@@ -25,7 +25,6 @@ const AUTHOR = "You";
 // The container's health check allows 5 seconds.
 const PING_WITHIN = 3000;
 const CACHED_GRAPHS = 8;
-const TRASH_DAYS = 30;
 
 type ModelRow = Selectable<ModelTable>;
 

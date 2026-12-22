@@ -1,0 +1,74 @@
+// The app under test: one server process and one Postgres container, each on a free port.
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import type { AddressInfo } from "node:net";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import pg from "pg";
+
+const SERVER = fileURLToPath(new URL("../apps/server/src/main.ts", import.meta.url));
+
+export interface Stack {
+  url: string;
+  /** Empties the database. */
+  reset(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  probe.listen(0);
+  await once(probe, "listening");
+  const { port } = probe.address() as AddressInfo;
+  probe.close();
+  await once(probe, "close");
+  return port;
+}
+
+/**
+ * Runs the server from this checkout, which serves the web app built in it. To test a container image instead,
+ * replace this with one that runs the image with the same settings.
+ */
+async function startServer(databaseUrl: string, port: number): Promise<() => Promise<void>> {
+  const server = spawn(process.execPath, [SERVER], {
+    env: { ...process.env, DATABASE_URL: databaseUrl, PORT: String(port), ALLOWED_HOSTS: `localhost:${port}` },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const exited = once(server, "exit");
+  const listening = new Promise<void>((resolve) => {
+    createInterface({ input: server.stdout }).on("line", (line) => {
+      if (line.startsWith("Listening on port")) resolve();
+    });
+  });
+  await Promise.race([
+    listening,
+    exited.then(([code]) => {
+      throw new Error(`The server stopped with code ${String(code)} before it was listening.`);
+    }),
+  ]);
+  return async () => {
+    server.kill("SIGTERM");
+    await exited;
+  };
+}
+
+export async function startStack(): Promise<Stack> {
+  const container = await new PostgreSqlContainer("postgres:16.15-alpine").start();
+  const database = new pg.Client({ connectionString: container.getConnectionUri() });
+  const port = await freePort();
+  const stopServer = await startServer(container.getConnectionUri(), port);
+  await database.connect();
+  return {
+    url: `http://localhost:${port}`,
+    async reset() {
+      await database.query("truncate models cascade");
+    },
+    async stop() {
+      await database.end();
+      await stopServer();
+      await container.stop();
+    },
+  };
+}
