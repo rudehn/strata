@@ -65,7 +65,7 @@ test("lists name, description, size and last change, newest first", async ({ pag
   await expect(rows(page).nth(0)).toContainText("Shop");
   await expect(rows(page).nth(0)).toContainText("Where we sell");
   await expect(rows(page).nth(0)).toContainText("2 nodes");
-  await expect(rows(page).nth(0)).toContainText("1 edge");
+  await expect(rows(page).nth(0)).toContainText("1 connection");
   await expect(rows(page).nth(0).locator("time")).toHaveText("just now");
   await rows(page).nth(0).locator("time").hover();
   await expect(page.getByRole("tooltip")).toHaveText(/\d{4} at /);

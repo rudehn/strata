@@ -35,7 +35,7 @@ describe("ModelsPage", () => {
     const row = await screen.findByRole("listitem");
     expect(row).toHaveTextContent("Where we sell");
     expect(row).toHaveTextContent("1 node");
-    expect(row).toHaveTextContent("2 edges");
+    expect(row).toHaveTextContent("2 connections");
   });
 
   it("creates a model and opens it", async () => {

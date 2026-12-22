@@ -36,7 +36,7 @@ export function ModelList({ models, title, detail, action, stackAction = false }
               <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground tabular-nums">
                 <span className="whitespace-nowrap">{count(model.nodeCount, "node")}</span>
                 <span aria-hidden="true">·</span>
-                <span className="whitespace-nowrap">{count(model.edgeCount, "edge")}</span>
+                <span className="whitespace-nowrap">{count(model.edgeCount, "connection")}</span>
                 {/* On a phone the rest has a line to itself, so that no dot is left at the end of one. */}
                 <span aria-hidden="true" className="max-sm:hidden">
                   ·

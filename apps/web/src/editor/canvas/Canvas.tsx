@@ -21,6 +21,11 @@ import { useLabels } from "./useLabels.ts";
 import { useShortcuts } from "./useShortcuts.ts";
 import { useTouchGestures } from "./useTouchGestures.ts";
 
+// React Flow reads these out, and calls a connection an edge.
+const ARIA_LABELS = {
+  "edge.a11yDescription.default":
+    "Press enter or space to select a connection. You can then press delete to remove it or escape to cancel.",
+};
 const NODE_TYPES = { card: NodeCard };
 const EDGE_TYPES = { line: EdgeLine };
 const MULTI_SELECT = ["Shift", "Meta", "Control"];
@@ -232,6 +237,7 @@ export function Canvas() {
         <div ref={room} className="size-full">
           {size && opening.size === size && <ReactFlow<CardNode, LineEdge>
             aria-label="Canvas"
+            ariaLabelConfig={ARIA_LABELS}
             nodes={nodes}
             edges={edges}
             nodeTypes={NODE_TYPES}

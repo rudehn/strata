@@ -165,6 +165,8 @@ export function linesOf(graph: Graph, selection: Selection): LineEdge[] {
       selected,
       data: { name, offset },
       ariaLabel,
+      // In place of React Flow's word for it, which is read out.
+      domAttributes: { "aria-roledescription": "connection" },
       interactionWidth: 16,
     };
     lines.set(edge, next);
