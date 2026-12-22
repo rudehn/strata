@@ -171,7 +171,18 @@ docker compose up -d --wait app
 ```
 
 If a step fails, the ones after it do not run.
-When the dump cannot be read, your data is as it was, and `docker compose up -d` starts Strata again.
+A failure before the last command leaves your data as it was, with Strata stopped until you run `docker compose up -d`.
+
+**If Strata does not start after the last command, do not run the restore again.**
+Your data from before is now only in `strata_old`, which the next restore removes.
+Put it back with this, which keeps what was restored in `strata_failed`:
+
+```sh
+docker compose stop app &&
+docker compose exec -T db psql --username=strata --dbname=postgres --set=ON_ERROR_STOP=1 \
+  --command='ALTER DATABASE strata RENAME TO strata_failed; ALTER DATABASE strata_old RENAME TO strata' &&
+docker compose up -d --wait app
+```
 
 The data from before a restore stays in the database `strata_old` until the next restore.
 Once you are happy with the result, this removes it:
