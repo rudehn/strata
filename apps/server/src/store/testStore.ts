@@ -27,7 +27,8 @@ export function useStore() {
 
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:16.15-alpine").start();
-    db = connect(container.getConnectionUri());
+    // No limit on connecting: nothing here tests it, and a busy machine can take longer than the server allows.
+    db = connect(container.getConnectionUri(), 0);
     await migrate(db);
   }, 180_000);
 
@@ -39,7 +40,7 @@ export function useStore() {
   beforeEach(async () => {
     await sql`truncate models cascade`.execute(db);
     store = new ModelStore(db);
-  });
+  }, 120_000);
 
   const create = async (name = "Shop") => (await store.create({ name, description: "" })).id;
 

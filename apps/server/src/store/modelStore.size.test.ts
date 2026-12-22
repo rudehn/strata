@@ -39,7 +39,7 @@ it("adds, removes and brings back a model at the target size", async () => {
   expect(undo.conflicts).toEqual([]);
   expect(await change(model, batchSchema.parse(undo.operations))).toMatchObject({ status: "applied", revision: 3 });
   expect(await graphOf(model)).toEqual(full);
-  // The statistics above are the ones that once made saving take over a minute. The time allowed is far longer than
-  // that, because a busy machine is several times slower: what keeps saving fast is pinned in modelStore.test.ts, by
-  // the plan cache mode and the column order of the indexes.
-}, 600_000);
+  // The statistics above are the ones that once made saving take over a minute. There is no time limit, because this
+  // proves that the model survives, not how fast: a clock would also run on while a laptop sleeps. What keeps saving
+  // fast is pinned in modelStore.test.ts, by the plan cache mode and the column order of the indexes.
+}, 0);

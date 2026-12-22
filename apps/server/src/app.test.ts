@@ -115,17 +115,38 @@ describe("GET /api/health with a database that does not answer", () => {
   const check = async () => app.request("/api/health");
 
   beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
-  it("answers 503 in about 3 seconds when a new connection gets no reply", async () => {
+  /**
+   * Makes the checks and moves the clock by hand, so that how long they wait does not depend on how busy the machine
+   * is: none may answer before 3 seconds are up, and all must have once they are.
+   */
+  async function answeredAt3Seconds(count: number): Promise<Response[]> {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let answered = 0;
+    const answers = Array.from({ length: count }, () =>
+      check().then((answer) => {
+        answered += 1;
+        return answer;
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(answered).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    return Promise.all(answers);
+  }
+
+  it("answers 503 after 3 seconds when a new connection gets no reply", async () => {
     const database = await silentDatabase();
     const silent = connect(database.url);
     app = createApp({ store: new ModelStore(silent), allowedHosts: [HOST] });
-    const started = Date.now();
 
-    await expectError(await check(), 503, "unavailable");
+    const [answer] = await answeredAt3Seconds(1);
 
-    expect(Date.now() - started).toBeLessThan(4000);
+    await expectError(answer!, 503, "unavailable");
     await database.close();
     await silent.destroy();
   }, 20_000);
@@ -138,20 +159,21 @@ describe("GET /api/health with a database that does not answer", () => {
     // Fill the pool, so that the checks start on connections that are already open.
     await Promise.all(Array.from({ length: 10 }, () => store.list()));
     proxy.freeze();
-    const started = Date.now();
 
     // More checks than the pool has connections: the last must wait for one.
-    const answers = await Promise.all(Array.from({ length: 12 }, check));
+    const answers = await answeredAt3Seconds(12);
 
     expect(answers.map((answer) => answer.status)).toEqual(Array(12).fill(503));
-    expect(Date.now() - started).toBeLessThan(4000);
+    // The pool gives up on the connections it opened for those that waited after 10 seconds of its own.
+    await vi.advanceTimersByTimeAsync(10_000);
+    vi.useRealTimers();
     proxy.thaw();
-    await vi.waitFor(() => expect(proxy.open()).toBe(0), { timeout: 12_000 });
+    await vi.waitFor(() => expect(proxy.open()).toBe(0), { timeout: 30_000 });
     expect((await check()).status).toBe(200);
     expect(await Promise.all(Array.from({ length: 10 }, () => store.list()))).toHaveLength(10);
     await proxied.destroy();
     await proxy.close();
-  }, 30_000);
+  }, 60_000);
 });
 
 describe("over a real connection", () => {
