@@ -24,6 +24,8 @@ export interface EditorState {
   saveState: SaveState;
   canUndo: boolean;
   canRedo: boolean;
+  /** Stands for the change undo would take back: another one once anything else has been done. */
+  latest: object | undefined;
   /** The model has been deleted, and takes no edits. */
   gone: boolean;
   selection: Selection;
@@ -130,7 +132,7 @@ export function createEditorStore(
   const history: Record<Stack, Entry[]> = { undo: [], redo: [] };
   const watchers = new Set<() => void>();
 
-  const has = (stack: Stack) => history[stack].some(({ effects }) => effects.length > 0);
+  const lastOf = (stack: Stack) => history[stack].findLast(({ effects }) => effects.length > 0);
 
   function forget(stack: Stack, entry: Entry): void {
     history[stack] = history[stack].filter((other) => other !== entry);
@@ -144,8 +146,9 @@ export function createEditorStore(
       gone,
       selection,
       saveState: saver.state,
-      canUndo: has("undo"),
-      canRedo: has("redo"),
+      canUndo: lastOf("undo") !== undefined,
+      canRedo: lastOf("redo") !== undefined,
+      latest: lastOf("undo"),
     });
   }
 
@@ -363,6 +366,7 @@ export function createEditorStore(
     saveState: "saved",
     canUndo: false,
     canRedo: false,
+    latest: undefined,
     gone,
     selection,
     edit,

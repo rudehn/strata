@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
-import type { ModelSummary, Operation } from "@strata/core";
+import type { ModelDocument, ModelSummary, Operation } from "@strata/core";
 import { startStack } from "./harness.ts";
 import type { Stack } from "./harness.ts";
 
@@ -29,6 +29,10 @@ class Seed {
     const data = { batchId: randomUUID(), sessionId: randomUUID(), summary: "Set up", operations };
     const response = await this.#request.post(`/api/models/${id}/changes`, { data });
     expect(response.status()).toBe(200);
+  }
+
+  async read(id: string): Promise<ModelDocument> {
+    return (await (await this.#request.get(`/api/models/${id}`)).json()) as ModelDocument;
   }
 
   async trash(id: string): Promise<void> {
@@ -72,10 +76,11 @@ export const test = base.extend<{ problems: Problems; seed: Seed }, { stack: Sta
   ],
 });
 
-export async function expectAccessible(page: Page): Promise<void> {
+/** @param off Rules that do not fit what is on screen. */
+export async function expectAccessible(page: Page, off: string[] = []): Promise<void> {
   // A popup that is still fading in has less contrast than it will have.
   await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
-  const { violations } = await new AxeBuilder({ page }).analyze();
+  const { violations } = await new AxeBuilder({ page }).disableRules(off).analyze();
   expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) }))).toEqual([]);
 }
 

@@ -1,0 +1,69 @@
+import { Button, cn, Toolbar, Tooltip, TooltipProvider } from "@rudehn/ui";
+import { Check, CloudOff, LoaderCircle, Maximize, Plus, Redo2, Undo2 } from "lucide-react";
+import { useStore } from "zustand";
+import type { Commands } from "./canvas/commands.ts";
+import { useEditor } from "./canvas/ui.ts";
+import type { SaveState } from "./store.ts";
+
+const SAVE_STATES: Record<SaveState, { text: string; icon: typeof Check }> = {
+  saved: { text: "Saved", icon: Check },
+  saving: { text: "Saving", icon: LoaderCircle },
+  offline: { text: "Offline - changes will be saved when you reconnect", icon: CloudOff },
+};
+
+const COMMAND = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
+
+/** The model's name, whether it is saved, and what can be done to it. */
+export function EditorToolbar({ commands }: { commands: Commands }) {
+  const { store } = useEditor();
+  const name = useStore(store, (state) => state.graph.name);
+  const saveState = useStore(store, (state) => state.saveState);
+  const canUndo = useStore(store, (state) => state.canUndo);
+  const canRedo = useStore(store, (state) => state.canRedo);
+  const { text, icon: Icon } = SAVE_STATES[saveState];
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-card px-4 py-2 sm:px-6">
+      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 max-sm:basis-full">
+        <h1 title={name} className="truncate text-base font-semibold tracking-tight">
+          {name}
+        </h1>
+        <p
+          role="status"
+          className={cn(
+            "flex items-center gap-1 text-xs text-muted-foreground",
+            saveState === "offline" && "text-warning-text",
+          )}
+        >
+          <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", saveState === "saving" && "animate-spin motion-reduce:animate-none")} />
+          {text}
+        </p>
+      </div>
+      <TooltipProvider>
+        <Toolbar label="Editing" className="gap-1 max-sm:w-full">
+          <Tooltip content="Add node" shortcut="N" side="bottom">
+            <Button variant="outline" size="sm" onClick={commands.addAtCentre} className="max-sm:mr-auto">
+              <Plus aria-hidden="true" />
+              Add node
+            </Button>
+          </Tooltip>
+          <Tooltip content="Undo" shortcut={`${COMMAND}Z`} side="bottom">
+            <Button variant="ghost" size="icon" aria-label="Undo" aria-disabled={!canUndo} onClick={() => canUndo && void commands.undo()}>
+              <Undo2 aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Redo" shortcut={`Shift+${COMMAND}Z`} side="bottom">
+            <Button variant="ghost" size="icon" aria-label="Redo" aria-disabled={!canRedo} onClick={() => canRedo && void commands.redo()}>
+              <Redo2 aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Zoom to fit" shortcut="Shift+1" side="bottom">
+            <Button variant="ghost" size="icon" aria-label="Zoom to fit" onClick={commands.fit}>
+              <Maximize aria-hidden="true" />
+            </Button>
+          </Tooltip>
+        </Toolbar>
+      </TooltipProvider>
+    </div>
+  );
+}

@@ -157,6 +157,26 @@ describe("editing", () => {
   });
 });
 
+describe("the latest change", () => {
+  it("is named by a token that lasts through saving and gives way to each later change", async () => {
+    seed(addNode(1));
+    const a = open();
+    expect(a.state.latest).toBeUndefined();
+
+    a.state.edit("Rename", [rename(1, "API")]);
+    const first = a.state.latest;
+    await settle();
+    expect(a.state.latest).toBe(first);
+
+    a.state.edit("Rename", [rename(1, "Gateway")]);
+    expect(a.state.latest).not.toBe(first);
+
+    void a.state.undo();
+    await settle();
+    expect(a.state.latest).toBe(first);
+  });
+});
+
 describe("saving", () => {
   it("retries a lost reply with the same batch id, and the edit exists once", async () => {
     const a = open();
