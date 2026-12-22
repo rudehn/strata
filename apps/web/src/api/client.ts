@@ -31,7 +31,12 @@ export const sessionId = randomId();
 const unexpected = (status: number) =>
   new ApiError(status, "unexpected", `The server gave an unexpected answer (${status}).`);
 
-async function request<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+async function request<T>(
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+  body?: unknown,
+  keepalive?: boolean,
+): Promise<T> {
   let response: Response;
   let text: string;
   try {
@@ -40,6 +45,7 @@ async function request<T>(method: "GET" | "POST" | "DELETE", path: string, body?
       // The server takes no POST without it, even one with no body.
       headers: method === "POST" ? { "Content-Type": "application/json" } : undefined,
       body: body === undefined ? undefined : JSON.stringify(body),
+      keepalive,
     });
     text = await response.text();
   } catch {
@@ -66,7 +72,9 @@ export const api = {
   listTrash: () => request<ModelSummary[]>("GET", "/trash"),
   createModel: (body: CreateModelRequest) => request<ModelSummary>("POST", "/models", body),
   getModel: (id: string) => request<ModelDocument>("GET", model(id)),
-  changeModel: (id: string, body: ChangeRequest) => request<ChangeResponse>("POST", `${model(id)}/changes`, body),
+  /** With keepalive the request is sent even as the page closes, if it is small enough. */
+  changeModel: (id: string, body: ChangeRequest, options?: { keepalive: boolean }) =>
+    request<ChangeResponse>("POST", `${model(id)}/changes`, body, options?.keepalive),
   duplicateModel: (id: string, body: DuplicateModelRequest) =>
     request<ModelSummary>("POST", `${model(id)}/duplicate`, body),
   deleteModel: (id: string) => request<void>("DELETE", model(id)),
