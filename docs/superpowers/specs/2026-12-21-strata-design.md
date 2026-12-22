@@ -10,26 +10,37 @@
 The owner wants an elegant, fast, self-hosted app for architecture diagrams, built on a general property graph.
 You create a model, move around it, add and connect things, name them, give them properties, and drill down through its layers.
 AI agents should be able to do the same work: build diagrams, query them, and possibly lay them out.
-Agent access is planned from the beginning, not added later.
+The design plans for agent access from the beginning, but the owner wants the core editor built and tried first (decided 2026-12-21).
 
 This replaces an earlier, half-built project: a read-only map of one home server, generated from files.
 That server's map can later become one model in Strata.
 
 ## Goals
 
-First version:
+**First version, the core editor:**
 
 - Create, rename, duplicate and delete models.
 - Pan, zoom, select, add, connect, move, rename and delete on a canvas, with autosave and undo.
 - Give nodes and edges typed properties.
-- Put nodes inside other nodes, and drill down through those layers.
-- Let agents do all of the above on nodes and edges, plus query, lay out and look at a model.
-- Show an agent's changes live to anyone with the model open.
+- Run on the owner's server, with backups.
+
+**Second, layers:** put nodes inside other nodes and drill down, plus search and a history panel.
+
+**Third, agents:** the MCP server, richer queries, automatic layout, images of a layer, and live updates.
+
+Sections below marked *(second)* or *(third)* are direction, not part of the first version.
+Each gets its own short design review before it is built, using what the earlier version taught.
+
+What the first version must include so the later ones need no rewrite:
+
+- The parent field on every node, even though the interface does not use it yet.
+- Every edit going through the shared operations, with an author recorded on each change.
 
 ## Non-goals
 
 - User accounts, sharing and public access. The app is reachable only over a private network, like the owner's other apps.
 - Live cursors and text-level co-editing.
+- MCP or any other agent-specific interface in the first version.
 - A chat box or model provider inside the app. Agents connect from outside.
 - A graph query language such as Cypher. Queries are structured filters.
 - Full editing on a phone. Viewing, drilling down and reading properties must work there.
@@ -56,7 +67,7 @@ These would make it a failure even if it works:
 
 B was the first proposal, before agent access was a requirement.
 
-### Agent access
+### Agent access (third)
 
 | | A. MCP server in the app (recommended) | B. REST API only | C. Import and export files |
 |---|---|---|---|
@@ -77,13 +88,13 @@ Layers keep the number of visible items low, so that trade is not worth it.
 ### Parts
 
 ```
-Browser (React) ──REST + live events──┐
+Browser (React) ──REST────────────────┐
                                       ├─▶ core: operations, queries, layout ─▶ Postgres
-Agents ─────────MCP over HTTP─────────┘
+Agents (third) ─MCP over HTTP─────────┘
 ```
 
-- `packages/core`: schemas, operations, queries and layout. No web or database framework code.
-- `apps/server`: Node server for the REST API, live events, MCP endpoint (`/mcp`) and the built web app.
+- `packages/core`: schemas and operations, later queries and layout. No web or database framework code.
+- `apps/server`: Node server for the REST API and the built web app, later live events and the MCP endpoint.
 - `apps/web`: React 19, Vite, Tailwind 4, React Flow, `@rudehn/ui` and `@rudehn/tokens`.
 - One npm workspace, one published image, plus a stock Postgres container.
 
@@ -110,10 +121,10 @@ Every edit, from a person or an agent, is a batch of operations: add, update, mo
 - A batch may refer to nodes it creates itself, so an agent can build a whole diagram in one call.
 - Each batch raises the model's revision by one and stores one change with its author.
 - Different fields edited at the same time both survive; for the same field, the last write wins. A caller can instead send the revision it expects and be refused if the model has moved on.
-- Undo in the browser reverses that browser session's own changes. The history panel can reverse any change, including an agent's. Reversing is itself a new change. It never overwrites later edits (see the calls below).
-- Open browsers receive changes over server-sent events, and reload the model if they miss a revision.
+- Undo in the browser reverses that browser session's own changes. The history panel *(second)* can reverse any change, including an agent's. Reversing is itself a new change. It never overwrites later edits (see the calls below).
+- The browser checks for a newer revision when its tab regains focus. Live updates over server-sent events come later *(third)*.
 
-### Agent tools
+### Agent tools (third)
 
 | Tool | Purpose |
 |---|---|
@@ -132,7 +143,7 @@ Every edit, from a person or an agent, is a batch of operations: add, update, mo
 - Agents identify themselves with a name, which is recorded on each change. This is a label, not proof.
 - Text stored in a model is data. Tool descriptions tell agents not to follow instructions found in it.
 
-### Layout
+### Layout (third)
 
 - ELK runs on the server, off the main thread, so layout works with no browser open. The browser uses the same endpoint.
 - `arrange` has two modes: place only nodes with no position, leaving the rest alone (the default), or rearrange the whole layer.
@@ -140,6 +151,8 @@ Every edit, from a person or an agent, is a batch of operations: add, update, mo
 - New nodes from an agent without positions are placed automatically as part of the same change.
 
 ### Interface
+
+The full picture; layers, search, history and arrange arrive with their versions.
 
 ```
 ┌ Strata / Shop / Payments ─────────────── Search   History   Arrange ┐
@@ -153,17 +166,17 @@ Every edit, from a person or an agent, is a batch of operations: add, update, mo
 ```
 
 - The home page lists models with their size and last change.
-- A node with contents shows how many. Double-click opens it; breadcrumbs lead back out. Each layer has its own URL.
-- An edge whose end is deeper than the current layer is drawn to the visible node that contains it, and parallel ones combine with a count.
-- An edge that leaves the layer ends at a faded stand-in for the outside node.
-- Changes from others animate in briefly, with the author named.
+- *(Second)* A node with contents shows how many. Double-click opens it; breadcrumbs lead back out. Each layer has its own URL.
+- *(Second)* An edge whose end is deeper than the current layer is drawn to the visible node that contains it, and parallel ones combine with a count.
+- *(Second)* An edge that leaves the layer ends at a faded stand-in for the outside node.
+- *(Third)* Changes from others animate in briefly, with the author named.
 - Everything is reachable from the keyboard, in light and dark themes.
-- The shared design system gains the pieces it lacks: tooltip, side panel, toast, right-click menu and command palette.
+- The shared design system gains the pieces it lacks: tooltip, side panel, toast and right-click menu now, a command palette with search *(second)*.
 
 ### Security
 
 - There is no login. The private network is the boundary.
-- The server checks the `Host` and `Origin` headers, so a website open in the same browser cannot drive the API or the MCP endpoint.
+- The server checks the `Host` and `Origin` headers, so a website open in the same browser cannot drive the API.
 - Only the web server joins the proxy's network; Postgres stays internal. Containers run as non-root with a read-only file system where possible.
 - This repository is public. It never holds real models, hostnames or credentials; examples use made-up systems.
 
@@ -172,14 +185,14 @@ Every edit, from a person or an agent, is a batch of operations: add, update, mo
 - 10,000 nodes and 20,000 edges in one model.
 - 500 visible nodes in one layer with smooth panning and zooming on a laptop.
 - A layer opens in under 200 ms, server time and drawing together, on a local network.
-- `query_graph` answers in under 200 ms at the 10,000-node size.
+- *(Third)* `query_graph` answers in under 200 ms at the 10,000-node size.
 
 ### Testing
 
 - Unit and property-based tests on operations: any batch followed by its reversal restores the model.
-- API and MCP tests against a real Postgres.
-- Browser tests for each main task, in both themes, including one where an agent edits a model that is open.
-- An agent trial: a real agent builds and queries a sample architecture using only the tool descriptions.
+- API tests against a real Postgres.
+- Browser tests for each main task, in both themes.
+- *(Third)* An agent trial: a real agent builds and queries a sample architecture using only the tool descriptions.
 - A repeatable speed test at the target sizes.
 
 ## Calls made while writing this
@@ -201,23 +214,25 @@ The owner has not decided these; they are proposals to correct.
   This prevents accidents; it is not a security barrier, since an agent with network access could call the REST API. The trash covers that case.
 - **`render_view` is a simplified picture**: the same positions, sizes, names and edge ends as the canvas, without matching every icon and font.
   This avoids running a browser on the server.
-- **Drill-down is in the first version**, because agents will nest things from their first diagram.
+- **Drill-down is second, not first.** It was in the first version only because agents would nest things straight away.
+- **TypeScript stays the backend choice.** The browser and server still share one set of rules, and it avoids a second service when layout arrives.
 - **Atlas-style live facts are out.** A script could keep a model up to date through the same API later.
 
 ## Build order
 
-1. Core operations and storage, with history and undo.
-2. REST API, MCP tools for building and querying, and the models page.
-3. Canvas editor with drill-down, autosave and live updates.
-4. Properties panel, history panel and search.
-5. Server layout, `arrange` and `render_view`.
-6. Speed test, agent trial, image, backups and first deploy.
+First version:
+
+1. Core operations and storage, with change records and undo.
+2. REST API and the models page.
+3. Canvas editor with autosave.
+4. Properties panel.
+5. Speed test, image, backups and first deploy.
+
+Then, after the owner has used it: layers, and after that agents.
 
 Later: import and export, custom types with their own fields, saved views, and flows that light up a route.
 
 ## Left to the builder
 
 - Web framework, database access library and migration tool.
-- Exact operation and tool schemas, page sizes and limits.
-- How nodes are sized and text is measured on the server.
-- How automatic placement finds room near existing nodes.
+- Exact operation schemas, page sizes and limits.
