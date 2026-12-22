@@ -14,6 +14,8 @@ const named = (id: string, sourceId: string, targetId: string, name: string, off
   offset,
 });
 
+const ALL: Rect = { x: -1e6, y: -1e6, width: 2e6, height: 2e6 };
+
 const boxOf = ({ x, y, width, lines }: Label): Rect => ({
   x: x - width / 2,
   y: y - (LABEL_HEIGHT * lines) / 2,
@@ -158,6 +160,26 @@ describe("a loop's name", () => {
   });
 });
 
+describe("a loop's name, after a change", () => {
+  it("moves aside when a line is dragged across it", () => {
+    const labeller = new Labeller();
+    const loop = named("1", "a", "a", "retries later");
+    const edges = [loop, named("2", "high", "low", "")];
+    const at = (x: number) =>
+      new Map([
+        ["a", rect(0, 200)],
+        ["high", rect(x, -100)],
+        ["low", rect(x, 400)],
+      ]);
+    const away = labeller.update(at(600), edges, ALL).get("1")!;
+
+    const across = labeller.update(at(-72), edges, ALL).get("1")!;
+
+    expect(across).toEqual(placeLabels(at(-72), edges).get("1"));
+    expect(across.x).toBeGreaterThan(away.x);
+  });
+});
+
 describe("after a change", () => {
   const VIEW = { x: -5000, y: -5000, width: 10_000, height: 10_000 };
   // Two rows of pairs, far apart.
@@ -222,5 +244,89 @@ describe("after a change", () => {
     const labels = labeller.update(nodes(), [edges[1]!, named("3", "a", "c", "asks")], VIEW);
 
     expect([...labels.keys()].sort()).toEqual(["2", "3"]);
+  });
+});
+
+describe("where there is little room", () => {
+  const wide = (x: number, y: number, width: number, height: number): Rect => ({ x, y, width, height });
+  const covered = (label: Label, nodes: Map<string, Rect>) => clashes(nodes, new Map([["1", label]]));
+
+  it("finds the gap next to an end card when cards hide the rest of the line", () => {
+    const nodes = new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(800, 0)],
+      ["between", wide(322, -100, 356, 264)],
+    ]);
+
+    const label = placeLabels(nodes, [named("1", "a", "b", "signs in with")]).get("1")!;
+
+    expect(covered(label, nodes)).toEqual([]);
+  });
+
+  it("uses a second line only where the longest word fits on one", () => {
+    const nodes = new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(264, 0)],
+    ]);
+
+    // 80 px of line leaves no room for "publishes" and some for "sends on to".
+    const labels = placeLabels(new Map([...nodes, ["c", rect(0, 400)], ["d", rect(264, 400)]]), [
+      named("1", "a", "b", "publishesevents to"),
+      named("2", "c", "d", "sends it on to them"),
+    ]);
+
+    expect(labels.get("1")!.lines).toBe(1);
+    expect(labels.get("2")!.lines).toBe(2);
+  });
+
+  it("keeps a name where it is for a place that is only a little better", () => {
+    const labeller = new Labeller();
+    const nodes = new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(800, 0)],
+      // Over the whole line and both its ends, so that no place is better than any other.
+      ["over", wide(0, -200, 984, 464)],
+    ]);
+    const edges = [named("1", "a", "b", "signs in with")];
+    const first = labeller.update(nodes, edges, ALL).get("1")!;
+
+    // A sliver of the line comes clear, not enough for the name.
+    const after = labeller.update(new Map([...nodes, ["over", wide(194, -200, 790, 464)]]), edges, ALL).get("1")!;
+
+    expect(after).toEqual(first);
+  });
+
+  it("gives the place a renamed or cleared name leaves to one that had to cover something", () => {
+    const labeller = new Labeller();
+    const nodes = new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(600, 0)],
+      ["left", wide(184, -150, 156, 364)],
+      ["right", wide(450, -150, 150, 364)],
+      // Just above and below the gap between them, so that only one name fits there.
+      ["above", wide(340, -100, 110, 118)],
+      ["below", wide(340, 46, 110, 100)],
+    ]);
+    const edges = [named("1", "a", "b", "signs in with"), named("2", "a", "b", "signs in with")];
+    const before = labeller.update(nodes, edges, ALL);
+    const taken = before.get("1")!;
+    expect(before.get("2")).not.toEqual(taken);
+
+    const after = labeller.update(nodes, [named("1", "a", "b", ""), edges[1]!], ALL);
+
+    expect(after.get("2")).toEqual(taken);
+  });
+
+  it("names the lines of a node again when it leaves and comes back with the same edges", () => {
+    const labeller = new Labeller();
+    const nodes = new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(600, 0)],
+    ]);
+    const edges = [named("1", "a", "b", "calls")];
+    labeller.update(nodes, edges, ALL);
+    labeller.update(new Map([["b", nodes.get("b")!]]), edges, ALL);
+
+    expect(labeller.update(nodes, edges, ALL).has("1")).toBe(true);
   });
 });

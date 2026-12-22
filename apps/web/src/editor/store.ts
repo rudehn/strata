@@ -1,5 +1,5 @@
 import { applyBatch, batchSchema, LIMITS, planReversal } from "@strata/core";
-import type { Conflict, Effect, Graph, ModelDocument, Operation, OperationError } from "@strata/core";
+import type { Conflict, Effect, ErrorCode, Graph, ModelDocument, Operation, OperationError } from "@strata/core";
 import { createStore } from "zustand/vanilla";
 import type { StoreApi } from "zustand/vanilla";
 import { ApiError, sessionId } from "../api/client.ts";
@@ -8,6 +8,9 @@ import { randomId } from "../lib/randomId.ts";
 import { graphOf, keepIdentity, pruned } from "./graph.ts";
 import { createSaver, retryDelay } from "./saver.ts";
 import type { SaveState } from "./saver.ts";
+
+/** Why an edit was not made: core's refusal, or one of the editor's own. */
+export type EditError = Omit<OperationError, "code"> & { code: ErrorCode | "closed" | "invalid" };
 
 export type { SaveState };
 export type EditorApi = Pick<typeof api, "getModel" | "changeModel">;
@@ -33,7 +36,7 @@ export interface EditorState {
    * Edits that pass the same `visit`, with nothing done between them, are undone in one step.
    * @returns null when applied.
    */
-  edit: (summary: string, operations: Operation[], visit?: object) => OperationError | null;
+  edit: (summary: string, operations: Operation[], visit?: object) => EditError | null;
   /**
    * Shows the change taken back at once. Resolves when the server has answered: empty when fully undone, or what
    * stood in the way, with nothing changed. If the server refuses the whole queue, notify says so and this is empty.
@@ -142,7 +145,7 @@ interface Batch {
 }
 
 /** Why an edit cannot be made, for a person: core's own words name operations and ids. */
-const PLAINLY: Record<string, string> = {
+const PLAINLY: Record<ErrorCode, string> = {
   "duplicate-id": "This has been changed elsewhere.",
   "not-found": "Something this was about has been deleted.",
   "parent-loop": "A thing cannot be inside itself.",
@@ -374,7 +377,7 @@ export function createEditorStore(
     publish();
   }
 
-  function edit(summary: string, operations: Operation[], visit?: object): OperationError | null {
+  function edit(summary: string, operations: Operation[], visit?: object): EditError | null {
     if (disposed) return { index: 0, code: "closed", message: closed().message };
     if (gone) return { index: 0, code: "not-found", message: "This model has been deleted." };
     if (operations.length === 0) return null;
@@ -385,7 +388,7 @@ export function createEditorStore(
       return { index: Number(issue?.path[0] ?? 0), code: "invalid", message: issue?.message ?? "Invalid change." };
     }
     const result = applyBatch(screen, parsed.data);
-    if (!result.ok) return { ...result.error, message: PLAINLY[result.error.code]! };
+    if (!result.ok) return { ...result.error, message: PLAINLY[result.error.code] };
     if (result.effects.length === 0) return null;
     const part: Part = { effects: result.effects };
     const last = history.undo.at(-1);

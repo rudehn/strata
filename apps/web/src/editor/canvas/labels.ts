@@ -38,6 +38,9 @@ const HEAD = 10;
 const STACK = LABEL_HEIGHT + 1;
 // The middle first, then further out on either side.
 const PLACES = [0.5, 0.38, 0.62, 0.28, 0.72, 0.2, 0.8];
+// For a line with a card across all but the gap next to one of its ends. Tried only after every other place, on the
+// line and beside it.
+const ENDS = [0.13, 0.87, 0.08, 0.92];
 const FONT = '12px "IBM Plex Sans Variable", sans-serif';
 const measured = new Map<string, number>();
 let context: OffscreenCanvasRenderingContext2D | null | undefined;
@@ -71,8 +74,14 @@ const boxAt = ({ x, y, width, lines }: Label): Rect => ({
   height: LABEL_HEIGHT * lines,
 });
 
-/** Lines a name needs in a box of this width. A second takes up what the first cannot, with some lost at the break. */
-const linesFor = (name: string, width: number): 1 | 2 => (textWidth(name) + PADDING > width && name.includes(" ") ? 2 : 1);
+/**
+ * Lines a name is given in a box of this width. A second takes up what the first cannot, but only where no word is so
+ * long that it would be broken in the middle.
+ */
+function linesFor(name: string, width: number): 1 | 2 {
+  const fits = (text: string) => textWidth(text) + PADDING <= width;
+  return !fits(name) && name.includes(" ") && name.split(" ").every(fits) ? 2 : 1;
+}
 
 /** The widest a name can be on a line without hiding where it comes from and goes to. */
 function room({ x, y }: Point): number {
@@ -95,6 +104,8 @@ function headBox(end: Point, before: Point): Rect {
 const CELL = 128;
 // How many straight pieces a curved line is taken to be.
 const PIECES = 8;
+// What a place has to cost, of what the held one does, for a name to move there when neither is clear.
+const CLEARLY_BETTER = 0.5;
 // What crossing a line costs, for each unit of its length under a name: about what a stroke of it covers.
 const STROKE = 4 / 3;
 
@@ -203,11 +214,13 @@ function candidates({ edge, source, loops, path }: Line): Candidate[] {
   // On the line, unless that would cut it short and beside it would cut less. Either is better than on top of
   // something.
   const places = beside > inline && inline < full ? [...off, ...on] : [...on, ...off];
-  return places.flatMap(({ width, dx, dy, lines }) =>
-    PLACES.map((t) => {
-      const point = path.at(t);
-      return { label: { x: point.x + dx, y: point.y + dy, width, lines }, beside: dx !== 0 || dy !== 0 };
-    }),
+  return [PLACES, ENDS].flatMap((along) =>
+    places.flatMap(({ width, dx, dy, lines }) =>
+      along.map((t) => {
+        const point = path.at(t);
+        return { label: { x: point.x + dx, y: point.y + dy, width, lines }, beside: dx !== 0 || dy !== 0 };
+      }),
+    ),
   );
 }
 
@@ -215,8 +228,9 @@ const NONE: ReadonlyMap<string, Label> = new Map();
 
 /**
  * Places names, and keeps what it has worked out, so that a change costs no more than what is near it. A name is given
- * the first place along its line where it covers nothing, or else where it covers least, and keeps that place for as
- * long as it still covers nothing there. So a change disturbs only the names it comes near.
+ * the first place along its line where it covers nothing, or else where it covers least. It keeps that place for as
+ * long as it covers nothing there, or nowhere else is clearly better. So a change disturbs only the names it comes
+ * near.
  */
 export class Labeller {
   readonly #boxes = new Map<string, Rect>();
@@ -296,8 +310,12 @@ export class Labeller {
 
   #drop(line: Line): void {
     this.#lineGrid.remove(line.cells, line);
-    this.#ends.get(line.edge.sourceId)?.delete(line);
-    this.#ends.get(line.edge.targetId)?.delete(line);
+    // A node with no lines left has no entry, so that one which comes back is seen to need its edges looked over.
+    for (const end of [line.edge.sourceId, line.edge.targetId]) {
+      const lines = this.#ends.get(end);
+      lines?.delete(line);
+      if (lines?.size === 0) this.#ends.delete(end);
+    }
     this.#pending.delete(line);
     this.#lines.delete(line.edge.id);
     this.#gone.push(line.bounds);
@@ -325,6 +343,8 @@ export class Labeller {
     if (unmoved) {
       last.edge = edge;
       last.choice = undefined;
+      // The place it leaves may be what another name was waiting for.
+      if (last.label) this.#gone.push(boxAt(last.label));
       if (name === "") this.#pending.delete(last);
       else this.#pending.add(last);
       this.#unlabel(last);
@@ -414,7 +434,7 @@ export class Labeller {
         for (const key of this.#labelGrid.along(line.points)) {
           for (const other of this.#labelGrid.at(key)) {
             // One on its own line is plainly that line's, whatever else passes under it.
-            if (other !== line && other.path && crossing(boxAt(other.label!), line.points) > 0) again(other);
+            if (other !== line && crossing(boxAt(other.label!), line.points) > 0) again(other);
           }
         }
       }
@@ -454,16 +474,17 @@ export class Labeller {
       this.#writable().set(line.edge.id, line.label);
       return;
     }
-    let best = line.choice !== undefined && line.choice < places.length ? line.choice : -1;
-    let least = best < 0 ? Infinity : this.#cost(line, places[best]!, Infinity);
-    if (least > 0) {
-      best = -1;
-      least = Infinity;
+    const held = line.choice !== undefined && line.choice < places.length ? line.choice : -1;
+    const heldCost = held < 0 ? Infinity : this.#cost(line, places[held]!, Infinity);
+    let [best, least] = [held, heldCost];
+    if (heldCost > 0) {
       for (const [index, place] of places.entries()) {
         const cost = this.#cost(line, place, least);
         if (cost < least) [best, least] = [index, cost];
         if (cost === 0) break;
       }
+      // Where nothing is clear, a name that moved for every small gain would flicker as things are dragged past.
+      if (held >= 0 && least > 0 && least >= heldCost * CLEARLY_BETTER) [best, least] = [held, heldCost];
     }
     line.choice = best;
     line.label = places[best]!.label;

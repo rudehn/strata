@@ -60,26 +60,28 @@ async function open(page: Page, id: string, nodes: number, edges: number): Promi
 /** The time between frames while something is done to the page. */
 async function framesDuring(page: Page, act: () => Promise<void>): Promise<number[]> {
   await page.evaluate(() => {
-    const state = window as unknown as { frames: number[]; counting: boolean };
-    state.frames = [];
-    state.counting = true;
+    const state = window as unknown as { frames?: number[] };
+    const frames: number[] = [];
+    state.frames = frames;
     let last: number | undefined;
     const count = (now: number) => {
-      if (last !== undefined) state.frames.push(now - last);
+      // Another count, or none, has taken over.
+      if (state.frames !== frames) return;
+      if (last !== undefined) frames.push(now - last);
       last = now;
-      if (state.counting) requestAnimationFrame(count);
+      requestAnimationFrame(count);
     };
     requestAnimationFrame(count);
   });
   await act();
   return page.evaluate(() => {
-    const state = window as unknown as { frames: number[]; counting: boolean };
-    state.counting = false;
-    return state.frames;
+    const state = window as unknown as { frames?: number[] };
+    const { frames } = state;
+    delete state.frames;
+    return frames!;
   });
 }
 
-const rest = (page: Page, wait = 8) => page.waitForTimeout(wait);
 
 /** Drags from one point to another and back, a move to a frame. */
 async function drag(page: Page, from: { x: number; y: number }, by: { x: number; y: number }): Promise<void> {
@@ -88,7 +90,6 @@ async function drag(page: Page, from: { x: number; y: number }, by: { x: number;
   for (let step = 1; step <= 60; step++) {
     const part = step <= 30 ? step / 30 : (60 - step) / 30;
     await page.mouse.move(from.x + by.x * part, from.y + by.y * part);
-    await rest(page);
   }
   await page.mouse.up();
 }
@@ -107,13 +108,19 @@ async function emptyPoint(page: Page): Promise<{ x: number; y: number }> {
   });
 }
 
+const zoomOf = (page: Page) =>
+  page.locator(".react-flow__viewport").evaluate((viewport) => new DOMMatrix(getComputedStyle(viewport).transform).a);
+
 async function wheel(page: Page, steps: number, delta: number): Promise<void> {
   const box = (await page.locator(".react-flow").boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const sent: Promise<void>[] = [];
   for (let step = 0; step < steps; step++) {
-    await page.mouse.wheel(0, delta);
-    await rest(page);
+    // The browser answers for a wheel event only a frame after taking it, so the next is not held back for that.
+    sent.push(page.mouse.wheel(0, delta));
+    await page.evaluate(() => new Promise(requestAnimationFrame));
   }
+  await Promise.all(sent);
 }
 
 async function frames(page: Page, what: string, act: () => Promise<void>): Promise<number> {
@@ -132,10 +139,7 @@ async function frames(page: Page, what: string, act: () => Promise<void>): Promi
   return median(p95);
 }
 
-/**
- * From a key going down, or a button lifting, to the frame that shows what it did. Also how long the page was then
- * too busy to answer, which is where saving and placing names would show.
- */
+/** From a key going down, or a button lifting, to the frame that shows what it did. */
 async function toScreen(page: Page, type: "keydown" | "pointerup", act: () => Promise<void>): Promise<number> {
   await page.evaluate((type) => {
     const state = window as unknown as { shown?: number };
@@ -162,7 +166,7 @@ async function heap(cdp: CDPSession): Promise<number> {
 }
 
 /** Keys and drops, each timed to the screen. */
-async function edits(page: Page, what: string): Promise<number[]> {
+async function edits(page: Page, what: string): Promise<void> {
   const times: Record<string, number[]> = {};
   const note = (name: string, value: number) => (times[name] ??= []).push(value);
   // A node near the middle of what is in view, which is picked first.
@@ -203,7 +207,6 @@ async function edits(page: Page, what: string): Promise<number[]> {
     await saved(page);
   }
   for (const [name, values] of Object.entries(times)) record(`${what}, ${name} to screen`, values);
-  return Object.values(times).map(median);
 }
 
 test("500 nodes and 1,000 edges, all in view", async ({ page, seed }) => {
@@ -228,9 +231,25 @@ test("500 nodes and 1,000 edges, all in view", async ({ page, seed }) => {
   record("500 nodes, JavaScript heap", [await heap(cdp)], (value) => `${value.toFixed(0)} MB`);
   await edits(page, "500 nodes");
 
+  // All 500 are too far off for any edge name, which show from a zoom of 0.35. So also in closer, with names.
+  const near = await page.context().newPage();
+  await open(near, id, 500, 1000);
+  while ((await zoomOf(near)) < 0.5) await wheel(near, 1, -40);
+  const names = near.locator(".strata-edge-name");
+  await expect(names.first()).toBeVisible();
+  record("500 nodes, edge names drawn when in close", [await names.count()], String);
+  const beside = await emptyPoint(near);
+  const pannedNear = await frames(near, "500 nodes, panning with names", () => drag(near, beside, { x: 400, y: 200 }));
+  const zoomedNear = await frames(near, "500 nodes, zooming with names", async () => {
+    await wheel(near, 10, -40);
+    await wheel(near, 10, 40);
+  });
+
   expect.soft(median(opened), "opening, ms").toBeLessThan(200 * SLACK);
   expect.soft(panned, "panning, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
   expect.soft(zoomed, "zooming, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
+  expect.soft(pannedNear, "panning with names, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
+  expect.soft(zoomedNear, "zooming with names, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
 });
 
 test("10,000 nodes and 20,000 edges", async ({ page, request, seed }) => {

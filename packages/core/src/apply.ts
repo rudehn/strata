@@ -10,15 +10,16 @@ export type Effect =
   // The model has no id inside its own graph, so its effects carry an empty one.
   | { entity: "node" | "edge" | "model"; id: string; field: string; before: unknown; after: unknown };
 
+/** Why core refuses an operation. */
+export type ErrorCode = "duplicate-id" | "not-found" | "parent-loop" | "too-many-properties";
+
 export interface OperationError {
   index: number;
-  code: string;
+  code: ErrorCode;
   message: string;
 }
 
 export type ApplyResult = { ok: true; graph: Graph; effects: Effect[] } | { ok: false; error: OperationError };
-
-type ErrorCode = "duplicate-id" | "not-found" | "parent-loop" | "too-many-properties";
 
 class Refusal extends Error {
   readonly code: ErrorCode;

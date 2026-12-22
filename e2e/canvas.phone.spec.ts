@@ -18,13 +18,14 @@ type Path = [fromX: number, fromY: number, toX: number, toY: number];
 async function touch(page: Page, paths: Path[], hold = 0): Promise<void> {
   await page.evaluate(
     async ({ paths, hold }) => {
+      const STEPS = 4;
       const [first] = paths;
       const target = document.elementFromPoint(first![0], first![1])!;
       // WebKit on a desktop has the Touch interface but no constructor for it, so the events carry plain objects.
       const touches = (step: number) =>
         paths.map(([x1, y1, x2, y2], identifier) => {
-          const x = x1 + ((x2 - x1) * step) / 10;
-          const y = y1 + ((y2 - y1) * step) / 10;
+          const x = x1 + ((x2 - x1) * step) / STEPS;
+          const y = y1 + ((y2 - y1) * step) / STEPS;
           return { identifier, target, clientX: x, clientY: y, pageX: x, pageY: y };
         });
       const send = (type: string, all: object[]) => {
@@ -40,12 +41,14 @@ async function touch(page: Page, paths: Path[], hold = 0): Promise<void> {
       };
       send("touchstart", touches(0));
       const moves = paths.some(([x1, y1, x2, y2]) => x1 !== x2 || y1 !== y2);
-      for (let step = 1; moves && step <= 10; step++) {
+      // Few enough that the first is well past what a finger held still may stray. A shorter one leaves the long press
+      // waiting for the second, which a slow frame can put past its time.
+      for (let step = 1; moves && step <= STEPS; step++) {
         send("touchmove", touches(step));
         await new Promise(requestAnimationFrame);
       }
       await new Promise((resolve) => setTimeout(resolve, hold));
-      send("touchend", touches(10));
+      send("touchend", touches(STEPS));
     },
     { paths, hold },
   );
@@ -76,7 +79,8 @@ async function interrupted(page: Page, from: { x: number; y: number }, cut: "tou
         await new Promise(requestAnimationFrame);
       };
       await send("touchstart", [finger(0, 0)], [finger(0, 0)]);
-      for (let dy = 10; dy <= 40; dy += 10) await send("touchmove", [finger(0, dy)], [finger(0, dy)]);
+      // Each well past what a finger held still may stray.
+      for (let dy = 20; dy <= 40; dy += 20) await send("touchmove", [finger(0, dy)], [finger(0, dy)]);
       if (cut === "touchstart") {
         await send("touchstart", [finger(1, 40)], [finger(0, 40), finger(1, 40)]);
         await send("touchmove", [finger(0, 60)], [finger(0, 60), finger(1, 40)]);
