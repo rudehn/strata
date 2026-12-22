@@ -11,6 +11,7 @@ import pg from "pg";
 /** A made-up name, which the browser is told leads to this machine. */
 export const TEST_HOST = "strata.test";
 const SERVER = fileURLToPath(new URL("../apps/server/src/main.ts", import.meta.url));
+const DIE_WITH_PARENT = new URL("die-with-parent.ts", import.meta.url).href;
 
 export interface Stack {
   url: string;
@@ -36,9 +37,10 @@ async function freePort(): Promise<number> {
  * replace this with one that runs the image with the same settings.
  */
 async function startServer(databaseUrl: string, port: number): Promise<() => Promise<void>> {
-  const server = spawn(process.execPath, [SERVER], {
+  const server = spawn(process.execPath, ["--import", DIE_WITH_PARENT, SERVER], {
     env: { ...process.env, DATABASE_URL: databaseUrl, PORT: String(port), ALLOWED_HOSTS: `localhost:${port},${TEST_HOST}:${port}` },
-    stdio: ["ignore", "pipe", "inherit"],
+    // Nothing is sent down the first pipe: it is there to close when this process goes.
+    stdio: ["pipe", "pipe", "inherit"],
   });
   const exited = once(server, "exit");
   const listening = new Promise<void>((resolve) => {
