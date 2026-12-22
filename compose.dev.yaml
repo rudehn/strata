@@ -1,0 +1,15 @@
+# The database for development. It trusts every connection, so it listens on this machine only.
+name: strata-dev
+services:
+  postgres:
+    image: postgres:16.15-alpine
+    environment:
+      POSTGRES_USER: strata
+      POSTGRES_DB: strata
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - data:/var/lib/postgresql/data
+volumes:
+  data:

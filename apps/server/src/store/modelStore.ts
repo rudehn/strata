@@ -1,38 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { applyBatch } from "@strata/core";
-import type { Effect, Graph, GraphEdge, GraphNode, Operation, OperationError } from "@strata/core";
+import type {
+  ChangeRequest,
+  Effect,
+  Graph,
+  GraphEdge,
+  GraphNode,
+  ModelDocument,
+  ModelSummary,
+  OperationError,
+} from "@strata/core";
 import { sql } from "kysely";
 import type { Kysely, Selectable } from "kysely";
 import type { Database, EdgeTable, ModelTable, NodeTable } from "../db/schema.ts";
-
-export interface ModelSummary {
-  id: string;
-  name: string;
-  description: string;
-  revision: number;
-  nodeCount: number;
-  edgeCount: number;
-  createdAt: string;
-  updatedAt: string;
-  deletedAt: string | null;
-}
-
-export interface ModelDocument {
-  id: string;
-  name: string;
-  description: string;
-  revision: number;
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-}
-
-export interface ChangeRequest {
-  batchId: string;
-  sessionId: string;
-  summary: string;
-  operations: Operation[];
-  expectedRevision?: number;
-}
 
 export type ChangeResult =
   | { status: "applied"; revision: number }
@@ -183,6 +163,11 @@ export class ModelStore {
 
   constructor(db: Kysely<Database>) {
     this.#db = db;
+  }
+
+  /** Fails unless the database answers. */
+  async ping(): Promise<void> {
+    await sql`select 1`.execute(this.#db);
   }
 
   /** Newest change first. */

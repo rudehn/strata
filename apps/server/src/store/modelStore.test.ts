@@ -1,7 +1,7 @@
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { applyBatch, batchSchema, emptyGraph, planReversal } from "@strata/core";
-import type { Effect, Graph, Operation, Properties } from "@strata/core";
+import type { ChangeRequest, Effect, Graph, ModelDocument, Operation, Properties } from "@strata/core";
 import { addEdge, addNode, applied, edge, id, node } from "@strata/core/testFixtures";
 import { sql } from "kysely";
 import type { Kysely } from "kysely";
@@ -10,7 +10,6 @@ import { connect } from "../db/connect.ts";
 import { migrate } from "../db/migrate.ts";
 import type { Database } from "../db/schema.ts";
 import { ModelStore } from "./modelStore.ts";
-import type { ChangeRequest, ModelDocument } from "./modelStore.ts";
 
 let container: StartedPostgreSqlContainer;
 let db: Kysely<Database>;
