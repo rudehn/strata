@@ -659,6 +659,54 @@ describe("edits from one visit to a field", () => {
     expect(a.name(1)).toBe("Node 1");
   });
 
+  it("start a new step where another window wrote in between, though this one had not seen it", async () => {
+    seed(addNode(1, { description: "old" }));
+    const a = open();
+    const visit = {};
+    a.state.edit("Edit the description", [describeAs(1, "old!")], visit);
+    await settle();
+    seed(describeAs(1, "Z"));
+
+    a.state.edit("Edit the description", [describeAs(1, "old")], visit);
+    await settle();
+
+    expect(a.state.canUndo).toBe(true);
+    expect(await a.state.undo()).toEqual([]);
+    expect(server.graph.nodes.get(id(1))?.description).toBe("Z");
+  });
+
+  it("keep what another window wrote however long the typing goes on", async () => {
+    seed(addNode(1, { description: "old" }));
+    const a = open();
+    const visit = {};
+    a.state.edit("Edit the description", [describeAs(1, "old!")], visit);
+    await settle();
+    seed(describeAs(1, "Z"));
+    a.state.edit("Edit the description", [describeAs(1, "old")], visit);
+    await settle();
+    a.state.edit("Edit the description", [describeAs(1, "old!?")], visit);
+    await settle();
+
+    await a.state.undo();
+    expect(server.graph.nodes.get(id(1))?.description).toBe("Z");
+  });
+
+  it("undo only back to what another window wrote, though asked before the server answered", async () => {
+    seed(addNode(1, { description: "old" }));
+    const a = open();
+    const visit = {};
+    a.state.edit("Edit the description", [describeAs(1, "old!")], visit);
+    await settle();
+    seed(describeAs(1, "Z"));
+    a.state.edit("Edit the description", [describeAs(1, "mine")], visit);
+
+    void a.state.undo();
+    await settle(20_000);
+
+    expect(server.graph.nodes.get(id(1))?.description).toBe("Z");
+    expect(a.state.graph).toEqual(server.graph);
+  });
+
   it("keep what the server took when it refuses a later one", async () => {
     seed(addNode(1));
     const a = open();

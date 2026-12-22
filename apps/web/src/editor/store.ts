@@ -77,13 +77,47 @@ interface Entry {
   parts: Part[];
   /** What the parts were typed in, if in a field: later batches from the same visit join this step. */
   visit?: object;
-  /** Set when the parts together changed nothing, as when a field is left as it was found. */
-  cancelled?: boolean;
+  /** Where in the undo history it was, once taken out to be undone. */
+  at?: number;
 }
 
 const effectsOf = ({ parts }: Entry) => parts.flatMap(({ effects }) => effects);
 
-const undoable = ({ parts, cancelled }: Entry) => !cancelled && parts.some(({ effects }) => effects.length > 0);
+type Change = Extract<Effect, { field: string }>;
+
+const sameValue = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  const [left, right] = [a, b] as { kind: unknown; value: unknown }[];
+  return left!.kind === right!.kind && left!.value === right!.value;
+};
+
+const fieldOf = ({ entity, id, field }: Change) => `${entity}:${id}:${field}`;
+
+/** Whether the part found each field as the parts before it left it: else someone else wrote there in between. */
+function follows(before: Part[], { effects }: Part): boolean {
+  const left = new Map<string, unknown>();
+  for (const part of before) {
+    for (const effect of part.effects) if ("field" in effect) left.set(fieldOf(effect), effect.after);
+  }
+  return effects.every(
+    (effect) => !("field" in effect) || !left.has(fieldOf(effect)) || sameValue(left.get(fieldOf(effect)), effect.before),
+  );
+}
+
+/** Whether there is anything to take back: not so for a field left as it was found. */
+function undoable(entry: Entry): boolean {
+  const effects = effectsOf(entry);
+  if (entry.parts.length < 2) return effects.length > 0;
+  const ends = new Map<string, [unknown, unknown]>();
+  for (const effect of effects) {
+    // Only fields are typed in. Anything else is taken to have changed something.
+    if (!("field" in effect)) return true;
+    const key = fieldOf(effect);
+    ends.set(key, [ends.has(key) ? ends.get(key)![0] : effect.before, effect.after]);
+  }
+  return [...ends.values()].some(([before, after]) => !sameValue(before, after));
+}
 
 type Stack = "undo" | "redo";
 
@@ -153,6 +187,20 @@ export function createEditorStore(
 
   function forget(stack: Stack, entry: Entry): void {
     history[stack] = history[stack].filter((other) => other !== entry);
+  }
+
+  /**
+   * Makes what a visit did before the part a step of its own, if the server says that someone else wrote in between:
+   * undoing the rest then stops at what they wrote rather than going past it.
+   */
+  function split(entry: Entry, part: Part): void {
+    const from = entry.parts.indexOf(part);
+    if (from < 1 || follows(entry.parts.slice(0, from), part)) return;
+    // The entry keeps the later parts, which are still to be confirmed and which the visit goes on adding to.
+    const earlier: Entry = { label: entry.label, parts: entry.parts.slice(0, from) };
+    entry.parts = entry.parts.slice(from);
+    const at = history.undo.indexOf(entry);
+    history.undo.splice(at < 0 ? (entry.at ?? history.undo.length) : at, 0, earlier);
   }
 
   function publish(): void {
@@ -282,6 +330,7 @@ export function createEditorStore(
       // What the server did, which takes in any changes it had that this tab had not seen. An undo of this batch is
       // planned from it when its turn comes.
       batch.part.effects = effects;
+      split(batch.entry, batch.part);
       // Only a model read since the batch set off can have brought it in already.
       if (confirmed <= revision && reads > batch.sentAfter!) {
         rebuild();
@@ -332,20 +381,14 @@ export function createEditorStore(
     if (result.effects.length === 0) return null;
     const part: Part = { effects: result.effects };
     const last = history.undo.at(-1);
-    const joined = visit !== undefined && last?.visit === visit ? last : undefined;
+    const joined = visit !== undefined && last?.visit === visit && follows(last.parts, part) ? last : undefined;
     const entry: Entry = joined ?? { label: clip(summary), parts: [], visit };
     const redo = history.redo;
     history.redo = [];
     entry.parts.push(part);
-    if (joined) {
-      const { operations: back, conflicts } = planReversal(result.graph, effectsOf(entry));
-      entry.cancelled = back.length === 0 && conflicts.length === 0;
-    } else {
-      history.undo = [...history.undo, entry].slice(-UNDO_LIMIT);
-    }
+    if (!joined) history.undo = [...history.undo, entry].slice(-UNDO_LIMIT);
     const revert = () => {
       entry.parts = entry.parts.filter((other) => other !== part);
-      entry.cancelled = false;
       if (entry.parts.length > 0) return;
       forget("undo", entry);
       history.redo = redo;
@@ -359,9 +402,11 @@ export function createEditorStore(
   function reverse(from: Stack, to: Stack, verb: string): Promise<Conflict[]> {
     if (disposed) return Promise.reject(closed());
     if (gone) return Promise.resolve([]);
-    let source = history[from].pop();
-    while (source && !undoable(source)) source = history[from].pop();
+    // Those that changed nothing stay: the server may yet say otherwise of one.
+    const at = history[from].findLastIndex(undoable);
+    const [source] = at < 0 ? [] : history[from].splice(at, 1);
     if (!source) return Promise.resolve([]);
+    source.at = at;
     // An entry in the way of its own reversal is given up, so that it does not block those before it.
     const reversed = source;
     const plan = planReversal(screen, effectsOf(reversed));

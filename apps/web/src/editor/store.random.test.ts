@@ -79,7 +79,11 @@ const pick = fc.nat(20);
 const tab = fc.constantFrom(0, 1);
 const change = fc.record({ kind: fc.constantFrom(...ALL), pick });
 
+/** Typing in a field, which saves again and again. A visit is to one field of one thing. */
+const typing = fc.record({ do: fc.constant("type"), tab, visit: fc.nat(2), pick });
+
 const command = fc.oneof(
+  { weight: 9, arbitrary: typing },
   { weight: 9, arbitrary: fc.record({ do: fc.constant("edit"), tab, changes: fc.tuple(change) }) },
   {
     weight: 3,
@@ -94,6 +98,7 @@ const command = fc.oneof(
 );
 
 type Command = typeof command extends fc.Arbitrary<infer T> ? T : never;
+type Edit = Extract<Command, { changes: unknown }>;
 
 const commands = fc.array(command, { minLength: 1, maxLength: 80, size: "max" });
 const delays = fc.array(fc.constantFrom(0, 1, 5, 50, 500), { minLength: 1, maxLength: 8 });
@@ -135,6 +140,24 @@ function compose(graph: Graph, changes: { kind: Kind; pick: number }[], n: numbe
   // Adding and removing in one edit can come to nothing, which no screen of the app asks for.
   return difference(graph, scratch).size > 0 ? operations : [];
 }
+
+/**
+ * The visits a run types in. Each keeps to the node it began in, and to its name or its place, so that a visit is one
+ * field as it is in the app, and an undo of it is not refused for the sake of another.
+ */
+function visits() {
+  const all = new Map<string, { token: object; node: string }>();
+  return (name: string, graph: Graph, pick: number, n: number) => {
+    const visit = all.get(name) ?? { token: {}, node: at(graph.nodes, pick) ?? "" };
+    all.set(name, visit);
+    const set = name.endsWith("0") ? { x: n * 10, y: n * 10 } : { name: `Name ${n * 10}` };
+    const operations: Operation[] = graph.nodes.has(visit.node) ? [{ op: "updateNode", id: visit.node, set }] : [];
+    return { token: visit.token, operations };
+  };
+}
+
+/** The visit a summary is from, which all its saves and their reversals have in common. */
+const visitOf = (summary: string) => /visit \d\.\d/.exec(summary)?.[0];
 
 /** Does what a command says to a tab's connection, or nothing for the other commands. */
 function connection({ client, store }: Tab, step: Command): void {
@@ -194,11 +217,31 @@ function difference(before: Graph, after: Graph): Map<string, [unknown, unknown]
 function checkReversals(log: { summary: string; operations: Operation[] }[]): void {
   let graph = emptyGraph("Shop");
   const done: { summary: string; changed: Map<string, [unknown, unknown]> }[] = [];
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  /**
+   * A visit's saves are one step, unless someone else wrote in between. So a reversal of it may take a field back to
+   * what any of its writes found there, as long as nothing but the visit has written it since.
+   */
+  function checkVisit(summary: string, visit: string, changed: Map<string, [unknown, unknown]>): void {
+    for (const [field, [from, to]] of changed) {
+      const writes = done.filter((entry) => visitOf(entry.summary) === visit && entry.changed.has(field));
+      let expected = from;
+      const reached = writes.findLast((write) => {
+        const [was, became] = write.changed.get(field)!;
+        if (!same(became, expected)) return false;
+        expected = was;
+        return same(was, to);
+      });
+      expect(reached, `${summary} took ${field} back past what someone else wrote`).toBeDefined();
+    }
+  }
   for (const { summary, operations } of log) {
     const next = applied(graph, operations);
     const changed = difference(graph, next);
     const [, verb, label] = /^(Undo|Redo): (.*)$/.exec(summary) ?? [];
-    if (verb) {
+    const visit = visitOf(summary);
+    if (verb && visit) checkVisit(summary, visit, changed);
+    else if (verb) {
       const reversible = verb === "Undo" ? [label, `Redo: ${label}`] : [`Undo: ${label}`];
       const reversed = done.findLast((entry) => reversible.includes(entry.summary));
       expect(reversed, `${summary} came before what it reverses`).toBeDefined();
@@ -227,6 +270,7 @@ async function twoTabs(steps: Command[], pauses: number[], race: boolean) {
   const edits: { name: string; by: number; operations: Operation[] }[] = [];
   const reversals: Promise<unknown>[] = [];
   let answered = 0;
+  const visit = visits();
 
   for (const [n, step] of steps.entries()) {
     if (step.do === "wait") {
@@ -236,7 +280,13 @@ async function twoTabs(steps: Command[], pauses: number[], race: boolean) {
     const by = step.tab;
     const state = tabs[by]!.store.getState();
     const additive = race && by === 1;
-    if (step.do === "edit") {
+    if (step.do === "type") {
+      const { token, operations } = visit(`${by}.${step.visit}`, state.graph, step.pick, n + 1);
+      const before = state.graph;
+      const name = `visit ${by}.${step.visit} edit ${n}`;
+      expect(state.edit(name, operations, token)).toBeNull();
+      if (tabs[by]!.store.getState().graph !== before) edits.push({ name, by, operations });
+    } else if (step.do === "edit") {
       // In a race, each of the first tab's edits does one thing: an undo of several is rightly refused as a whole when
       // the second tab has changed one of them since, and the rest would stay.
       const changes = race && by === 0 ? step.changes.slice(0, 1) : step.changes;
@@ -307,40 +357,64 @@ async function twoTabs(steps: Command[], pauses: number[], race: boolean) {
   for (const { store } of tabs) store.dispose();
 }
 
-/** One tab, checked at every step against a stack of the graphs it has been through. */
+/** A step the model expects the history to hold. */
+interface Step {
+  from: Graph;
+  to: Graph;
+  visit?: object;
+}
+
+const changes = ({ from, to }: Step) => difference(from, to).size > 0;
+
+/** Takes the last step that changed anything, leaving those that did not. */
+function take(steps: Step[]): Step | undefined {
+  const at = steps.findLastIndex(changes);
+  return at < 0 ? undefined : steps.splice(at, 1)[0];
+}
+
+/** One tab, checked at every step against a stack of the steps it has been through. */
 async function oneTab(steps: Command[], pauses: number[]) {
   const { server, tabs } = setUp(1, pauses, true);
   const [only] = tabs as [Tab];
-  const past: Graph[] = [];
-  let future: Graph[] = [];
+  const past: Step[] = [];
+  let future: Step[] = [];
   let present = only.store.getState().graph;
   const answers: Promise<unknown>[] = [];
+  const visit = visits();
 
   for (const [n, step] of steps.entries()) {
     const state = only.store.getState();
     if (step.do === "wait") await vi.advanceTimersByTimeAsync(step.ms);
-    else if (step.do === "edit") {
-      const operations = compose(state.graph, step.changes, n + 1, ALL);
-      expect(state.edit(`edit ${n}`, operations)).toBeNull();
+    else if (step.do === "edit" || step.do === "type") {
+      const visited = step.do === "type" ? visit(`0.${step.visit}`, state.graph, step.pick, n + 1) : undefined;
+      const operations = visited?.operations ?? compose(state.graph, (step as Edit).changes, n + 1, ALL);
+      const typed = visited?.token;
+      const name = step.do === "type" ? `visit 0.${step.visit} edit ${n}` : `edit ${n}`;
+      expect(state.edit(name, operations, typed)).toBeNull();
       const next = operations.length > 0 ? applied(present, operations) : present;
       if (difference(present, next).size > 0) {
-        past.push(present);
+        const last = past.at(-1);
+        if (typed && last?.visit === typed) last.to = next;
+        else past.push({ from: present, to: next, visit: typed });
         future = [];
         present = next;
       }
-    } else if (step.do === "undo" && past.length > 0) {
-      future.push(present);
-      present = past.pop()!;
+    } else if (step.do === "undo" && past.some(changes)) {
+      // What the step did is taken out of the present, which steps that changed nothing leave as it was.
+      const taken = take(past)!;
+      future.push({ from: taken.from, to: present });
+      present = taken.from;
       answers.push(state.undo());
     } else if (step.do === "redo" && future.length > 0) {
-      past.push(present);
-      present = future.pop()!;
+      const taken = future.pop()!;
+      past.push({ from: present, to: taken.to });
+      present = taken.to;
       answers.push(state.redo());
     } else connection(only, step);
 
     const now = only.store.getState();
     expect(now.graph, `after step ${n}: ${step.do}`).toEqual(present);
-    expect([now.canUndo, now.canRedo]).toEqual([past.length > 0, future.length > 0]);
+    expect([now.canUndo, now.canRedo]).toEqual([past.some(changes), future.length > 0]);
   }
   await reconnect(tabs);
 
@@ -354,7 +428,9 @@ async function oneTab(steps: Command[], pauses: number[]) {
   only.store.dispose();
 }
 
-const RUNS = { numRuns: 300 };
+// Set STORE_RUNS to look harder than a test run can afford to.
+const RUNS = { numRuns: Number(process.env.STORE_RUNS ?? 300) };
+const TIMEOUT = Math.max(300_000, RUNS.numRuns * 100);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -367,19 +443,19 @@ afterEach(() => {
 describe("random editing", () => {
   it("in one tab, shows what undoing and redoing should, and saves it", async () => {
     await fc.assert(fc.asyncProperty(commands, delays, oneTab), RUNS);
-  }, 300_000);
+  }, TIMEOUT);
 
   it("in two tabs, ends with both showing what the server has, and no edit silently lost", async () => {
     await fc.assert(
       fc.asyncProperty(commands, delays, (steps, pauses) => twoTabs(steps, pauses, false)),
       RUNS,
     );
-  }, 300_000);
+  }, TIMEOUT);
 
   it("in two tabs, loses none of one's work when the other undoes everything it did", async () => {
     await fc.assert(
       fc.asyncProperty(commands, delays, (steps, pauses) => twoTabs(steps, pauses, true)),
       RUNS,
     );
-  }, 300_000);
+  }, TIMEOUT);
 });
