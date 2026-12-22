@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { edge, id, node } from "./testFixtures.ts";
-import { BUILT_IN_TYPES, DEFAULT_NODE_SIZE, LIMITS, batchSchema, emptyGraph, operationSchema } from "./index.ts";
+import { addNode, edge, id, node } from "./testFixtures.ts";
+import { BUILT_IN_TYPES, DEFAULT_NODE_SIZE, LIMITS, batchSchema, applyBatch, emptyGraph, operationSchema } from "./index.ts";
+import type { Properties } from "./index.ts";
 
 const accepts = (operation: unknown) => operationSchema.safeParse(operation).success;
 const addNodeWith = (fields: object) => ({ op: "addNode", node: { ...node(1), ...fields } });
@@ -119,8 +120,46 @@ describe("text", () => {
     const properties: unknown = JSON.parse('{"__proto__":{"kind":"text","value":"x"}}');
     expect(accepts(addNodeWith({ properties }))).toBe(false);
     expect(accepts({ op: "updateEdge", id: id(1), properties })).toBe(false);
-    expect(Object.getPrototypeOf(properties)).toBe(Object.prototype);
+  });
+
+  // applyBatch does not validate, so it has to be safe with a key the schema would have refused.
+  it("keeps a __proto__ key from reaching any prototype when applying", () => {
+    const properties = JSON.parse('{"__proto__":{"kind":"text","value":"x"}}') as Properties;
+
+    const result = applyBatch(emptyGraph("Shop"), [
+      addNode(1, { properties }),
+      addNode(2),
+      { op: "updateNode", id: id(2), properties },
+    ]);
+
+    if (!result.ok) throw new Error(result.error.message);
+    for (const node of result.graph.nodes.values()) {
+      expect(Object.getPrototypeOf(node.properties)).toBe(Object.prototype);
+      expect(Object.keys(node.properties)).toEqual(["__proto__"]);
+    }
     expect(({} as Record<string, unknown>)["kind"]).toBeUndefined();
+  });
+
+  it.each([
+    " https://example.com",
+    "https://example.com ",
+    "https://exa\nmple.com",
+    "https://example.com/a\tb",
+    "https://example.com/a b",
+    "https://example.com/\u00a0",
+    "https://example.com/\u0001",
+    "https://example.com/\u007f",
+  ])("refuses a link that holds %j rather than changing it", (value) => {
+    const result = operationSchema.safeParse(withProperty({ kind: "link", value }));
+
+    expect(result.error?.issues.map((issue) => issue.message)).toEqual([
+      "Remove the spaces, line breaks and control characters from the link.",
+    ]);
+  });
+
+  it.each(["https://Example.com:443/A%20b?q=1#x", "mailto:someone@example.com"])("keeps the link %s as written", (value) => {
+    const operation = withProperty({ kind: "link", value });
+    expect(operationSchema.parse(operation)).toEqual(operation);
   });
 
   it("allows an empty node or edge name", () => {

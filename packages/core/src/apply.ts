@@ -29,6 +29,11 @@ class Refusal extends Error {
   }
 }
 
+const ADD_FIRST = " Add it first.";
+
+const copyProperties = (properties: Properties): Properties =>
+  Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, { ...value }]));
+
 /** A private copy of a graph that records what each operation does to it. */
 class Draft {
   name: string;
@@ -56,7 +61,7 @@ class Draft {
         return;
       }
       case "addNode": {
-        const node = { ...operation.node, properties: { ...operation.node.properties } };
+        const node = { ...operation.node, properties: copyProperties(operation.node.properties) };
         if (this.nodes.has(node.id)) throw new Refusal("duplicate-id", `node ${node.id} already exists.`);
         this.#checkParent(node.id, node.parentId);
         this.#putNode(node.id, node);
@@ -75,10 +80,9 @@ class Draft {
         return;
       }
       case "addEdge": {
-        const edge = { ...operation.edge, properties: { ...operation.edge.properties } };
+        const edge = { ...operation.edge, properties: copyProperties(operation.edge.properties) };
         if (this.edges.has(edge.id)) throw new Refusal("duplicate-id", `edge ${edge.id} already exists.`);
-        this.#node(edge.sourceId);
-        this.#node(edge.targetId);
+        this.#checkEnds(edge);
         this.#putEdge(edge.id, edge);
         this.effects.push({ entity: "edge", id: edge.id, before: null, after: edge });
         return;
@@ -86,8 +90,7 @@ class Draft {
       case "updateEdge": {
         const before = this.#edge(operation.id);
         const after = this.#update("edge", before, operation.set, operation.properties);
-        this.#node(after.sourceId);
-        this.#node(after.targetId);
+        this.#checkEnds(after);
         this.#putEdge(before.id, after);
         return;
       }
@@ -98,24 +101,30 @@ class Draft {
     }
   }
 
-  #node(id: string): GraphNode {
+  // The hint is for something the operation points at, where adding it would make the operation work.
+  #node(id: string, hint = ""): GraphNode {
     const node = this.nodes.get(id);
-    if (!node) throw new Refusal("not-found", `node ${id} does not exist. Add it first.`);
+    if (!node) throw new Refusal("not-found", `node ${id} does not exist.${hint}`);
     return node;
   }
 
   #edge(id: string): GraphEdge {
     const edge = this.edges.get(id);
-    if (!edge) throw new Refusal("not-found", `edge ${id} does not exist. Add it first.`);
+    if (!edge) throw new Refusal("not-found", `edge ${id} does not exist.`);
     return edge;
   }
 
   #checkParent(id: string, parentId: string | null): void {
-    for (let ancestor = parentId; ancestor !== null; ancestor = this.#node(ancestor).parentId) {
+    for (let ancestor = parentId; ancestor !== null; ancestor = this.#node(ancestor, ADD_FIRST).parentId) {
       if (ancestor === id) {
         throw new Refusal("parent-loop", `node ${id} cannot be inside itself. Choose a parent outside it.`);
       }
     }
+  }
+
+  #checkEnds(edge: GraphEdge): void {
+    this.#node(edge.sourceId, ADD_FIRST);
+    this.#node(edge.targetId, ADD_FIRST);
   }
 
   #putNode(id: string, node: GraphNode | null): void {
@@ -175,9 +184,10 @@ class Draft {
     for (const [key, value] of Object.entries(patch)) {
       const before = after.get(key) ?? null;
       if (before?.kind === value?.kind && before?.value === value?.value) continue;
-      if (value) after.set(key, value);
+      const copy = value && { ...value };
+      if (copy) after.set(key, copy);
       else after.delete(key);
-      this.effects.push({ entity, id, field: `properties.${key}`, before, after: value });
+      this.effects.push({ entity, id, field: `properties.${key}`, before, after: copy });
     }
     if (after.size > LIMITS.properties && after.size > Object.keys(properties).length) {
       throw new Refusal("too-many-properties", `${entity} ${id} can hold ${LIMITS.properties} properties.`);

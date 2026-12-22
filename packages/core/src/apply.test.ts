@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addEdge, addNode, edge, id, node } from "./testFixtures.ts";
 import { LIMITS, applyBatch, emptyGraph } from "./index.ts";
-import type { Graph, Operation, Properties } from "./index.ts";
+import type { Graph, Operation, Properties, PropertyValue } from "./index.ts";
 
 function applied(graph: Graph, operations: Operation[]) {
   const result = applyBatch(graph, operations);
@@ -44,17 +44,28 @@ describe("applyBatch", () => {
   it("does not mutate the input or keep the caller's objects", () => {
     const graph = build(addNode(1), addNode(2), addEdge(3, 1, 2));
     const before = snapshot(graph);
-    const added = node(4);
+    const value = (): PropertyValue => ({ kind: "text", value: "given" });
+    const added = node(4, { properties: { a: value() } });
+    const connected = edge(5, 4, 2, { properties: { a: value() } });
+    const patched = { node: value(), edge: value() };
 
     const result = applied(graph, [
       { op: "updateModel", set: { name: "Store" } },
       { op: "addNode", node: added },
+      { op: "addEdge", edge: connected },
+      { op: "updateNode", id: id(2), properties: { b: patched.node } },
+      { op: "updateEdge", id: id(3), properties: { b: patched.edge } },
       { op: "removeNode", id: id(1) },
     ]);
+    const after = JSON.stringify([snapshot(result.graph), result.effects]);
     added.name = "Mutated";
+    connected.name = "Mutated";
+    for (const given of [added.properties["a"], connected.properties["a"], patched.node, patched.edge]) {
+      if (given) given.value = "mutated";
+    }
 
     expect(snapshot(graph)).toBe(before);
-    expect(result.graph.nodes.get(id(4))?.name).toBe("Node 4");
+    expect(JSON.stringify([snapshot(result.graph), result.effects])).toBe(after);
   });
 
   it.each<[string, Operation, string, string]>([
@@ -80,6 +91,22 @@ describe("applyBatch", () => {
     if (result.ok) return;
     expect(result.error.message).toContain(operation.op);
     expect(result.error.message).toContain(namedId);
+  });
+
+  it.each<[string, Operation, boolean]>([
+    ["a missing parent", addNode(4, { parentId: id(9) }), true],
+    ["a missing source", addEdge(4, 9, 1), true],
+    ["a missing target", { op: "updateEdge", id: id(3), set: { targetId: id(9) } }, true],
+    ["an updated node", { op: "updateNode", id: id(9), set: {} }, false],
+    ["a removed node", { op: "removeNode", id: id(9) }, false],
+    ["an updated edge", { op: "updateEdge", id: id(9), set: {} }, false],
+    ["a removed edge", { op: "removeEdge", id: id(9) }, false],
+  ])("says to add %s first only where adding it helps", (_, operation, hinted) => {
+    const graph = build(addNode(1), addNode(2), addEdge(3, 1, 2));
+
+    const result = applyBatch(graph, [operation]);
+
+    expect(!result.ok && result.error.message.includes("Add it first.")).toBe(hinted);
   });
 
   it("removes a node's contents at any depth and every edge touching them", () => {

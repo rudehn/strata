@@ -88,6 +88,12 @@ export const modelSchema = z.strictObject({ name: modelNameSchema, description: 
 
 export const propertyKeySchema = textSchema(LIMITS.propertyKey).min(1, "Give the property a name.");
 
+// A URL parser trims or drops these, so the link a client holds would not be the one the server stores.
+const linkTextSchema = textSchema(LIMITS.propertyText).refine(
+  (value) => !/[\s\p{Cc}]/u.test(value),
+  "Remove the spaces, line breaks and control characters from the link.",
+);
+
 export const propertyValueSchema: z.ZodType<PropertyValue> = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("text"), value: textSchema(LIMITS.propertyText) }),
   z.strictObject({ kind: z.literal("number"), value: z.number() }),
@@ -95,9 +101,9 @@ export const propertyValueSchema: z.ZodType<PropertyValue> = z.discriminatedUnio
   z.strictObject({ kind: z.literal("date"), value: z.iso.date("Enter a real date as YYYY-MM-DD.") }),
   z.strictObject({
     kind: z.literal("link"),
-    value: z
-      .url({ protocol: /^(https?|mailto)$/, error: "Enter a link that starts with http:, https: or mailto:." })
-      .pipe(textSchema(LIMITS.propertyText)),
+    value: linkTextSchema.pipe(
+      z.url({ protocol: /^(https?|mailto)$/, error: "Enter a link that starts with http:, https: or mailto:." }),
+    ),
   }),
 ]);
 
