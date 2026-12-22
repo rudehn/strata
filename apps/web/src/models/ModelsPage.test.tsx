@@ -1,8 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { fakeServer, summary } from "../fakeServer.ts";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { fakeServer, later, summary } from "../fakeServer.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
 
 const show = (options?: Parameters<typeof userEvent.setup>[0]) => {
@@ -19,6 +19,8 @@ const show = (options?: Parameters<typeof userEvent.setup>[0]) => {
 
 const shop = summary({ name: "Shop", description: "Where we sell", nodeCount: 1, edgeCount: 2 });
 const LIST = "GET /api/models";
+/** Lets what an answer sets off run its course. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 async function choose(user: ReturnType<typeof userEvent.setup>, model: string, action: string) {
   await user.click(await screen.findByRole("button", { name: `Actions for ${model}` }));
@@ -215,5 +217,88 @@ describe("ModelsPage", () => {
 
     expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
     expect(await screen.findByText("Loading…")).toBeInTheDocument();
+  });
+
+  it("reports on the page a deletion that fails after its dialog was dismissed", async () => {
+    const deletion = later();
+    fakeServer({ [LIST]: { body: [shop] }, "DELETE /api/models/m1": deletion.answer });
+    const user = show();
+
+    await choose(user, "Shop", "Delete");
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await user.keyboard("{Escape}");
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+    deletion.give("offline");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not delete “Shop”. Cannot reach the server.");
+  });
+
+  it("leaves a later dialog alone when an earlier deletion finishes", async () => {
+    const deletion = later();
+    const payroll = summary({ id: "m2", name: "Payroll" });
+    const sent = fakeServer({
+      [LIST]: [{ body: [shop, payroll] }, { body: [payroll] }],
+      "DELETE /api/models/m1": deletion.answer,
+    });
+    const user = show();
+
+    await choose(user, "Shop", "Delete");
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await choose(user, "Payroll", "Rename");
+    await user.type(await screen.findByRole("textbox", { name: "Description" }), "Half written");
+    deletion.give({ status: 204 });
+    await expect.poll(() => sent.filter(({ method }) => method === "GET")).toHaveLength(2);
+    await settle();
+
+    expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("Half written");
+  });
+
+  it("stays put when a model is made after its dialog was dismissed", async () => {
+    const creation = later();
+    const sent = fakeServer({ [LIST]: [{ body: [] }, { body: [shop] }], "POST /api/models": creation.answer });
+    const user = show();
+
+    await user.click(await screen.findByRole("button", { name: "New model" }));
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Shop");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await user.keyboard("{Escape}");
+    creation.give({ status: 201, body: shop });
+
+    expect(await screen.findByRole("link", { name: "Shop" })).toBeInTheDocument();
+    expect(screen.queryByText("The model's page")).not.toBeInTheDocument();
+    expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1);
+  });
+
+  it("reports on the page a rename that fails after its dialog was dismissed", async () => {
+    const change = later();
+    fakeServer({ [LIST]: { body: [shop] }, "POST /api/models/m1/changes": change.answer });
+    const user = show();
+
+    await choose(user, "Shop", "Rename");
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Store");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.keyboard("{Escape}");
+    change.give("offline");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save “Shop”. Cannot reach the server.");
+  });
+
+  it("brings the load error into view again when another action fails under it", async () => {
+    const sent = fakeServer({
+      [LIST]: [{ body: [shop] }, "offline"],
+      "POST /api/models/m1/duplicate": [{ status: 201, body: shop }, "offline"],
+    });
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    const user = show();
+    await choose(user, "Shop", "Duplicate");
+    const alert = await screen.findByRole("alert");
+    scroll.mockClear();
+
+    await choose(user, "Shop", "Duplicate");
+
+    await expect.poll(() => scroll.mock.contexts).toContain(alert);
+    expect(sent.filter(({ method }) => method === "POST")).toHaveLength(2);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 });

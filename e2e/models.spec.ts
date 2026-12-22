@@ -231,7 +231,6 @@ test("brings the reason into view when an action far down the list fails", async
   await seed.model("Shop");
   for (let n = 1; n <= 12; n += 1) await seed.model(`Model ${n}`);
   problems.allow(/status of 404/);
-  await page.goto("/trash");
   await page.goto("/");
   await page.getByRole("button", { name: "Actions for Shop" }).scrollIntoViewIfNeeded();
   // Deleted behind the page's back.
@@ -241,6 +240,64 @@ test("brings the reason into view when an action far down the list fails", async
   await choose(page, "Shop", "Duplicate");
 
   await expect(page.getByRole("alert")).toBeInViewport();
+});
+
+/** Deletes a model from the keyboard, as someone who cannot point would. */
+async function deleteByKeyboard(page: Page, model: string): Promise<void> {
+  await page.getByRole("button", { name: `Actions for ${model}` }).press("Enter");
+  await page.getByRole("menuitem", { name: "Delete" }).press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).press("Enter");
+  await expect(page.getByRole("dialog")).toBeHidden();
+}
+
+test("leaves the focus on a neighbouring row after a deletion", async ({ page, seed }) => {
+  for (const name of ["Third", "Second", "First"]) await seed.model(name);
+  await page.goto("/");
+
+  await deleteByKeyboard(page, "Second");
+  await expect(page.getByRole("button", { name: "Actions for Third" })).toBeFocused();
+
+  // The last row has only the one before it.
+  await deleteByKeyboard(page, "Third");
+  await expect(page.getByRole("button", { name: "Actions for First" })).toBeFocused();
+
+  await deleteByKeyboard(page, "First");
+  await expect(page.getByRole("button", { name: "New model" })).toBeFocused();
+});
+
+test("leaves the focus on a neighbouring row when the dialog is dismissed first", async ({ page, seed }) => {
+  for (const name of ["Second", "First"]) await seed.model(name);
+  await page.goto("/");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/models/*", async (route) => {
+    await held;
+    await route.continue();
+  });
+
+  await page.getByRole("button", { name: "Actions for First" }).press("Enter");
+  await page.getByRole("menuitem", { name: "Delete" }).press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Actions for First" })).toBeFocused();
+  release();
+
+  await expect(page.getByRole("button", { name: "Actions for Second" })).toBeFocused();
+});
+
+test("leaves the focus on a neighbouring row after a restore", async ({ page, seed }) => {
+  for (const name of ["First", "Second", "Third"]) await seed.trash((await seed.model(name)).id);
+  await page.goto("/trash");
+  const restore = (name: string) => page.getByRole("button", { name: `Restore ${name}` });
+
+  await restore("Second").press("Enter");
+  await expect(restore("First")).toBeFocused();
+
+  await restore("First").press("Enter");
+  await expect(restore("Third")).toBeFocused();
+
+  await restore("Third").press("Enter");
+  await expect(page.getByRole("main").getByRole("link", { name: "All models" })).toBeFocused();
 });
 
 test("marks the Trash link while on the trash", async ({ page }) => {
@@ -277,5 +334,8 @@ test.describe("on a touch phone", () => {
     const restore = await box(page.getByRole("button", { name: "Restore Old" }));
     const facts = await box(rows(page).locator("time"));
     expect(restore.y).toBeGreaterThan(facts.y + facts.height);
+    // One line, so that no part of the date is left on its own.
+    const removal = await box(rows(page).getByText(/Removed for good on/));
+    expect(removal.height).toBeLessThan(24);
   });
 });

@@ -12,6 +12,7 @@ const show = (onSubmit = vi.fn(() => Promise.resolve())) => {
       title="New model"
       action="Create"
       onSubmit={onSubmit}
+      onLateFailure={vi.fn()}
       onOpenChange={onOpenChange}
     />,
   );

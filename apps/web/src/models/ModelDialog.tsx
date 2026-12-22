@@ -2,7 +2,9 @@ import { Alert, Button, Dialog, DialogClose, Field, Input, Textarea } from "@rud
 import { LIMITS, modelSchema } from "@strata/core";
 import { useId, useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
+import type { ApiError } from "../api/client.ts";
 import { asApiError } from "../lib/useLoad.ts";
+import { useStillOpen } from "../lib/useStillOpen.ts";
 
 export interface ModelFields {
   name: string;
@@ -18,11 +20,16 @@ interface Props {
   /** The label of the button that submits. */
   action: string;
   initial?: ModelFields;
-  onSubmit: (fields: ModelFields) => Promise<void>;
+  /** Saves the fields. What it resolves to is then told whether the dialog is still open or has been dismissed. */
+  onSubmit: (fields: ModelFields) => Promise<((stillOpen: boolean) => unknown) | void>;
+  /** Takes the reason for a failure that came after the dialog was dismissed. */
+  onLateFailure: (error: ApiError) => void;
 }
 
 /** Asks for a model's name and description. Stays open, with the reason, if submitting them fails. */
-export function ModelDialog({ open, onOpenChange, onOpenChangeComplete, title, action, initial, onSubmit }: Props) {
+export function ModelDialog(props: Props) {
+  const { open, onOpenChange, onOpenChangeComplete, title, action, initial, onSubmit, onLateFailure } = props;
+  const stillOpen = useStillOpen(open);
   const form = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(initial?.name ?? "");
@@ -43,9 +50,12 @@ export function ModelDialog({ open, onOpenChange, onOpenChangeComplete, title, a
     if (!parsed.success) return;
     setBusy(true);
     try {
-      await onSubmit(fields);
-      onOpenChange(false);
+      const next = await onSubmit(fields);
+      const shown = stillOpen.current;
+      if (shown) onOpenChange(false);
+      await next?.(shown);
     } catch (error) {
+      if (!stillOpen.current) return onLateFailure(asApiError(error));
       setFailure(asApiError(error).message);
       setBusy(false);
     }

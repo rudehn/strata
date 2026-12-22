@@ -1,7 +1,9 @@
 import { Alert, Button, Dialog, DialogClose } from "@rudehn/ui";
 import { TRASH_DAYS } from "@strata/core";
 import { useState } from "react";
+import type { ApiError } from "../api/client.ts";
 import { asApiError } from "../lib/useLoad.ts";
+import { useStillOpen } from "../lib/useStillOpen.ts";
 
 interface Props {
   open: boolean;
@@ -11,9 +13,15 @@ interface Props {
   name: string;
   /** Deletes the model. The dialog stays open, with the reason, if this fails. */
   onDelete: () => Promise<void>;
+  /** Takes the reason for a failure that came after the dialog was dismissed. */
+  onLateFailure: (error: ApiError) => void;
+  /** Where the focus goes on closing, if not back to what opened the dialog. */
+  finalFocus?: () => HTMLElement | null;
 }
 
-export function DeleteModelDialog({ open, onOpenChange, onOpenChangeComplete, name, onDelete }: Props) {
+export function DeleteModelDialog(props: Props) {
+  const { open, onOpenChange, onOpenChangeComplete, name, onDelete, onLateFailure, finalFocus } = props;
+  const stillOpen = useStillOpen(open);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
 
@@ -23,8 +31,10 @@ export function DeleteModelDialog({ open, onOpenChange, onOpenChangeComplete, na
     setFailure(undefined);
     try {
       await onDelete();
-      onOpenChange(false);
+      // Once dismissed, there is nothing of this dialog's left to close, and another may be open.
+      if (stillOpen.current) onOpenChange(false);
     } catch (error) {
+      if (!stillOpen.current) return onLateFailure(asApiError(error));
       setFailure(asApiError(error).message);
       setBusy(false);
     }
@@ -36,6 +46,7 @@ export function DeleteModelDialog({ open, onOpenChange, onOpenChangeComplete, na
       onOpenChange={onOpenChange}
       onOpenChangeComplete={onOpenChangeComplete}
       title="Delete model?"
+      finalFocus={() => finalFocus?.() ?? true}
       footer={
         <>
           <DialogClose render={<Button variant="outline">Cancel</Button>} />

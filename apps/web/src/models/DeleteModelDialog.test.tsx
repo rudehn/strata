@@ -7,7 +7,7 @@ import { DeleteModelDialog } from "./DeleteModelDialog.tsx";
 it("says how long the model can be restored, and deletes only when told to", async () => {
   const onDelete = vi.fn(() => Promise.resolve());
   const onOpenChange = vi.fn();
-  render(<DeleteModelDialog open name="Shop" onDelete={onDelete} onOpenChange={onOpenChange} />);
+  render(<DeleteModelDialog open name="Shop" onDelete={onDelete} onOpenChange={onOpenChange} onLateFailure={vi.fn()} />);
   const user = userEvent.setup();
 
   expect(screen.getByRole("dialog", { name: "Delete model?" })).toHaveTextContent(
@@ -25,7 +25,7 @@ it("stays open and says why when deleting fails, and can be tried again", async 
     .fn(() => Promise.resolve())
     .mockRejectedValueOnce(new ApiError(0, "network", "Cannot reach the server."));
   const onOpenChange = vi.fn();
-  render(<DeleteModelDialog open name="Shop" onDelete={onDelete} onOpenChange={onOpenChange} />);
+  render(<DeleteModelDialog open name="Shop" onDelete={onDelete} onOpenChange={onOpenChange} onLateFailure={vi.fn()} />);
   const user = userEvent.setup();
 
   await user.click(screen.getByRole("button", { name: "Delete" }));

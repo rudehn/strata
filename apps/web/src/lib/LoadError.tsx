@@ -1,4 +1,5 @@
 import { Alert, Button } from "@rudehn/ui";
+import { useEffect, useRef } from "react";
 import type { ApiError } from "../api/client.ts";
 import { bringIntoView } from "./bringIntoView.ts";
 
@@ -7,13 +8,17 @@ interface Props {
   /** Whether another attempt is on its way. */
   retrying: boolean;
   onRetry: () => void;
+  /** Changes when something else has failed under this error, to bring it into view again. */
+  nudge?: number;
 }
 
-export function LoadError({ error, retrying, onRetry }: Props) {
+export function LoadError({ error, retrying, onRetry, nudge }: Props) {
+  const alert = useRef<HTMLDivElement>(null);
+  useEffect(() => bringIntoView(alert.current), [nudge]);
   const unreachable = error.status === 0;
   return (
     <Alert
-      ref={bringIntoView}
+      ref={alert}
       variant="destructive"
       title={unreachable ? "Cannot reach the server" : "That did not load"}
       className="max-w-none scroll-my-4"

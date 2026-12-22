@@ -1,15 +1,17 @@
-import { Alert, Button, cn, EmptyState, Menu, MenuItem, MenuSeparator, PageHeader } from "@rudehn/ui";
+import { Button, cn, EmptyState, Menu, MenuItem, MenuSeparator, PageHeader } from "@rudehn/ui";
 import { LIMITS } from "@strata/core";
 import type { ModelSummary } from "@strata/core";
 import { Copy, Ellipsis, Layers, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, sessionId } from "../api/client.ts";
-import { bringIntoView } from "../lib/bringIntoView.ts";
-import { LoadError } from "../lib/LoadError.tsx";
+import type { ApiError } from "../api/client.ts";
 import { Loading } from "../lib/Loading.tsx";
+import { PageAlerts } from "../lib/PageAlerts.tsx";
 import { randomId } from "../lib/randomId.ts";
 import { RelativeTime } from "../lib/RelativeTime.tsx";
+import { useFailure } from "../lib/useFailure.ts";
+import { useFocusAfterRemoval } from "../lib/useFocusAfterRemoval.ts";
 import { asApiError, useLoad } from "../lib/useLoad.ts";
 import { useTitle } from "../lib/useTitle.ts";
 import { DeleteModelDialog } from "./DeleteModelDialog.tsx";
@@ -40,14 +42,15 @@ export function ModelsPage() {
   // The dialog stays while it closes, so what it asks about is cleared only once it has.
   const [asking, setAsking] = useState<Asking>();
   const [open, setOpen] = useState(false);
-  const [failure, setFailure] = useState<string>();
+  const { failure, clear, report } = useFailure();
+  const { fallbackRef, leaving, target } = useFocusAfterRemoval(models.data);
   const asked = useRef(0);
   // The models being copied. The ref answers at once, the state draws.
   const copying = useRef(new Set<string>());
   const [beingCopied, setBeingCopied] = useState<ReadonlySet<string>>(new Set());
 
   function ask(question: Question) {
-    setFailure(undefined);
+    clear();
     setAsking({ ...question, key: (asked.current += 1) });
     setOpen(true);
   }
@@ -60,9 +63,17 @@ export function ModelsPage() {
     },
   };
 
+  /** For a dialog's request that failed after the dialog was dismissed. */
+  function reportLate(what: string) {
+    return (error: ApiError) => {
+      report(error, what);
+      if (error.status !== 0) void models.reload();
+    };
+  }
+
   /** Reads the list again, dropping what was said about an earlier action. */
   function retry() {
-    setFailure(undefined);
+    clear();
     void models.reload();
   }
 
@@ -70,21 +81,22 @@ export function ModelsPage() {
     if (copying.current.has(model.id)) return;
     copying.current.add(model.id);
     setBeingCopied(new Set(copying.current));
-    setFailure(undefined);
+    clear();
     try {
       await api.duplicateModel(model.id, { name: copyName(model.name) });
       await models.reload();
     } catch (error) {
-      const { status, message } = asApiError(error);
+      const reason = asApiError(error);
       // A server that answered may mean the list is out of date. One that did not has nothing to give.
-      if (status !== 0) await models.reload();
-      setFailure(message);
+      if (reason.status !== 0) await models.reload();
+      report(reason);
     }
     copying.current.delete(model.id);
     setBeingCopied(new Set(copying.current));
   }
 
   async function remove(model: ModelSummary) {
+    leaving(model.id);
     try {
       await api.deleteModel(model.id);
     } catch (error) {
@@ -96,7 +108,8 @@ export function ModelsPage() {
 
   async function create(fields: ModelFields) {
     const { id } = await api.createModel(fields);
-    await navigate(`/models/${id}`);
+    // Someone who has dismissed the dialog stays where they are, and sees the new model in the list.
+    return (stillOpen: boolean) => (stillOpen ? navigate(`/models/${id}`) : models.reload());
   }
 
   async function rename(model: ModelSummary, fields: ModelFields) {
@@ -114,7 +127,7 @@ export function ModelsPage() {
   }
 
   const newModel = (
-    <Button variant="primary" onClick={() => ask({ kind: "create" })}>
+    <Button ref={fallbackRef} variant="primary" onClick={() => ask({ kind: "create" })}>
       <Plus aria-hidden="true" />
       New model
     </Button>
@@ -123,12 +136,7 @@ export function ModelsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Models" className="items-center" actions={models.data?.length ? newModel : undefined} />
-      {models.error && <LoadError error={models.error} retrying={models.loading} onRetry={retry} />}
-      {failure !== undefined && !models.error && (
-        <Alert ref={bringIntoView} variant="destructive" className="max-w-none scroll-my-4">
-          {failure}
-        </Alert>
-      )}
+      <PageAlerts load={models} failure={failure} onRetry={retry} />
       {!models.data && !models.error && <Loading />}
       {models.data?.length === 0 && (
         <EmptyState
@@ -165,7 +173,7 @@ export function ModelsPage() {
             <Menu
               align="end"
               trigger={
-                <Button variant="ghost" size="icon" aria-label={`Actions for ${model.name}`}>
+                <Button variant="ghost" size="icon" aria-label={`Actions for ${model.name}`} data-row={model.id}>
                   <Ellipsis aria-hidden="true" />
                 </Button>
               }
@@ -185,7 +193,14 @@ export function ModelsPage() {
         />
       )}
       {asking?.kind === "create" && (
-        <ModelDialog key={asking.key} {...dialog} title="New model" action="Create" onSubmit={create} />
+        <ModelDialog
+          key={asking.key}
+          {...dialog}
+          title="New model"
+          action="Create"
+          onSubmit={create}
+          onLateFailure={reportLate("Could not create the model.")}
+        />
       )}
       {asking?.kind === "rename" && (
         <ModelDialog
@@ -195,6 +210,7 @@ export function ModelsPage() {
           action="Save"
           initial={asking.model}
           onSubmit={(fields) => rename(asking.model, fields)}
+          onLateFailure={reportLate(`Could not save “${asking.model.name}”.`)}
         />
       )}
       {asking?.kind === "delete" && (
@@ -203,6 +219,8 @@ export function ModelsPage() {
           {...dialog}
           name={asking.model.name}
           onDelete={() => remove(asking.model)}
+          onLateFailure={reportLate(`Could not delete “${asking.model.name}”.`)}
+          finalFocus={target}
         />
       )}
     </div>
