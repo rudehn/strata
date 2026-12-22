@@ -6,6 +6,7 @@ import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
 import type { Commands } from "./commands.ts";
 import { shown } from "./elements.ts";
+import { returnFocus } from "./focus.ts";
 import { typeStyle } from "./typeStyles.ts";
 import { useEditor } from "./ui.ts";
 
@@ -38,7 +39,7 @@ export function ConnectDialog({ commands }: { commands: Commands }) {
       title="Connect to…"
       description={`A connection from ${nameOf(source)}.`}
       initialFocus={field}
-      finalFocus={() => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${source.id}"]`) ?? true}
+      finalFocus={() => returnFocus(document.querySelector<HTMLElement>(`.react-flow__node[data-id="${source.id}"]`))}
     >
       {/* The list is part of the dialog, not a popup over it, so that it covers nothing that says what it is for. */}
       <Combobox.Root<GraphNode>

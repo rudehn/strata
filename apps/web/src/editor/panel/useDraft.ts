@@ -125,7 +125,9 @@ export function useDraft(options: DraftOptions) {
     const send = () => void committer.current();
     // Whatever has not been saved: a browser cannot say whether the server can be reached.
     const warn = (event: BeforeUnloadEvent) => {
-      if (now.current?.unsaved) event.preventDefault();
+      const last = now.current;
+      // Typed and taken back, there is nothing to lose.
+      if (last?.unsaved && last.text !== latest.current.stored) event.preventDefault();
     };
     window.addEventListener("pagehide", send, true);
     window.addEventListener("beforeunload", warn, true);

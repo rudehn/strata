@@ -135,7 +135,7 @@ function Connections({ graph, node }: { graph: Graph; node: GraphNode }) {
     );
   if (connections.length === 0) return null;
   return (
-    <section className="flex flex-col gap-1">
+    <section className="mt-2 flex flex-col gap-1">
       <Heading>Connections</Heading>
       <ul aria-label="Connections">
         {connections.map(({ edge, other, out, self }) => {
@@ -203,7 +203,7 @@ function EdgeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
         parse={field("type", `Change the type of ${name}`)}
         types={sorted([...graph.edges.values()].map(({ type }) => type))}
       />
-      <section className="flex flex-col gap-1">
+      <section className="mt-2 flex flex-col gap-1">
         <Heading>Ends</Heading>
         <div>
           <End node={source} icon={ArrowLeft} label={`From: ${nameOf(source)}`} before="From" />

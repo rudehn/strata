@@ -32,6 +32,8 @@ async function open(page: Page, seed: Seeding, operations: Operation[] = SHOP): 
   await seed.change(id, operations);
   await page.goto(`/models/${id}`);
   await expect(page.locator(".react-flow__node")).toHaveCount(operations.filter(({ op }) => op === "addNode").length);
+  // The first fit comes after the nodes are first drawn.
+  await expect.poll(() => transform(page)).not.toBe("transform: translate(0px, 0px) scale(1);");
   return id;
 }
 
@@ -530,3 +532,101 @@ test("a long description is scrolled by the panel, not inside it", async ({ page
   expect(await description.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
   expect((await box(description)).height).toBeGreaterThan(80 * 20);
 });
+
+/** A press as a hand makes one, with time between going down and coming up. */
+async function press(page: Page, target: Locator): Promise<void> {
+  const { x, y, width, height } = await box(target);
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(120);
+  await page.mouse.up();
+}
+
+test("Add property, clicked with a name still in its field, adds that one and starts the next", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  await node(page, "API").click();
+  const addButton = panel(page).getByRole("button", { name: "Add property" });
+  const newName = panel(page).getByRole("combobox", { name: "New property name" });
+
+  await press(page, addButton);
+  await page.keyboard.type("one");
+  await press(page, addButton);
+  await expect(newName).toBeFocused();
+  await expect(newName).toHaveValue("");
+  await page.keyboard.type("two");
+  await press(page, addButton);
+  await expect(newName).toBeFocused();
+  await page.keyboard.type("three");
+  await page.keyboard.press("Enter");
+
+  await expect.poll(async () => Object.keys((await nodeNamed(seed, id, API)).properties).sort()).toEqual([
+    "one",
+    "three",
+    "two",
+  ]);
+});
+
+test("properties are added one after another by keyboard", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  await node(page, "API").click();
+  const addButton = panel(page).getByRole("button", { name: "Add property" });
+  await addButton.focus();
+
+  for (const name of ["one", "two", "three"]) {
+    await page.keyboard.press("Enter");
+    await page.keyboard.type(name);
+    await page.keyboard.press("Enter");
+    await expect(field(page, name)).toBeFocused();
+    await page.keyboard.type(`value of ${name}`);
+    for (let tabs = 0; tabs < 20 && !(await addButton.evaluate((it) => it === document.activeElement)); tabs++) {
+      await page.keyboard.press("Tab");
+    }
+    await expect(addButton).toBeFocused();
+  }
+
+  await expect.poll(async () => (await nodeNamed(seed, id, API)).properties).toEqual({
+    one: { kind: "text", value: "value of one" },
+    two: { kind: "text", value: "value of two" },
+    three: { kind: "text", value: "value of three" },
+  });
+});
+
+for (const [width, height, hasTouch] of [
+  [1440, 900, false],
+  [390, 844, true],
+] as const) {
+  test.describe(`at ${width} px`, () => {
+    test.use({ viewport: { width, height }, hasTouch, isMobile: hasTouch });
+
+    test("the open-link icon is under the remove icon, and section headings are spaced alike", async ({ page, seed }) => {
+      await open(page, seed, [
+        addNode(WEB, "Web", 0, 0),
+        addNode(API, "API", 0, 200, { runbook: { kind: "link", value: "https://example.com/" } }),
+        addEdge(CALLS, WEB, API, "calls"),
+      ]);
+      await node(page, "API").click();
+      const middle = async (locator: Locator) => {
+        const icon = await box(locator.locator("svg").last());
+        return icon.x + icon.width / 2;
+      };
+      /** The room between a section's heading and what is above the section. */
+      const above = (name: string) =>
+        panel(page)
+          .getByRole("heading", { name })
+          .evaluate((heading) => {
+            const section = heading.closest("section")!;
+            return heading.getBoundingClientRect().top - section.previousElementSibling!.getBoundingClientRect().bottom;
+          });
+
+      expect(await middle(panel(page).getByRole("link", { name: "Open runbook" }))).toBeCloseTo(
+        await middle(panel(page).getByRole("button", { name: "Remove runbook" })),
+        0,
+      );
+      expect([await above("Properties"), await above("Connections")]).toEqual([24, 24]);
+      await page.getByRole("group", { name: "Connection from Web to API: calls" }).focus();
+      await page.keyboard.press("Enter");
+      await expect(panel(page)).toHaveAccessibleName("Connection");
+      expect([await above("Ends"), await above("Properties")]).toEqual([24, 24]);
+    });
+  });
+}

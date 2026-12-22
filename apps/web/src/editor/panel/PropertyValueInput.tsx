@@ -147,7 +147,8 @@ function Typed({ name, kind, value, draft }: Props) {
             rel="noopener noreferrer"
             aria-label={`Open ${name}`}
             title="Open in a new tab"
-            className="flex size-(--control-height-compact) shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            // Under the remove button, which sits as far out.
+            className="mr-[calc(0.875rem-var(--control-height-compact)/2)] flex size-(--control-height-compact) shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           >
             <ExternalLink aria-hidden="true" className="size-4" />
           </a>

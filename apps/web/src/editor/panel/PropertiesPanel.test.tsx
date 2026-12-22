@@ -421,6 +421,43 @@ describe("properties", () => {
     expect(valueOf("owner")).toEqual({ kind: "text", value: "" });
   });
 
+  const warnsOnClosing = () => {
+    const leaving = new Event("beforeunload", { cancelable: true });
+    fireEvent(window, leaving);
+    return leaving.defaultPrevented;
+  };
+
+  it("does not warn about a new name typed and taken out again", async () => {
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+
+    await user.type(newName(), "o{Backspace}");
+
+    expect(warnsOnClosing()).toBe(false);
+  });
+
+  it("does not warn about a type changed and changed back", async () => {
+    const { user } = show();
+
+    await user.type(screen.getByRole("combobox", { name: "Type" }), "s{Backspace}");
+
+    expect(warnsOnClosing()).toBe(false);
+  });
+
+  it("starts another name field when Add property is clicked with one still open", async () => {
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await user.type(newName(), "one");
+
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(newName()).toHaveFocus();
+    expect(newName()).toHaveValue("");
+    await user.keyboard("two{Enter}");
+    await waitFor(() => expect(Object.keys(stored().properties).sort()).toEqual(["one", "two"]));
+  });
+
   it("warns before the page closes on anything typed and not saved", async () => {
     const { user } = show();
     await user.type(name(), "!");

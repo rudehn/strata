@@ -5,7 +5,7 @@ import { useStore } from "zustand";
 import { deletionOf } from "../actions.ts";
 import type { Deletion } from "../actions.ts";
 import type { Commands } from "./commands.ts";
-import { focusAfter, focusTarget } from "./focus.ts";
+import { focusAfter, focusTarget, returnFocus } from "./focus.ts";
 import { useEditor } from "./ui.ts";
 import { useReactFlow } from "@xyflow/react";
 
@@ -63,7 +63,7 @@ export function DeleteDialog({ commands }: { commands: Commands }) {
       }}
       title={`Delete ${what}?`}
       description={question ? rest : undefined}
-      finalFocus={() => focusTarget(next.current ?? selection.nodes.values().next().value) ?? true}
+      finalFocus={() => returnFocus(focusTarget(next.current ?? selection.nodes.values().next().value))}
       footer={
         <>
           <DialogClose>Cancel</DialogClose>

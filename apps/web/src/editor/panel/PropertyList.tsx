@@ -3,8 +3,8 @@ import { Button, Combobox } from "@rudehn/ui";
 import { LIMITS, propertyKeySchema } from "@strata/core";
 import type { Properties, PropertyPatch, PropertyValue } from "@strata/core";
 import { Plus } from "lucide-react";
-import { useId, useRef, useState } from "react";
-import type { FocusEvent } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import type { FocusEvent, Ref } from "react";
 import { randomId } from "../../lib/randomId.ts";
 import { afterPress } from "../press.ts";
 import { KINDS } from "./PropertyValueInput.tsx";
@@ -57,7 +57,13 @@ function rowsFor(rows: Row[], properties: Properties, working: string | null): R
   return next.length === rows.length && next.every((row, index) => row === rows[index]) ? rows : next;
 }
 
+interface NewPropertyHandle {
+  /** Takes up the name in the field. @returns false if it is refused, and the field has the focus again. */
+  finish: () => boolean;
+}
+
 interface NewPropertyProps {
+  ref: Ref<NewPropertyHandle>;
   of: string;
   /** The suggestions not yet on this thing. */
   free: Suggestion[];
@@ -69,10 +75,14 @@ interface NewPropertyProps {
 }
 
 /** The field a new property is named in. A name that is refused stays in it, with the reason. */
-function NewProperty({ of, free, names, add, onDone, onCancel }: NewPropertyProps) {
+function NewProperty({ ref, of, free, names, add, onDone, onCancel }: NewPropertyProps) {
   const errorId = useId();
   const [open, setOpen] = useState(true);
   const added = useRef<string>(undefined);
+  const input = useRef<HTMLInputElement>(null);
+  // Calls off the closing that leaving has set, which must not outlive this field and close the next.
+  const callOff = useRef<() => void>(undefined);
+  useEffect(() => () => callOff.current?.(), []);
   const draft = useDraft({
     stored: "",
     what: `The new property of ${of}`,
@@ -97,6 +107,14 @@ function NewProperty({ of, free, names, add, onDone, onCancel }: NewPropertyProp
   });
   const { onChange, onFocus, onBlur, onKeyDown } = draft.props;
 
+  useImperativeHandle(ref, () => ({
+    finish() {
+      const taken = draft.commit();
+      if (!taken) input.current?.focus();
+      return taken;
+    },
+  }));
+
   /** Closes if the name was taken up, and goes to it. */
   function enter(saved: boolean): void {
     if (saved && added.current !== undefined) onDone(added.current);
@@ -105,6 +123,7 @@ function NewProperty({ of, free, names, add, onDone, onCancel }: NewPropertyProp
   return (
     <div className="flex flex-col gap-1">
       <Combobox<Suggestion>
+        ref={input}
         aria-label="New property name"
         aria-describedby={draft.error === null ? undefined : errorId}
         aria-invalid={draft.error !== null || undefined}
@@ -131,7 +150,7 @@ function NewProperty({ of, free, names, add, onDone, onCancel }: NewPropertyProp
           const text = event.currentTarget.value.trim();
           onBlur();
           // Closed once the press that left has ended, unless the name is refused.
-          afterPress(() => {
+          callOff.current = afterPress(() => {
             if (text === "" || draft.commit()) onDone();
           });
         }}
@@ -156,7 +175,10 @@ function NewProperty({ of, free, names, add, onDone, onCancel }: NewPropertyProp
 export function PropertyList({ of, properties, suggestions, change }: Props) {
   const [held, setRows] = useState<Row[]>([]);
   const [working, setWorking] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  // Which field for a new name is open, counted so that one asked for while another is open is a fresh one.
+  const [adding, setAdding] = useState<number | null>(null);
+  const opened = useRef(0);
+  const newName = useRef<NewPropertyHandle>(null);
   const [added, setAdded] = useState<string | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const rows = rowsFor(held, properties, working);
@@ -240,20 +262,22 @@ export function PropertyList({ of, properties, suggestions, change }: Props) {
           })}
         </ul>
       )}
-      {adding && (
+      {adding !== null && (
         <NewProperty
+          key={adding}
+          ref={newName}
           of={of}
           free={free}
           names={new Set(rows.map(({ name }) => name))}
           add={add}
           onDone={(focus) => {
-            setAdding(false);
+            setAdding(null);
             if (focus === undefined) return;
             setAdded(focus);
             setWorking(focus);
           }}
           onCancel={() => {
-            setAdding(false);
+            setAdding(null);
             requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
           }}
         />
@@ -263,7 +287,11 @@ export function PropertyList({ of, properties, suggestions, change }: Props) {
         variant="ghost"
         aria-disabled={full}
         className="-ml-[calc(var(--space-2)+var(--control-border-width))] self-start px-2 text-muted-foreground"
-        onClick={() => !full && setAdding(true)}
+        onClick={() => {
+          // A name still in the open field is taken up first. One that is refused stays, to be put right.
+          if (full || newName.current?.finish() === false) return;
+          setAdding((opened.current += 1));
+        }}
       >
         <Plus aria-hidden="true" />
         Add property

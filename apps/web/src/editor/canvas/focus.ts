@@ -29,6 +29,19 @@ export function useKeptKeys(ref: RefObject<HTMLElement | null>): void {
   }, [ref]);
 }
 
+/**
+ * For a dialog's final focus. A dialog gives the focus back only once it has faded out, by which time the person may be
+ * elsewhere, and then it stays with them. It is moved here rather than by the dialog, which would take an element that
+ * Tab skips, such as the canvas, to mean the first thing inside it.
+ * @returns whether the dialog is to choose, there being nowhere to put it.
+ */
+export function returnFocus(element: HTMLElement | null): boolean {
+  const now = document.activeElement;
+  if (now && now !== document.body && !now.closest('[data-slot="dialog-popup"]')) return false;
+  element?.focus({ preventScroll: true });
+  return !element;
+}
+
 /** Once it has been drawn, and whatever was closing has given the focus back. */
 export function focusNode(id: string | undefined): void {
   requestAnimationFrame(() => requestAnimationFrame(() => focusTarget(id)?.focus({ preventScroll: true })));

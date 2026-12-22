@@ -663,6 +663,22 @@ test("the focus stays somewhere useful around a deletion", async ({ page, seed }
   await expect(page.locator("[data-canvas]")).toBeFocused();
 });
 
+test("a dialog that is still fading out does not take the focus back", async ({ page, seed }) => {
+  await open(page, seed);
+  await node(page, "API").click();
+  await page.keyboard.press("Delete");
+  await question(page).getByRole("button", { name: "Delete" }).click();
+  // The person has moved on before the fade has ended.
+  const neighbour = page.locator(".react-flow__node:focus");
+  await expect(neighbour).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Delete");
+  await expect(page.locator("[data-canvas]")).toBeFocused();
+
+  await expect(page.locator('[data-slot="dialog-backdrop"]')).toHaveCount(0);
+  await expect(page.locator("[data-canvas]")).toBeFocused();
+});
+
 test("undo waits for a drag to end, and Escape cancels the drag", async ({ page, seed }) => {
   const id = await open(page, seed);
   await node(page, "Web").click();
