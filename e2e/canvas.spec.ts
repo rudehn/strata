@@ -556,7 +556,8 @@ test("says when the model has been deleted elsewhere, and leads back", async ({ 
 
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
-  await expect(page.getByRole("heading", { name: "There is no such model" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This model is in the trash" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Open the trash" })).toBeVisible();
   await page.getByRole("main").getByRole("link", { name: "All models" }).click();
   await expect(page.getByRole("heading", { name: "Models", exact: true })).toBeVisible();
 });
@@ -1053,4 +1054,14 @@ test("a connection with the keyboard's focus is coloured to the tip of its arrow
   while (!(await connection.evaluate((element) => element.matches(":focus-visible")))) await page.keyboard.press("Tab");
 
   await expect(line).toHaveAttribute("marker-end", "url(#strata-arrow-selected)");
+});
+
+test("calls a connection a connection to a screen reader", async ({ page, seed }) => {
+  await open(page, seed);
+  const calls = connection(page, "Web to API: calls");
+
+  await expect(calls).toHaveAttribute("aria-roledescription", "connection");
+  await expect(calls).toHaveAccessibleDescription(
+    "Press enter or space to select a connection. You can then press delete to remove it or escape to cancel.",
+  );
 });

@@ -1,6 +1,8 @@
+import { Button } from "@rudehn/ui";
+import { TRASH_DAYS } from "@strata/core";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useState } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { useStore } from "zustand";
 import { api } from "../api/client.ts";
 import { LoadError } from "../lib/LoadError.tsx";
@@ -35,7 +37,7 @@ export function EditorPage() {
     }, [id]),
   );
 
-  if (editor.error?.status === 404) return <NoModel />;
+  if (editor.error?.status === 404) return <NoModel id={id} />;
   if (editor.error) {
     return <LoadError error={editor.error} retrying={editor.loading} onRetry={() => void editor.reload()} />;
   }
@@ -43,10 +45,22 @@ export function EditorPage() {
   return <Editor key={id} id={id} store={editor.data} />;
 }
 
-function NoModel({ description = "It may have been deleted, or the address may be wrong." }) {
+/** In place of a model that the server does not give. It says that the trash has it only once the trash says so. */
+function NoModel({ id, notice }: { id: string; notice?: string }) {
+  const trash = useLoad(api.listTrash);
+  if (trash.loading && !trash.data) return <Loading />;
+  const trashed = trash.data?.some((model) => model.id === id.toLowerCase());
   return (
     <div className="px-4 py-8 sm:px-6">
-      <Missing title="There is no such model" description={description} />
+      {trashed ? (
+        <Missing
+          title="This model is in the trash"
+          description={`${notice ?? "It has been deleted."} It can be restored from the trash for ${TRASH_DAYS} days after it was deleted.`}
+          action={<Button render={<Link to="/trash" />}>Open the trash</Button>}
+        />
+      ) : (
+        <Missing title="There is no such model" description={notice ?? "It may have been deleted, or the address may be wrong."} />
+      )}
     </div>
   );
 }
@@ -56,10 +70,11 @@ function Editor({ id, store }: { id: string; store: EditorStore }) {
   const gone = useStore(store, (state) => state.gone);
   const notice = useStore(notices, (all) => all[id]);
   const [ui] = useState(createUi);
-  useTitle(name);
+  // A model that has gone gives up the title as well.
+  useTitle(gone ? undefined : name);
   useEffect(() => store.watch(), [store]);
 
-  if (gone) return <NoModel description={notice?.message} />;
+  if (gone) return <NoModel id={id} notice={notice?.message} />;
 
   return (
     <EditorContext value={{ store, ui }}>
