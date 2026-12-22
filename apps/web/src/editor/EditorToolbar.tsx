@@ -7,10 +7,10 @@ import type { Commands } from "./canvas/commands.ts";
 import { useEditor } from "./canvas/ui.ts";
 import type { SaveState } from "./store.ts";
 
-const SAVE_STATES: Record<SaveState, { text: string; icon: typeof Check }> = {
+const SAVE_STATES: Record<SaveState, { text: string; rest?: string; icon: typeof Check }> = {
   saved: { text: "Saved", icon: Check },
   saving: { text: "Saving", icon: LoaderCircle },
-  offline: { text: "Offline - changes will be saved when you reconnect", icon: CloudOff },
+  offline: { text: "Offline", rest: " - changes will be saved when you reconnect", icon: CloudOff },
 };
 
 const COMMAND = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
@@ -22,7 +22,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
   const saveState = useStore(store, (state) => state.saveState);
   const canUndo = useStore(store, (state) => state.canUndo);
   const canRedo = useStore(store, (state) => state.canRedo);
-  const { text, icon: Icon } = SAVE_STATES[saveState];
+  const { text, rest, icon: Icon } = SAVE_STATES[saveState];
 
   return (
     <div className="flex items-center gap-x-4 border-b border-border bg-card px-4 py-2 max-sm:gap-x-2 max-sm:px-3 sm:flex-wrap sm:px-6">
@@ -46,7 +46,11 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
           )}
         >
           <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", saveState === "saving" && "animate-spin motion-reduce:animate-none")} />
-          {text}
+          <span>
+            {text}
+            {/* No room to say it on a phone, where it is still read out. */}
+            {rest && <span className="max-sm:sr-only">{rest}</span>}
+          </span>
         </p>
       </div>
       <TooltipProvider>
