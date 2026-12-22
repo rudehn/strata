@@ -1,5 +1,9 @@
 # Strata Core Editor Implementation Plan
 
+**Status:** Tasks 1 to 10 are done, and `@rudehn/ui` 0.10.0 is published.
+In Task 11 the image and the workflow are written; pushing, merging and deploying remain.
+The batch and request limits were raised from 5,000 operations and 10 MB to 50,000 and 32 MB, because undoing the deletion of a model at the target size takes about 30,000 operations.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build and deploy version 1 of Strata: create models, and edit their nodes, edges and properties on a fast canvas with autosave and undo.
@@ -113,7 +117,7 @@ type ApplyResult =
   | { ok: true; graph: Graph; effects: Effect[] }
   | { ok: false; error: OperationError };
 
-const operationSchema, batchSchema; // Zod; batchSchema holds 1 to 5,000 operations
+const operationSchema, batchSchema; // Zod; batchSchema holds 1 to 50,000 operations
 const LIMITS = { name: 200, description: 10_000, type: 60, propertyKey: 100, propertyText: 10_000, properties: 100 };
 const DEFAULT_NODE_SIZE = { width: 184, height: 64 };
 const BUILT_IN_TYPES = ["person", "system", "service", "data store", "queue", "external"] as const;
@@ -251,7 +255,7 @@ Settings: `DATABASE_URL`, `ALLOWED_HOSTS` (comma-separated, required), `PORT` (d
 - [ ] **Step 1: Write failing tests** for each row of the table, plus:
   - A `Host` not on the list gets 403; `/api/health` is exempt so the container can check itself.
   - A write with an `Origin` whose host is not on the list, or with `Origin: null`, gets 403. A write with no `Origin` is allowed, because browsers always send one.
-  - A body over 10 MB gets 413. A write that is not `application/json` gets 415.
+  - A body over 32 MB gets 413. A write that is not `application/json` gets 415.
   - An unknown `/api` path gets a JSON 404; any other unknown path gets the web app's `index.html`.
   - Hashed assets are cached forever, `index.html` is not cached, and responses are compressed.
   - Responses carry a content security policy with a hash for the inline theme script and no `unsafe-inline` scripts, `frame-ancestors 'none'`, and `nosniff`.
