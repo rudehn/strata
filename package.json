@@ -16,7 +16,8 @@
     "test": "npm run test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build",
-    "e2e": "npm run build && npm run e2e --workspace @strata/e2e"
+    "e2e": "npm run build && npm run e2e --workspace @strata/e2e",
+    "perf": "npm run build && npm run perf --workspace @strata/e2e"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

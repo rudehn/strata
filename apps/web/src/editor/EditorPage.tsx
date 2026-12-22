@@ -12,6 +12,7 @@ import { Canvas } from "./canvas/Canvas.tsx";
 import { useCommands } from "./canvas/commands.ts";
 import { ConnectDialog } from "./canvas/ConnectDialog.tsx";
 import { DeleteDialog } from "./canvas/DeleteDialog.tsx";
+import { loadLabelFont } from "./canvas/labels.ts";
 import { createUi, EditorContext } from "./canvas/ui.ts";
 import { EditorToolbar } from "./EditorToolbar.tsx";
 import { notices, say } from "./notices.ts";
@@ -24,7 +25,11 @@ export function EditorPage() {
   const editor = useLoad(
     useCallback(async () => {
       const open = findEditor(id);
-      if (!open) return openEditor(await api.getModel(id), api, (message) => say(id, message));
+      if (!open) {
+        // The font names are measured in comes along, so that they are placed once. Without it they still are.
+        const [model] = await Promise.all([api.getModel(id), loadLabelFont().catch(() => {})]);
+        return openEditor(model, api, (message) => say(id, message));
+      }
       void open.getState().refresh();
       return open;
     }, [id]),

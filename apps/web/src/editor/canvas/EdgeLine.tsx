@@ -30,7 +30,7 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
   const whole = selected || focused;
   return (
     <>
-      <path className="react-flow__edge-path" d={path} markerEnd={`url(#${ARROW}${selected ? "-selected" : ""})`} />
+      <path className="react-flow__edge-path" d={path} markerEnd={`url(#${ARROW}${selected || focused ? "-selected" : ""})`} />
       <path className="react-flow__edge-interaction" d={path} fill="none" strokeOpacity={0} strokeWidth={16}>
         {/* For a line too short to carry its name. */}
         {name && <title>{name}</title>}

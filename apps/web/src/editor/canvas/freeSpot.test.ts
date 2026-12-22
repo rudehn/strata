@@ -27,4 +27,15 @@ describe("a free place for a new node", () => {
       taken.push(rect(x, y));
     }
   });
+
+  // Someone presses N in the middle of a model at the size limit, with no room between its cards.
+  it("is found beside a block of ten thousand cards without stalling", { timeout: 2000 }, () => {
+    const taken = Array.from({ length: 10_000 }, (_, i) => rect((i % 100) * 208, Math.floor(i / 100) * 88));
+    const wanted = { x: 50 * 208, y: 50 * 88 };
+
+    const { x, y } = freeSpot(wanted, SIZE, taken);
+
+    expect(taken.filter((other) => near(rect(x, y), other))).toEqual([]);
+    expect(y < 0 || y > 99 * 88 || x < 0 || x > 99 * 208).toBe(true);
+  });
 });

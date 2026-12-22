@@ -1,6 +1,7 @@
-// Where each edge's name goes, so that names keep clear of the cards and of one another.
+// Where each edge's name goes, so that names keep clear of the cards, of one another and of other lines.
 import { edgePath, loopBox, loopHeight, loopMiddle } from "./edgePaths.ts";
-import type { Point, Rect } from "./edgePaths.ts";
+import type { EdgePath, Point, Rect } from "./edgePaths.ts";
+import { Grid, overlaps } from "./grid.ts";
 
 export interface Named {
   id: string;
@@ -37,13 +38,6 @@ const HEAD = 10;
 const STACK = LABEL_HEIGHT + 1;
 // The middle first, then further out on either side.
 const PLACES = [0.5, 0.38, 0.62, 0.28, 0.72, 0.2, 0.8];
-const CELL = 200;
-// Lines are noted as points this far apart, in models with no more edges than this: beyond it that takes too long.
-const DOTS = 12;
-const DOTTED = 2000;
-// Far more points than boxes, so they are looked up by smaller parts of the plane.
-const DOT_CELL = 48;
-
 const FONT = '12px "IBM Plex Sans Variable", sans-serif';
 const measured = new Map<string, number>();
 let context: OffscreenCanvasRenderingContext2D | null | undefined;
@@ -62,48 +56,12 @@ function textWidth(name: string): number {
   return width;
 }
 
+/** Whether names can be measured as they will be drawn. */
+export const hasLabelFont = (): boolean => typeof document === "undefined" || document.fonts?.check(FONT) !== false;
+
 /** Loads the labels' font. Names placed before it came were measured in another, so are to be placed again. */
 export async function loadLabelFont(): Promise<void> {
   await document.fonts?.load(FONT);
-}
-
-/** The boxes taken so far, looked up by the part of the plane they are in. */
-class Taken {
-  readonly #cells = new Map<string, Rect[]>();
-  readonly #size: number;
-
-  /** @param size The side of the squares boxes are looked up by. */
-  constructor(size = CELL) {
-    this.#size = size;
-  }
-
-  *#keys({ x, y, width, height }: Rect) {
-    const size = this.#size;
-    for (let column = Math.floor(x / size); column <= Math.floor((x + width) / size); column++) {
-      for (let row = Math.floor(y / size); row <= Math.floor((y + height) / size); row++) yield `${column} ${row}`;
-    }
-  }
-
-  add(box: Rect): void {
-    for (const key of this.#keys(box)) {
-      const cell = this.#cells.get(key);
-      if (cell) cell.push(box);
-      else this.#cells.set(key, [box]);
-    }
-  }
-
-  /** How much of the box is on top of something, as an area. */
-  covered(box: Rect): number {
-    const near = new Set<Rect>();
-    for (const key of this.#keys(box)) for (const other of this.#cells.get(key) ?? []) near.add(other);
-    let area = 0;
-    for (const other of near) {
-      const across = Math.min(box.x + box.width, other.x + other.width) - Math.max(box.x, other.x);
-      const down = Math.min(box.y + box.height, other.y + other.height) - Math.max(box.y, other.y);
-      if (across > 0 && down > 0) area += across * down;
-    }
-    return area;
-  }
 }
 
 const boxAt = ({ x, y, width, lines }: Label): Rect => ({
@@ -133,109 +91,407 @@ function headBox(end: Point, before: Point): Rect {
   return { x: x - HEAD / 2, y: y - HEAD / 2, width: HEAD, height: HEAD };
 }
 
+// The side of the squares things are looked up by.
+const CELL = 128;
+// How many straight pieces a curved line is taken to be.
+const PIECES = 8;
+// What crossing a line costs, for each unit of its length under a name: about what a stroke of it covers.
+const STROKE = 4 / 3;
+
+/** What is known of one edge: where its line runs, and where its name went. */
+interface Line {
+  edge: Named;
+  source: Rect;
+  target: Rect;
+  /** For a self-edge, how many loops its node has. */
+  loops: number;
+  /** Absent for a self-edge. */
+  path: EdgePath | null;
+  /** The line as straight pieces, for names beside other lines to keep off. */
+  points: Point[];
+  /** What no name is to hide: the arrowhead, and for the outermost loop of a node, the loops. */
+  head: Rect;
+  loop: Rect | null;
+  /** All of it, and room round it for its name. */
+  bounds: Rect;
+  cells: number[];
+  label?: Label;
+  labelCells?: number[];
+  /** Which of the places there were for the name it took. */
+  choice?: number;
+  /** Whether the name is on top of nothing. */
+  clear: boolean;
+}
+
+const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+/** How much of the line from a to b is in the box. */
+function inside(box: Rect, a: Point, b: Point): number {
+  let [from, to] = [0, 1];
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  for (const [p, q] of [
+    [-dx, a.x - box.x],
+    [dx, box.x + box.width - a.x],
+    [-dy, a.y - box.y],
+    [dy, box.y + box.height - a.y],
+  ] as const) {
+    if (p === 0) {
+      if (q < 0) return 0;
+    } else if (p < 0) from = Math.max(from, q / p);
+    else to = Math.min(to, q / p);
+  }
+  return to > from ? (to - from) * Math.hypot(dx, dy) : 0;
+}
+
+/** The length of a line's pieces in the box, a little more of it than the box holds. */
+function crossing(box: Rect, points: readonly Point[]): number {
+  const wider = { x: box.x - 2, y: box.y - 2, width: box.width + 4, height: box.height + 4 };
+  let length = 0;
+  for (let i = 1; i < points.length; i++) length += inside(wider, points[i - 1]!, points[i]!);
+  return length;
+}
+
+function area(a: Rect, b: Rect): number {
+  const across = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const down = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return across > 0 && down > 0 ? across * down : 0;
+}
+
+/** A place a name could take. */
+interface Candidate {
+  label: Label;
+  /** Beside its line rather than on it, where another line would be in the way. */
+  beside: boolean;
+}
+
+/** The places for a name along a line, the best first. */
+function candidates({ edge, source, loops, path }: Line): Candidate[] {
+  const { name, offset } = edge;
+  const full = textWidth(name) + PADDING;
+  if (!path) {
+    // Above the outermost loop of its node, or where that is taken, to one side.
+    const y = source.y - loopHeight(loops - 1) - STACK * (loops - offset) + LABEL_HEIGHT / 2 - 1;
+    const width = Math.min(WIDEST, full);
+    return [0, 1, -1].map((side) => ({
+      label: { x: loopMiddle(source) + (side * width) / 2, y, width, lines: 1 },
+      beside: true,
+    }));
+  }
+  const inline = Math.min(room(path.chord), full);
+  const { x: across, y: down } = path.chord;
+  const length = Math.hypot(across, down);
+  const flat = Math.abs(down) / (length || 1);
+  // A short line has no room for much on it, but beside it a name can take more.
+  const level = flat <= LEVEL;
+  const steep = Math.abs(across) / (length || 1) <= LEVEL;
+  const widest = Math.min(WIDEST, full);
+  const beside = level ? Math.min(widest, Math.floor(length)) : steep ? widest : 0;
+
+  const on = inline < NARROWEST ? [] : [{ width: inline, dx: 0, dy: 0, lines: linesFor(name, inline) }];
+  // A shorter form of a long name may fit where the whole of it does not.
+  if (inline > 96) on.push({ width: 96, dx: 0, dy: 0, lines: linesFor(name, 96) });
+  const off = [];
+  if (beside >= NARROWEST) {
+    const lines = linesFor(name, beside);
+    const height = LABEL_HEIGHT * lines;
+    // Far enough that a sloping line stays clear of the whole width of the name, or of its height.
+    const aside = level
+      ? { dx: 0, dy: height / 2 + CLEAR + (Math.abs(down / across) * beside) / 2 }
+      : { dx: beside / 2 + CLEAR + (Math.abs(across / down) * height) / 2, dy: 0 };
+    for (const side of [-1, 1]) off.push({ width: beside, dx: aside.dx * side, dy: aside.dy * side, lines });
+  }
+  // On the line, unless that would cut it short and beside it would cut less. Either is better than on top of
+  // something.
+  const places = beside > inline && inline < full ? [...off, ...on] : [...on, ...off];
+  return places.flatMap(({ width, dx, dy, lines }) =>
+    PLACES.map((t) => {
+      const point = path.at(t);
+      return { label: { x: point.x + dx, y: point.y + dy, width, lines }, beside: dx !== 0 || dy !== 0 };
+    }),
+  );
+}
+
+const NONE: ReadonlyMap<string, Label> = new Map();
+
 /**
- * Loops are named first, above the outermost of their node's. The rest follow in id order, each at the first place
- * along its line where it covers nothing, or else where it covers least. The same input gives the same answer, and
- * a node that moves disturbs only the names it comes near.
+ * Places names, and keeps what it has worked out, so that a change costs no more than what is near it. A name is given
+ * the first place along its line where it covers nothing, or else where it covers least, and keeps that place for as
+ * long as it still covers nothing there. So a change disturbs only the names it comes near.
  */
-export function placeLabels(nodes: ReadonlyMap<string, Rect>, edges: readonly Named[]): Map<string, Label> {
-  const labels = new Map<string, Label>();
-  const taken = new Taken();
-  for (const node of nodes.values()) taken.add(node);
-  const named = edges.filter(({ name }) => name !== "").sort((a, b) => (a.id < b.id ? -1 : 1));
+export class Labeller {
+  readonly #boxes = new Map<string, Rect>();
+  readonly #lines = new Map<string, Line>();
+  /** The lines that end on each node. */
+  readonly #ends = new Map<string, Set<Line>>();
+  /** The edges last looked over, whose lines these are. */
+  #edges?: readonly Named[];
+  readonly #nodeGrid = new Grid<string>(CELL);
+  readonly #lineGrid = new Grid<Line>(CELL);
+  readonly #labelGrid = new Grid<Line>(CELL);
+  /** Named edges whose names are to be placed once they are in view. */
+  readonly #pending = new Set<Line>();
+  #placed = new Map<string, Label>();
+  // Whether that has been given out, and so is to be copied before it is changed.
+  #given = false;
+  // What has come and gone since names were last looked over.
+  #come: { box?: Rect; line?: Line }[] = [];
+  #gone: Rect[] = [];
 
-  const loops = new Map<string, number>();
-  for (const { sourceId, targetId, offset } of edges) {
-    if (sourceId === targetId) loops.set(sourceId, Math.max(loops.get(sourceId) ?? 0, offset + 1));
+  /**
+   * @param edges The same array as last time where no edge has changed, which saves looking at each of them.
+   * @param view What is to be read, in the model's coordinates: names are placed for the lines that come into it. Null
+   * where the model is too small on screen for any name to be read.
+   * @returns where each name goes, the same map as last time if none has moved.
+   */
+  update(nodes: ReadonlyMap<string, Rect>, edges: readonly Named[], view: Rect | null): ReadonlyMap<string, Label> {
+    const moved = this.#takeNodes(nodes);
+    // A node that is new or gone may bring a line with it, or take one, which only a look at every edge finds.
+    if (edges === this.#edges && moved.every((id) => this.#ends.has(id) && nodes.has(id))) this.#followNodes(moved);
+    else this.#takeEdges(edges);
+    this.#edges = edges;
+    this.#disturb();
+    if (!view) return NONE;
+    this.#place(view);
+    this.#given = true;
+    return this.#placed;
   }
-  for (const { id, sourceId, targetId, name, offset } of named) {
-    const node = nodes.get(sourceId);
-    if (sourceId !== targetId || !node) continue;
-    const count = loops.get(sourceId)!;
-    const above = node.y - loopHeight(count - 1) - STACK * (count - offset) + LABEL_HEIGHT / 2 - 1;
-    const width = Math.min(WIDEST, textWidth(name) + PADDING);
-    const label: Label = { x: loopMiddle(node), y: above, width, lines: 1 };
-    labels.set(id, label);
-    taken.add(boxAt(label));
+
+  /** The names placed, ready to be changed. */
+  #writable(): Map<string, Label> {
+    if (this.#given) this.#placed = new Map(this.#placed);
+    this.#given = false;
+    return this.#placed;
   }
-  // What no name is to hide: the loops themselves, and where each line ends.
-  for (const [id, count] of loops) {
-    const node = nodes.get(id);
-    if (node) taken.add(loopBox(node, count - 1));
+
+  /** @returns the ids of the nodes that have come, gone or changed. */
+  #takeNodes(nodes: ReadonlyMap<string, Rect>): string[] {
+    const changed: string[] = [];
+    const drop = (id: string, box: Rect) => {
+      this.#nodeGrid.remove(this.#nodeGrid.cells(box), id);
+      this.#gone.push(box);
+    };
+    for (const [id, box] of nodes) {
+      const last = this.#boxes.get(id);
+      if (last && sameRect(last, box)) continue;
+      if (last) drop(id, last);
+      this.#boxes.set(id, box);
+      this.#nodeGrid.add(this.#nodeGrid.cells(box), id);
+      this.#come.push({ box });
+      changed.push(id);
+    }
+    for (const [id, box] of this.#boxes) {
+      if (nodes.has(id)) continue;
+      drop(id, box);
+      this.#boxes.delete(id);
+      changed.push(id);
+    }
+    return changed;
   }
-  for (const { sourceId, targetId, offset } of edges) {
-    const [source, target] = [nodes.get(sourceId), nodes.get(targetId)];
-    if (sourceId === targetId || !source || !target) continue;
-    const path = edgePath(source, target, offset);
-    taken.add(headBox(path.end, path.at(0.9)));
+
+  #unlabel(line: Line): void {
+    if (line.labelCells) this.#labelGrid.remove(line.labelCells, line);
+    line.labelCells = undefined;
+    if (this.#placed.has(line.edge.id)) this.#writable().delete(line.edge.id);
   }
-  // And where the other lines run, which a name beside its own line could be taken to belong to.
-  const strokes = new Taken(DOT_CELL);
-  if (edges.length <= DOTTED) {
+
+  #drop(line: Line): void {
+    this.#lineGrid.remove(line.cells, line);
+    this.#ends.get(line.edge.sourceId)?.delete(line);
+    this.#ends.get(line.edge.targetId)?.delete(line);
+    this.#pending.delete(line);
+    this.#lines.delete(line.edge.id);
+    this.#gone.push(line.bounds);
+    this.#unlabel(line);
+  }
+
+  /** Makes the line of an edge anew if its ends or its place among others have changed. */
+  #takeEdge(edge: Named, loops: number): void {
+    const { id, sourceId, targetId, name, offset } = edge;
+    const last = this.#lines.get(id);
+    const [source, target] = [this.#boxes.get(sourceId), this.#boxes.get(targetId)];
+    if (!source || !target) {
+      if (last) this.#drop(last);
+      return;
+    }
+    const unmoved =
+      last &&
+      last.edge.offset === offset &&
+      last.edge.sourceId === sourceId &&
+      last.edge.targetId === targetId &&
+      last.loops === loops &&
+      sameRect(last.source, source) &&
+      sameRect(last.target, target);
+    if (unmoved && last.edge.name === name) return;
+    if (unmoved) {
+      last.edge = edge;
+      last.choice = undefined;
+      if (name === "") this.#pending.delete(last);
+      else this.#pending.add(last);
+      this.#unlabel(last);
+      return;
+    }
+    if (last) this.#drop(last);
+    const line = this.#line(edge, source, target, loops);
+    line.choice = last?.choice;
+    this.#lines.set(id, line);
+    for (const end of [sourceId, targetId]) {
+      const lines = this.#ends.get(end);
+      if (lines) lines.add(line);
+      else this.#ends.set(end, new Set([line]));
+    }
+    this.#lineGrid.add(line.cells, line);
+    this.#come.push({ line });
+    if (name !== "") this.#pending.add(line);
+  }
+
+  #takeEdges(edges: readonly Named[]): void {
+    const loops = new Map<string, number>();
     for (const { sourceId, targetId, offset } of edges) {
-      const [source, target] = [nodes.get(sourceId), nodes.get(targetId)];
-      if (sourceId === targetId || !source || !target) continue;
-      const { at, chord } = edgePath(source, target, offset);
-      const dots = Math.ceil(Math.hypot(chord.x, chord.y) / DOTS);
-      for (let i = 0; i <= dots; i++) {
-        const { x, y } = at(i / (dots || 1));
-        strokes.add({ x: x - 2, y: y - 2, width: 4, height: 4 });
-      }
+      if (sourceId === targetId) loops.set(sourceId, Math.max(loops.get(sourceId) ?? 0, offset + 1));
     }
+    const seen = new Set<string>();
+    for (const edge of edges) {
+      seen.add(edge.id);
+      this.#takeEdge(edge, edge.sourceId === edge.targetId ? loops.get(edge.sourceId)! : 0);
+    }
+    for (const line of this.#lines.values()) if (!seen.has(line.edge.id)) this.#drop(line);
   }
 
-  for (const { id, sourceId, targetId, name, offset } of named) {
-    const [source, target] = [nodes.get(sourceId), nodes.get(targetId)];
-    if (sourceId === targetId || !source || !target) continue;
-    const path = edgePath(source, target, offset);
-    const full = textWidth(name) + PADDING;
-    const inline = Math.min(room(path.chord), full);
-    const { x: across, y: down } = path.chord;
-    const length = Math.hypot(across, down);
-    const flat = Math.abs(down) / (length || 1);
-    // A short line has no room for much on it, but beside it a name can take more.
-    const level = flat <= LEVEL;
-    const steep = Math.abs(across) / (length || 1) <= LEVEL;
-    const widest = Math.min(WIDEST, full);
-    const beside = level ? Math.min(widest, Math.floor(length)) : steep ? widest : 0;
+  /** The same edges with some nodes moved: only the lines ending on those are looked at. */
+  #followNodes(moved: readonly string[]): void {
+    const theirs = new Set(moved.flatMap((id) => [...(this.#ends.get(id) ?? [])]));
+    for (const line of theirs) this.#takeEdge(line.edge, line.loops);
+  }
 
-    const on = inline < NARROWEST ? [] : [{ width: inline, dx: 0, dy: 0, lines: linesFor(name, inline) }];
-    // A shorter form of a long name may fit where the whole of it does not.
-    if (inline > 96) on.push({ width: 96, dx: 0, dy: 0, lines: linesFor(name, 96) });
-    const off = [];
-    if (beside >= NARROWEST) {
-      const lines = linesFor(name, beside);
-      const height = LABEL_HEIGHT * lines;
-      // Far enough that a sloping line stays clear of the whole width of the name, or of its height.
-      const aside = level
-        ? { dx: 0, dy: height / 2 + CLEAR + (Math.abs(down / across) * beside) / 2 }
-        : { dx: beside / 2 + CLEAR + (Math.abs(across / down) * height) / 2, dy: 0 };
-      for (const side of [-1, 1]) off.push({ width: beside, dx: aside.dx * side, dy: aside.dy * side, lines });
+  #line(edge: Named, source: Rect, target: Rect, loops: number): Line {
+    let path: EdgePath | null = null;
+    let loop: Rect | null = null;
+    let points: Point[] = [];
+    let head: Rect;
+    let bounds: Rect;
+    if (edge.sourceId === edge.targetId) {
+      const own = edgePath(source, target, edge.offset, true);
+      head = headBox(own.end, { x: own.end.x, y: own.end.y - 1 });
+      if (edge.offset === loops - 1) loop = loopBox(source, loops - 1);
+      const outer = loopBox(source, loops - 1);
+      const top = outer.y - STACK * (loops + 1);
+      bounds = { x: outer.x - WIDEST, y: top, width: outer.width + WIDEST * 2, height: source.y - top };
+    } else {
+      path = edgePath(source, target, edge.offset);
+      const { at } = path;
+      points = edge.offset === 0 ? [at(0), at(1)] : Array.from({ length: PIECES + 1 }, (_, i) => at(i / PIECES));
+      head = headBox(path.end, at(0.9));
+      const xs = points.map(({ x }) => x);
+      const ys = points.map(({ y }) => y);
+      const [left, top] = [Math.min(...xs), Math.min(...ys)];
+      // A name beside it stands out by as much as half its own width.
+      bounds = {
+        x: left - WIDEST,
+        y: top - LABEL_HEIGHT * 3,
+        width: Math.max(...xs) - left + WIDEST * 2,
+        height: Math.max(...ys) - top + LABEL_HEIGHT * 6,
+      };
     }
-    // On the line, unless that would cut it short and beside it would cut less. Either is better than on top of
-    // something.
-    const places = beside > inline && inline < full ? [...off, ...on] : [...on, ...off];
+    const cells = new Set(this.#lineGrid.along(points));
+    for (const box of loop ? [head, loop] : [head]) for (const key of this.#lineGrid.cells(box)) cells.add(key);
+    return { edge, source, target, loops, path, points, head, loop, bounds, cells: [...cells], clear: true };
+  }
+
+  /** Marks the names that what has come or gone bears on. */
+  #disturb(): void {
+    // A model read for the first time has no names yet to disturb.
+    if (this.#placed.size > 0) {
+      const again = (line: Line) => {
+        this.#pending.add(line);
+      };
+      for (const { box, line } of this.#come) {
+        for (const solid of line ? (line.loop ? [line.head, line.loop] : [line.head]) : [box!]) {
+          for (const other of this.#labelGrid.near(solid)) {
+            if (other !== line && overlaps(boxAt(other.label!), solid)) again(other);
+          }
+        }
+        if (!line || line.points.length === 0) continue;
+        for (const key of this.#labelGrid.along(line.points)) {
+          for (const other of this.#labelGrid.at(key)) {
+            // One on its own line is plainly that line's, whatever else passes under it.
+            if (other !== line && other.path && crossing(boxAt(other.label!), line.points) > 0) again(other);
+          }
+        }
+      }
+      // A name that had to cover something may not have to any more.
+      for (const gone of this.#gone) {
+        for (const other of this.#labelGrid.near(gone)) if (!other.clear) again(other);
+      }
+    }
+    this.#come = [];
+    this.#gone = [];
+  }
+
+  /** What a name there would hide, or could be taken for part of. */
+  #cost(line: Line, { label, beside }: Candidate, limit: number): number {
+    const box = boxAt(label);
+    let covered = 0;
+    for (const id of this.#nodeGrid.near(box)) covered += area(box, this.#boxes.get(id)!);
+    for (const other of this.#labelGrid.near(box)) covered += area(box, boxAt(other.label!));
+    const lines = this.#lineGrid.near(box);
+    for (const { head, loop } of lines) covered += area(box, head) + (loop ? area(box, loop) : 0);
+    // Hiding something is far worse than crossing a line.
+    let cost = covered * 100;
+    // Looked for only where it could still make the difference.
+    if (cost < limit && beside) {
+      for (const other of lines) if (other !== line) cost += crossing(box, other.points) * STROKE;
+    }
+    return cost;
+  }
+
+  #put(line: Line): void {
+    const places = candidates(line);
+    // Where there is no room for a name, its place is still wanted, to show it whole when picked.
     if (places.length === 0) {
-      labels.set(id, { x: path.labelX, y: path.labelY, width: 0, lines: 1 });
-      continue;
+      const { labelX: x, labelY: y } = line.path!;
+      line.label = { x, y, width: 0, lines: 1 };
+      line.clear = true;
+      this.#writable().set(line.edge.id, line.label);
+      return;
     }
-    let best: Label | undefined;
-    let least = Infinity;
-    for (const { width, dx, dy, lines } of places) {
-      for (const t of PLACES) {
-        const point = path.at(t);
-        const label: Label = { x: point.x + dx, y: point.y + dy, width, lines };
-        // Hiding something is far worse than crossing a line. A name on its line is plainly that line's.
-        let covered = taken.covered(boxAt(label)) * 100;
-        // Looked for only where it could still make the difference.
-        if (covered < least && (dx !== 0 || dy !== 0)) covered += strokes.covered(boxAt(label));
-        if (covered < least) [best, least] = [label, covered];
-        if (covered === 0) break;
+    let best = line.choice !== undefined && line.choice < places.length ? line.choice : -1;
+    let least = best < 0 ? Infinity : this.#cost(line, places[best]!, Infinity);
+    if (least > 0) {
+      best = -1;
+      least = Infinity;
+      for (const [index, place] of places.entries()) {
+        const cost = this.#cost(line, place, least);
+        if (cost < least) [best, least] = [index, cost];
+        if (cost === 0) break;
       }
-      if (least === 0) break;
     }
-    labels.set(id, best!);
-    taken.add(boxAt(best!));
+    line.choice = best;
+    line.label = places[best]!.label;
+    line.clear = least === 0;
+    line.labelCells = this.#labelGrid.cells(boxAt(line.label));
+    this.#labelGrid.add(line.labelCells, line);
+    this.#writable().set(line.edge.id, line.label);
   }
-  return labels;
+
+  #place(view: Rect): void {
+    const due: Line[] = [];
+    for (const line of this.#pending) {
+      // Out of view, what it had is out of date.
+      this.#unlabel(line);
+      if (overlaps(line.bounds, view)) due.push(line);
+    }
+    // Loops first, whose names have the least choice, and then by id.
+    due.sort((a, b) => Number(!!a.path) - Number(!!b.path) || (a.edge.id < b.edge.id ? -1 : 1));
+    for (const line of due) {
+      this.#pending.delete(line);
+      this.#put(line);
+    }
+  }
+}
+
+const EVERYWHERE: Rect = { x: -1e12, y: -1e12, width: 2e12, height: 2e12 };
+
+/** Every name, placed at once. The same input gives the same answer. */
+export function placeLabels(nodes: ReadonlyMap<string, Rect>, edges: readonly Named[]): Map<string, Label> {
+  return new Map(new Labeller().update(nodes, edges, EVERYWHERE));
 }

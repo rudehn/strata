@@ -1,0 +1,74 @@
+// Made-up models of a given size, the same every time.
+import type { Operation, Properties } from "@strata/core";
+
+const TYPES = ["person", "system", "service", "data store", "queue", "external", "cache"];
+const PARTS = ["Order", "Billing", "Search", "Catalog", "Session", "Report", "Mail", "Stock", "Price", "Audit"];
+const KINDS = ["API", "worker", "store", "queue", "gateway", "job", "index", "feed"];
+const VERBS = ["calls", "reads", "writes to", "publishes to", "follows", "asks"];
+
+/** A repeatable stream of numbers from 0 up to 1. */
+function random(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export const idOf = (kind: "node" | "edge", index: number): string =>
+  `00000000-0000-4000-${kind === "node" ? "8000" : "9000"}-${index.toString(16).padStart(12, "0")}`;
+
+const COLUMN = 256;
+const ROW = 128;
+
+/**
+ * Nodes in a grid about as wide as a screen is, joined mostly to their neighbours as a real architecture is, with now
+ * and then a connection across it. Two connections in three are named.
+ */
+export function seeded(nodes: number, edges: number): Operation[] {
+  const next = random(nodes * 31 + edges);
+  const pick = <T>(all: readonly T[]) => all[Math.floor(next() * all.length)]!;
+  const columns = Math.ceil(Math.sqrt(nodes * 0.8));
+  const operations: Operation[] = [];
+  for (let i = 0; i < nodes; i++) {
+    const properties: Properties = {
+      team: { kind: "text", value: pick(PARTS).toLowerCase() },
+      replicas: { kind: "number", value: 1 + Math.floor(next() * 4) },
+    };
+    operations.push({
+      op: "addNode",
+      node: {
+        id: idOf("node", i),
+        parentId: null,
+        type: pick(TYPES),
+        name: `${pick(PARTS)} ${pick(KINDS)} ${i}`,
+        description: "",
+        properties,
+        x: (i % columns) * COLUMN,
+        y: Math.floor(i / columns) * ROW,
+        width: 184,
+        height: 64,
+      },
+    });
+  }
+  for (let i = 0; i < edges; i++) {
+    const source = i % nodes;
+    const near = [1, -1, columns, -columns, columns + 1, columns - 1, 2, 2 * columns];
+    let target = source + pick(near);
+    if (target < 0 || target >= nodes || next() < 0.02) target = Math.floor(next() * nodes);
+    operations.push({
+      op: "addEdge",
+      edge: {
+        id: idOf("edge", i),
+        sourceId: idOf("node", source),
+        targetId: idOf("node", target),
+        type: "",
+        name: next() < 2 / 3 ? pick(VERBS) : "",
+        properties: {},
+      },
+    });
+  }
+  return operations;
+}

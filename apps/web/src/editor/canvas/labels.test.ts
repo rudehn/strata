@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { edgePath } from "./edgePaths.ts";
 import type { Rect } from "./edgePaths.ts";
-import { LABEL_HEIGHT, placeLabels } from "./labels.ts";
+import { LABEL_HEIGHT, Labeller, placeLabels } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
 
 const rect = (x: number, y: number): Rect => ({ x, y, width: 184, height: 64 });
@@ -130,5 +130,72 @@ describe("a name beside its line", () => {
     // It is beside its own line, not on it.
     expect(box.x).toBeGreaterThan(92);
     expect(on).toEqual([]);
+  });
+});
+
+describe("after a change", () => {
+  const VIEW = { x: -5000, y: -5000, width: 10_000, height: 10_000 };
+  // Two rows of pairs, far apart.
+  const nodes = () =>
+    new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(500, 0)],
+      ["c", rect(0, 1000)],
+      ["d", rect(500, 1000)],
+    ]);
+  const edges = [named("1", "a", "b", "reads"), named("2", "c", "d", "writes")];
+  const moved = (at: Map<string, Rect>, id: string, x: number, y: number) => new Map(at).set(id, rect(x, y));
+
+  it("only the names near it are placed again", () => {
+    const labeller = new Labeller();
+    const before = labeller.update(nodes(), edges, VIEW);
+
+    const after = labeller.update(moved(nodes(), "b", 600, 40), edges, VIEW);
+
+    expect(after.get("2")).toBe(before.get("2"));
+    expect(after.get("1")).not.toEqual(before.get("1"));
+  });
+
+  it("moves a name out from under a node that lands on it", () => {
+    const labeller = new Labeller();
+    const all = nodes().set("e", rect(2000, 2000));
+    const label = labeller.update(all, edges, VIEW).get("1")!;
+
+    // Onto the name, from above the line.
+    const after = moved(all, "e", label.x - 92, label.y - 64);
+    const labels = new Map(labeller.update(after, edges, VIEW));
+
+    expect(clashes(after, labels)).toEqual([]);
+    expect(labels.get("1")).not.toEqual(label);
+  });
+
+  it("keeps a name where it is while that still covers nothing, so it does not jump", () => {
+    const labeller = new Labeller();
+    // Pushed along its line by a card, which then goes.
+    const blocked = nodes().set("e", rect(250, 0));
+    const pushed = labeller.update(blocked, edges, VIEW).get("1")!;
+    expect(pushed).not.toEqual(placeLabels(nodes(), edges).get("1"));
+
+    const freed = labeller.update(moved(blocked, "e", 2000, 2000), edges, VIEW);
+
+    expect(freed.get("1")).toEqual(pushed);
+  });
+
+  it("places names as their lines come into view, and none where nothing can be read", () => {
+    const labeller = new Labeller();
+    const top = { x: -100, y: -100, width: 900, height: 300 };
+
+    expect([...labeller.update(nodes(), edges, top).keys()]).toEqual(["1"]);
+    expect(labeller.update(nodes(), edges, null).size).toBe(0);
+    expect([...labeller.update(nodes(), edges, VIEW).keys()].sort()).toEqual(["1", "2"]);
+  });
+
+  it("places a new edge's name and forgets one that has gone", () => {
+    const labeller = new Labeller();
+    labeller.update(nodes(), edges, VIEW);
+
+    const labels = labeller.update(nodes(), [edges[1]!, named("3", "a", "c", "asks")], VIEW);
+
+    expect([...labels.keys()].sort()).toEqual(["2", "3"]);
   });
 });

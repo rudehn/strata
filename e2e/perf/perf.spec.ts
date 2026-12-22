@@ -1,0 +1,274 @@
+// How fast the editor is, on seeded models, against the built app. Run with `npm run perf`, on a quiet machine.
+import { randomUUID } from "node:crypto";
+import os from "node:os";
+import type { Operation } from "@strata/core";
+import type { CDPSession, Page } from "@playwright/test";
+import { expect, test } from "../fixtures.ts";
+import { idOf, seeded } from "./seed.ts";
+
+// For a machine slower than the one the limits were set on.
+const SLACK = Number(process.env.PERF_SLACK ?? 1);
+const RUNS = 5;
+
+const results: string[] = [];
+const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
+const median = (values: number[]) => sorted(values)[Math.floor(values.length / 2)]!;
+const percentile = (values: number[], p: number) => sorted(values)[Math.ceil(values.length * p) - 1]!;
+const ms = (value: number) => `${value < 10 ? value.toFixed(1) : Math.round(value)} ms`;
+
+function record(what: string, values: number[], unit: (value: number) => string = ms): void {
+  const line = `${what}: median ${unit(median(values))}, ${unit(sorted(values)[0]!)} to ${unit(sorted(values).at(-1)!)} (${values.length} runs)`;
+  results.push(line);
+  console.log(line);
+}
+
+test.beforeAll(async ({ browser }) => {
+  const page = await browser.newPage();
+  const renderer = await page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl");
+    const info = gl?.getExtension("WEBGL_debug_renderer_info");
+    return info ? String(gl!.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "unknown";
+  });
+  await page.close();
+  console.log(`${os.cpus()[0]!.model}, ${os.cpus().length} cores, load ${os.loadavg()[0]!.toFixed(1)}; ${renderer}`);
+});
+
+/** From when the server began to answer with the model to the first frame that shows the whole of it. */
+async function open(page: Page, id: string, nodes: number, edges: number): Promise<number> {
+  await page.addInitScript(
+    ({ nodes, edges }) => {
+      const drawn = () =>
+        document.getElementsByClassName("react-flow__node").length >= nodes &&
+        document.getElementsByClassName("react-flow__edge").length >= edges;
+      const look = () => {
+        if (!drawn()) return requestAnimationFrame(look);
+        // The frame after the one they were found in has them on the screen.
+        requestAnimationFrame(() => setTimeout(() => ((window as { painted?: number }).painted = performance.now())));
+      };
+      requestAnimationFrame(look);
+    },
+    { nodes, edges },
+  );
+  await page.goto(`/models/${id}`);
+  await page.waitForFunction(() => (window as { painted?: number }).painted !== undefined, null, { timeout: 120_000 });
+  return page.evaluate((id) => {
+    const [answer] = performance.getEntriesByType("resource").filter(({ name }) => name.endsWith(`/api/models/${id}`));
+    return (window as unknown as { painted: number }).painted - (answer as PerformanceResourceTiming).responseStart;
+  }, id);
+}
+
+/** The time between frames while something is done to the page. */
+async function framesDuring(page: Page, act: () => Promise<void>): Promise<number[]> {
+  await page.evaluate(() => {
+    const state = window as unknown as { frames: number[]; counting: boolean };
+    state.frames = [];
+    state.counting = true;
+    let last: number | undefined;
+    const count = (now: number) => {
+      if (last !== undefined) state.frames.push(now - last);
+      last = now;
+      if (state.counting) requestAnimationFrame(count);
+    };
+    requestAnimationFrame(count);
+  });
+  await act();
+  return page.evaluate(() => {
+    const state = window as unknown as { frames: number[]; counting: boolean };
+    state.counting = false;
+    return state.frames;
+  });
+}
+
+const rest = (page: Page, wait = 8) => page.waitForTimeout(wait);
+
+/** Drags from one point to another and back, a move to a frame. */
+async function drag(page: Page, from: { x: number; y: number }, by: { x: number; y: number }): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let step = 1; step <= 60; step++) {
+    const part = step <= 30 ? step / 30 : (60 - step) / 30;
+    await page.mouse.move(from.x + by.x * part, from.y + by.y * part);
+    await rest(page);
+  }
+  await page.mouse.up();
+}
+
+/** A point of the canvas with nothing on it. */
+async function emptyPoint(page: Page): Promise<{ x: number; y: number }> {
+  return page.evaluate(() => {
+    const box = document.querySelector(".react-flow")!.getBoundingClientRect();
+    for (let y = box.top + 8; y < box.bottom; y += 8) {
+      for (let x = box.left + 8; x < box.right; x += 8) {
+        const under = document.elementFromPoint(x, y)!;
+        if (under.classList.contains("react-flow__pane")) return { x, y };
+      }
+    }
+    throw new Error("The canvas is covered everywhere.");
+  });
+}
+
+async function wheel(page: Page, steps: number, delta: number): Promise<void> {
+  const box = (await page.locator(".react-flow").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let step = 0; step < steps; step++) {
+    await page.mouse.wheel(0, delta);
+    await rest(page);
+  }
+}
+
+async function frames(page: Page, what: string, act: () => Promise<void>): Promise<number> {
+  const p95: number[] = [];
+  const medians: number[] = [];
+  const slow: number[] = [];
+  for (let run = 0; run < RUNS; run++) {
+    const taken = await framesDuring(page, act);
+    p95.push(percentile(taken, 0.95));
+    medians.push(median(taken));
+    slow.push((taken.filter((frame) => frame > 20).length / taken.length) * 100);
+  }
+  record(`${what}, median frame`, medians);
+  record(`${what}, 95th percentile frame`, p95);
+  record(`${what}, frames over 20 ms`, slow, (value) => `${value.toFixed(1)}%`);
+  return median(p95);
+}
+
+/**
+ * From a key going down, or a button lifting, to the frame that shows what it did. Also how long the page was then
+ * too busy to answer, which is where saving and placing names would show.
+ */
+async function toScreen(page: Page, type: "keydown" | "pointerup", act: () => Promise<void>): Promise<number> {
+  await page.evaluate((type) => {
+    const state = window as unknown as { shown?: number };
+    delete state.shown;
+    window.addEventListener(
+      type,
+      (event) => requestAnimationFrame(() => setTimeout(() => (state.shown = performance.now() - event.timeStamp))),
+      { capture: true, once: true },
+    );
+  }, type);
+  await act();
+  await page.waitForFunction(() => (window as { shown?: number }).shown !== undefined, null, { timeout: 60_000 });
+  return page.evaluate(() => (window as unknown as { shown: number }).shown);
+}
+
+const saved = (page: Page) => expect(page.getByRole("main").getByRole("status")).toHaveText("Saved", { timeout: 60_000 });
+
+async function heap(cdp: CDPSession): Promise<number> {
+  await cdp.send("HeapProfiler.collectGarbage");
+  const { usedSize } = (await cdp.send("Runtime.getHeapUsage")) as { usedSize: number };
+  return usedSize / 1024 / 1024;
+}
+
+/** Keys and drops, each timed to the screen. */
+async function edits(page: Page, what: string): Promise<number[]> {
+  const times: Record<string, number[]> = {};
+  const note = (name: string, value: number) => (times[name] ??= []).push(value);
+  // A node near the middle of what is in view, which is picked first.
+  const middle = await page.evaluate(() => {
+    const view = document.querySelector(".react-flow")!.getBoundingClientRect();
+    const off = (element: Element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return Math.hypot(x + width / 2 - view.x - view.width / 2, y + height / 2 - view.y - view.height / 2);
+    };
+    return [...document.querySelectorAll<HTMLElement>(".react-flow__node")].sort((a, b) => off(a) - off(b))[0]!.dataset.id;
+  });
+  const target = page.locator(`.react-flow__node[data-id="${middle}"]`);
+  await target.click();
+  // The panel has opened, and moved the view if it had to.
+  await page.waitForTimeout(1000);
+  for (let run = 0; run < RUNS; run++) {
+    const box = (await target.boundingBox())!;
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 24, from.y + 24, { steps: 5 });
+    note("a drop", await toScreen(page, "pointerup", () => page.mouse.up()));
+    await saved(page);
+    note("Cmd+Z, undoing it", await toScreen(page, "keydown", () => page.keyboard.press("ControlOrMeta+z")));
+    await saved(page);
+    note("an arrow key", await toScreen(page, "keydown", () => page.keyboard.press("ArrowRight")));
+    // A held arrow is one change, made after a pause.
+    await page.waitForTimeout(800);
+    await saved(page);
+  }
+  // Last, as a new node may be put far off, where there is room, and the view goes with it.
+  for (let run = 0; run < RUNS; run++) {
+    note("N, adding a node", await toScreen(page, "keydown", () => page.keyboard.press("n")));
+    await page.keyboard.type("Added");
+    note("Enter, naming it", await toScreen(page, "keydown", () => page.keyboard.press("Enter")));
+    await saved(page);
+    note("Delete, removing it", await toScreen(page, "keydown", () => page.keyboard.press("Delete")));
+    await saved(page);
+  }
+  for (const [name, values] of Object.entries(times)) record(`${what}, ${name} to screen`, values);
+  return Object.values(times).map(median);
+}
+
+test("500 nodes and 1,000 edges, all in view", async ({ page, seed }) => {
+  const { id } = await seed.model("Five hundred");
+  await seed.change(id, seeded(500, 1000));
+
+  const opened: number[] = [];
+  for (let run = 0; run < RUNS; run++) {
+    const tab = run === 0 ? page : await page.context().newPage();
+    opened.push(await open(tab, id, 500, 1000));
+    if (run > 0) await tab.close();
+  }
+  record("500 nodes, response start to painted", opened);
+
+  const pane = await emptyPoint(page);
+  const panned = await frames(page, "500 nodes, panning", () => drag(page, pane, { x: 400, y: 200 }));
+  const zoomed = await frames(page, "500 nodes, zooming", async () => {
+    await wheel(page, 30, -40);
+    await wheel(page, 30, 40);
+  });
+  const cdp = await page.context().newCDPSession(page);
+  record("500 nodes, JavaScript heap", [await heap(cdp)], (value) => `${value.toFixed(0)} MB`);
+  await edits(page, "500 nodes");
+
+  expect.soft(median(opened), "opening, ms").toBeLessThan(200 * SLACK);
+  expect.soft(panned, "panning, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
+  expect.soft(zoomed, "zooming, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
+});
+
+test("10,000 nodes and 20,000 edges", async ({ page, request, seed }) => {
+  const { id } = await seed.model("Ten thousand");
+  await seed.change(id, seeded(10_000, 20_000));
+
+  const accepted: number[] = [];
+  for (let run = 0; run < 20; run++) {
+    const operations: Operation[] = [{ op: "updateNode", id: idOf("node", run), set: { name: `Renamed ${run}` } }];
+    const data = { batchId: randomUUID(), sessionId: randomUUID(), summary: "Rename", operations };
+    const start = performance.now();
+    const response = await request.post(`/api/models/${id}/changes`, { data });
+    accepted.push(performance.now() - start);
+    expect(response.status()).toBe(200);
+  }
+  record("10,000 nodes, one-node edit accepted by the API", accepted);
+
+  const opened = [await open(page, id, 1, 1)];
+  for (let run = 1; run < 3; run++) {
+    const tab = await page.context().newPage();
+    opened.push(await open(tab, id, 1, 1));
+    await tab.close();
+  }
+  record("10,000 nodes, response start to painted", opened);
+  // Zoom to fit, which the model opens with, shows all of it.
+  await expect(page.locator(".react-flow__node").nth(9999)).toBeAttached({ timeout: 120_000 });
+  const cdp = await page.context().newCDPSession(page);
+  record("10,000 nodes, JavaScript heap with everything drawn", [await heap(cdp)], (value) => `${value.toFixed(0)} MB`);
+
+  const pane = await emptyPoint(page);
+  await frames(page, "10,000 nodes, panning with everything in view", () => drag(page, pane, { x: 200, y: 100 }));
+  await frames(page, "10,000 nodes, zooming from everything", async () => {
+    await wheel(page, 15, -40);
+    await wheel(page, 15, 40);
+  });
+  // In close, where work is done: a few dozen cards.
+  await wheel(page, 120, -40);
+  await frames(page, "10,000 nodes, panning close in", async () => drag(page, await emptyPoint(page), { x: 400, y: 200 }));
+  record("10,000 nodes, JavaScript heap close in", [await heap(cdp)], (value) => `${value.toFixed(0)} MB`);
+  await edits(page, "10,000 nodes");
+
+  expect.soft(median(accepted), "a one-node edit, ms").toBeLessThan(100 * SLACK);
+});

@@ -132,13 +132,23 @@ export function cardsOf(graph: Graph, { selection, places, moving, naming, onlyS
 }
 
 const lines = new WeakMap<GraphEdge, LineEdge>();
+// Kept for as long as the edges are the same ones, which they are through anything done to nodes alone.
+const fanned = new WeakMap<Graph["edges"], Map<string, number>>();
+
+function offsetsOf(graph: Graph, edges: GraphEdge[]): Map<string, number> {
+  // Edges left out, as version 1 does those inside a node, can change without the model's edges changing.
+  if (edges.length !== graph.edges.size) return fanOut(edges);
+  let offsets = fanned.get(graph.edges);
+  if (!offsets) fanned.set(graph.edges, (offsets = fanOut(edges)));
+  return offsets;
+}
 
 export function linesOf(graph: Graph, selection: Selection): LineEdge[] {
   const edges = [...graph.edges.values()].filter(
     ({ sourceId, targetId }) =>
       graph.nodes.get(sourceId)?.parentId === null && graph.nodes.get(targetId)?.parentId === null,
   );
-  const offsets = fanOut(edges);
+  const offsets = offsetsOf(graph, edges);
   return edges.map((edge) => {
     const { id, sourceId, targetId, name } = edge;
     const offset = offsets.get(id)!;

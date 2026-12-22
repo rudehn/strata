@@ -2,17 +2,18 @@ import { ContextMenu, MenuItem, MenuSeparator } from "@rudehn/ui";
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow } from "@xyflow/react";
 import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow/react";
 import { Maximize, Pencil, Plus, Spline, SquareDashed, Trash2 } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, TouchEvent } from "react";
 import { useStore } from "zustand";
 import type { Point } from "../actions.ts";
-import { useCommands } from "./commands.ts";
+import { MIN_ZOOM, useCommands } from "./commands.ts";
 import { ConnectionPreview } from "./ConnectionPreview.tsx";
 import { ArrowHeads, EdgeLine } from "./EdgeLine.tsx";
 import { cardsOf, labelled, linesOf, placesOf, SNAP } from "./elements.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 import { NodeCard } from "./NodeCard.tsx";
-import { useOpening } from "./opening.ts";
+import { openingViewport } from "./opening.ts";
+import type { Size } from "./opening.ts";
 import { useEditor } from "./ui.ts";
 import { useCoarsePointer } from "./useCoarsePointer.ts";
 import { useDrag } from "./useDrag.ts";
@@ -24,6 +25,8 @@ const NODE_TYPES = { card: NodeCard };
 const EDGE_TYPES = { line: EdgeLine };
 const MULTI_SELECT = ["Shift", "Meta", "Control"];
 const GRID: [number, number] = [SNAP, SNAP];
+// Up to this many nodes, all are drawn and a pan only moves them. Beyond it, only those in view are.
+const ALL_DRAWN = 600;
 
 /** What a menu was opened on. */
 type Target = { node: string } | { edge: string } | { at: Point };
@@ -58,12 +61,20 @@ export function Canvas() {
     [graph, selection, places, moving, naming, onlySelectedDrag],
   );
   const lines = useMemo(() => linesOf(graph, selection), [graph, selection]);
-  const labels = useLabels(graph, lines, places, moving);
+  // The room there is, which how the model is first shown depends on.
+  const room = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<Size | null>(null);
+  const [opening, setOpening] = useState({ viewport: { x: 0, y: 0, zoom: 1 }, size: { width: 0, height: 0 } });
+  useLayoutEffect(() => {
+    const { clientWidth: width, clientHeight: height } = room.current!;
+    setSize({ width, height });
+  }, []);
+  if (size && opening.size !== size) setOpening({ viewport: openingViewport(nodes, size), size });
+  const labels = useLabels(graph, lines, places, moving, opening);
   const edges = useMemo(() => labelled(lines, labels), [lines, labels]);
   useShortcuts(commands, places);
 
   const boxing = useRef(false);
-  const opening = useOpening(nodes);
   const gestures = useTouchGestures(commands.rename);
   const drag = useDrag(commands);
   const [target, setTarget] = useState<Target>({ at: { x: 0, y: 0 } });
@@ -214,41 +225,43 @@ export function Canvas() {
         onBlur={() => ui.setState({ focusedEdge: null })}
       >
         <ArrowHeads />
-        <ReactFlow<CardNode, LineEdge>
-          aria-label="Canvas"
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={NODE_TYPES}
-          edgeTypes={EDGE_TYPES}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onSelectionStart={onSelectionStart}
-          onSelectionEnd={onSelectionEnd}
-          onConnectEnd={onConnectEnd}
-          onNodeDragStart={drag.onStart}
-          onNodeDragStop={drag.onStop}
-          onSelectionDragStart={drag.onStart}
-          onSelectionDragStop={drag.onStop}
-          connectionLineComponent={ConnectionPreview}
-          connectionMode={ConnectionMode.Loose}
-          connectOnClick={false}
-          snapToGrid
-          snapGrid={GRID}
-          {...opening}
-          minZoom={0.1}
-          maxZoom={2}
-          onlyRenderVisibleElements
-          zoomOnDoubleClick={false}
-          // The keyboard is handled in useShortcuts, where Enter names and a held arrow is one change.
-          disableKeyboardA11y
-          deleteKeyCode={null}
-          // Space selects the node in focus, and a drag pans without it.
-          panActivationKeyCode={null}
-          multiSelectionKeyCode={MULTI_SELECT}
-          elevateEdgesOnSelect={false}
-        >
-          <Background variant={BackgroundVariant.Dots} gap={SNAP * 3} size={1.5} />
-        </ReactFlow>
+        <div ref={room} className="size-full">
+          {size && opening.size === size && <ReactFlow<CardNode, LineEdge>
+            aria-label="Canvas"
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={NODE_TYPES}
+            edgeTypes={EDGE_TYPES}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onSelectionStart={onSelectionStart}
+            onSelectionEnd={onSelectionEnd}
+            onConnectEnd={onConnectEnd}
+            onNodeDragStart={drag.onStart}
+            onNodeDragStop={drag.onStop}
+            onSelectionDragStart={drag.onStart}
+            onSelectionDragStop={drag.onStop}
+            connectionLineComponent={ConnectionPreview}
+            connectionMode={ConnectionMode.Loose}
+            connectOnClick={false}
+            snapToGrid
+            snapGrid={GRID}
+            defaultViewport={opening.viewport}
+            minZoom={MIN_ZOOM}
+            maxZoom={2}
+            onlyRenderVisibleElements={graph.nodes.size > ALL_DRAWN}
+            zoomOnDoubleClick={false}
+            // The keyboard is handled in useShortcuts, where Enter names and a held arrow is one change.
+            disableKeyboardA11y
+            deleteKeyCode={null}
+            // Space selects the node in focus, and a drag pans without it.
+            panActivationKeyCode={null}
+            multiSelectionKeyCode={MULTI_SELECT}
+            elevateEdgesOnSelect={false}
+          >
+            <Background variant={BackgroundVariant.Dots} gap={SNAP * 3} size={1.5} />
+          </ReactFlow>}
+        </div>
         {graph.nodes.size === 0 && (
           <p className="pointer-events-none absolute inset-x-6 top-1/2 -translate-y-1/2 text-center text-sm text-muted-foreground">
             <span className="pointer-coarse:hidden">

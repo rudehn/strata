@@ -15,6 +15,8 @@ const BLOCKED = "Nothing was undone, because newer changes are in the way.";
 const BLOCKED_REDO = "Nothing was redone, because newer changes are in the way.";
 
 export const FIT = { maxZoom: 1, padding: "10%" } as const;
+// Far enough out to see all of a model at the size limit.
+export const MIN_ZOOM = 0.02;
 
 export function useCommands() {
   const { store, ui } = useEditor();

@@ -5,6 +5,8 @@ import { TEST_HOST } from "./harness.ts";
 export default defineConfig({
   testDir: ".",
   testMatch: "*.spec.ts",
+  // Timing has its own run: perf.config.ts.
+  testIgnore: "perf/**",
   // One server and one database for the whole run. See harness.ts.
   workers: 1,
   forbidOnly: !!process.env.CI,
