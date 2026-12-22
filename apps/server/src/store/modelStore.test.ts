@@ -34,6 +34,11 @@ beforeEach(async () => {
 
 const DAY = 24 * 60 * 60 * 1000;
 
+/** Ends the connections that are waiting for a lock. */
+const terminateWaiting = () =>
+  sql`select pg_terminate_backend(pid) from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'`.execute(db);
+
 const create = async (name = "Shop") => (await store.create({ name, description: "" })).id;
 
 let batches = 0;
@@ -201,6 +206,33 @@ describe("change", () => {
     expect((await read(model)).nodes).toHaveLength(2);
   });
 
+  it("fails a change whose connection is lost, and applies the next", async () => {
+    const model = await create();
+    const sent = request([addNode(1)]);
+    let lost: Promise<void> | undefined;
+
+    // Holding the model's row keeps the change waiting inside its transaction.
+    await db.transaction().execute(async (trx) => {
+      await trx.selectFrom("models").select("id").where("id", "=", model).forUpdate().execute();
+      lost = expect(store.change(model, sent)).rejects.toThrow(/terminat/i);
+      await expect.poll(async () => (await terminateWaiting()).rows.length).toBe(1);
+    });
+    await lost;
+
+    expect(await store.change(model, sent)).toEqual({ status: "applied", revision: 1 });
+  });
+
+  it("reads a model once for a batch it refuses and the corrected one", async () => {
+    const model = await create();
+    await change(model, [addNode(1)]);
+    const fresh = new ModelStore(db);
+    await fresh.change(model, request([addNode(1)]));
+    // Removed behind the store's back, so only a second reading would miss it.
+    await db.deleteFrom("nodes").where("model_id", "=", model).execute();
+
+    expect(await fresh.change(model, request([addNode(1)]))).toMatchObject({ status: "invalid" });
+  });
+
   it.each([["an unknown id", id(999)], ["something that is no id", "nonsense"]])(
     "finds no model for %s",
     async (_, model) => {
@@ -254,6 +286,44 @@ describe("models", () => {
     await change(first, [addNode(1)]);
 
     expect((await store.list()).map((model) => model.id)).toEqual([first, second]);
+  });
+
+  it("keep that order when made one straight after another", async () => {
+    const made: string[] = [];
+    for (let n = 0; n < 100; n += 1) made.push(await create());
+
+    expect((await store.list()).map((model) => model.id)).toEqual(made.reverse());
+  });
+
+  it("are listed by id when their times are the same, in the trash too", async () => {
+    const ids: string[] = [];
+    for (let n = 0; n < 5; n += 1) ids.push(await create());
+    ids.sort();
+    const time = new Date();
+    // Rewritten from last to first, so that the order rows happen to be stored in is not the order expected.
+    for (const model of [...ids].reverse()) {
+      await db.updateTable("models").set({ updated_at: time }).where("id", "=", model).execute();
+    }
+    expect((await store.list()).map((model) => model.id)).toEqual(ids);
+
+    for (const model of [...ids].reverse()) {
+      await db.updateTable("models").set({ deleted_at: time }).where("id", "=", model).execute();
+    }
+    expect((await store.listTrash()).map((model) => model.id)).toEqual(ids);
+  });
+
+  it("list their nodes and edges by id, whatever has been written since", async () => {
+    const model = await create();
+    await change(model, [addNode(2), addNode(3), addNode(1), addEdge(5, 1, 2), addEdge(4, 2, 3)]);
+    await change(model, [
+      { op: "updateNode", id: id(1), set: { name: "Renamed" } },
+      { op: "updateEdge", id: id(4), set: { name: "Renamed" } },
+    ]);
+
+    const { nodes, edges } = await read(model);
+
+    expect(nodes.map((item) => item.id)).toEqual([id(1), id(2), id(3)]);
+    expect(edges.map((item) => item.id)).toEqual([id(4), id(5)]);
   });
 
   it("start empty, at revision 0", async () => {
@@ -356,6 +426,12 @@ describe("models", () => {
 });
 
 describe("the database", () => {
+  it("plans each query for the tables as they are now", async () => {
+    const { rows } = await sql`show plan_cache_mode`.execute(db);
+
+    expect(rows).toEqual([{ plan_cache_mode: "force_custom_plan" }]);
+  });
+
   it("is left as it is by migrating again", async () => {
     const model = await create();
     await change(model, [addNode(1)]);

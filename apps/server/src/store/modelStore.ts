@@ -104,8 +104,8 @@ const edgeOf = (row: Selectable<EdgeTable>): GraphEdge => ({
 });
 
 async function readGraph(db: Kysely<Database>, { id, name, description }: ModelRow): Promise<Graph> {
-  const nodes = await db.selectFrom("nodes").selectAll().where("model_id", "=", id).execute();
-  const edges = await db.selectFrom("edges").selectAll().where("model_id", "=", id).execute();
+  const nodes = await db.selectFrom("nodes").selectAll().where("model_id", "=", id).orderBy("id").execute();
+  const edges = await db.selectFrom("edges").selectAll().where("model_id", "=", id).orderBy("id").execute();
   return {
     name,
     description,
@@ -187,13 +187,21 @@ export class ModelStore {
 
   /** Newest change first. */
   async list(): Promise<ModelSummary[]> {
-    const rows = await summaries(this.#db).where("deleted_at", "is", null).orderBy("updated_at", "desc").execute();
+    const rows = await summaries(this.#db)
+      .where("deleted_at", "is", null)
+      .orderBy("updated_at", "desc")
+      .orderBy("id")
+      .execute();
     return rows.map((row) => summaryOf(row, row.node_count, row.edge_count));
   }
 
   /** Most recently deleted first. */
   async listTrash(): Promise<ModelSummary[]> {
-    const rows = await summaries(this.#db).where("deleted_at", "is not", null).orderBy("deleted_at", "desc").execute();
+    const rows = await summaries(this.#db)
+      .where("deleted_at", "is not", null)
+      .orderBy("deleted_at", "desc")
+      .orderBy("id")
+      .execute();
     return rows.map((row) => summaryOf(row, row.node_count, row.edge_count));
   }
 
@@ -225,7 +233,8 @@ export class ModelStore {
   async change(id: string, request: ChangeRequest): Promise<ChangeResult> {
     if (!isId(id)) return { status: "not-found" };
     const { batchId, sessionId, summary, operations, expectedRevision } = request;
-    let written: Versioned | undefined;
+    // The graph as the database holds it once the transaction has committed.
+    let committed: Versioned | undefined;
 
     const result = await this.#db.transaction().execute(async (trx): Promise<ChangeResult> => {
       // The lock makes changes to one model take turns.
@@ -247,7 +256,10 @@ export class ModelStore {
       const cached = this.#graphs.get(id);
       const current = cached?.revision === model.revision ? cached.graph : await readGraph(trx, model);
       const applied = applyBatch(current, operations);
-      if (!applied.ok) return { status: "invalid", error: applied.error };
+      if (!applied.ok) {
+        committed = { revision: model.revision, graph: current };
+        return { status: "invalid", error: applied.error };
+      }
       const { graph, effects } = applied;
 
       const revision = model.revision + 1;
@@ -271,12 +283,12 @@ export class ModelStore {
           effects: JSON.stringify(effects),
         })
         .execute();
-      written = { revision, graph };
+      committed = { revision, graph };
       return { status: "applied", revision };
     });
 
     // Only now, because until the commit the database may still refuse the change.
-    if (written) this.#remember(id, written);
+    if (committed) this.#remember(id, committed);
     return result;
   }
 

@@ -8,9 +8,9 @@ const statements = [
     name text not null,
     description text not null,
     revision integer not null default 0,
-    created_at timestamptz(3) not null default now(),
-    updated_at timestamptz(3) not null default now(),
-    deleted_at timestamptz(3)
+    created_at timestamptz not null default statement_timestamp(),
+    updated_at timestamptz not null default statement_timestamp(),
+    deleted_at timestamptz
   )`,
   sql`create table nodes (
     model_id uuid not null references models on delete cascade,
@@ -53,7 +53,7 @@ const statements = [
     summary text not null,
     operations jsonb not null,
     effects jsonb not null,
-    created_at timestamptz(3) not null default now(),
+    created_at timestamptz not null default now(),
     primary key (model_id, revision),
     unique (model_id, batch_id)
   )`,
