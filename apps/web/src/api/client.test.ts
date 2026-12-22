@@ -86,7 +86,7 @@ describe("api", () => {
     expect(await failure(api.listModels())).toMatchObject({ status: 200, code: "unexpected" });
   });
 
-  it("gives up on reading and saving a model after a minute, and on nothing else", async () => {
+  it("gives up on reading and saving a model after a minute and the time to send it, and on nothing else", async () => {
     const times: number[] = [];
     const aborted = new AbortController();
     vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
@@ -94,7 +94,9 @@ describe("api", () => {
       return aborted.signal;
     });
     fakeServer({ "GET /api/models/m1": "silent", "POST /api/models/m1/changes": "silent" });
-    const change = { batchId: "b", sessionId: "s", summary: "Edit", operations: [] };
+    // Two bytes to a character, 64 KB and a little, which the slowest link allowed for takes over 2 seconds to send.
+    const change = { batchId: "b", sessionId: "s", summary: "é".repeat(32_000), operations: [] };
+    const bytes = new TextEncoder().encode(JSON.stringify(change)).length;
 
     const reading = failure(api.getModel("m1"));
     const saving = failure(api.changeModel("m1", change));
@@ -102,6 +104,7 @@ describe("api", () => {
 
     expect(await reading).toMatchObject({ status: 0, code: "network" });
     expect(await saving).toMatchObject({ status: 0, code: "network" });
-    expect(times).toEqual([60_000, 60_000]);
+    expect(times).toEqual([60_000, 60_000 + Math.ceil(bytes / 32)]);
+    expect(times[1]).toBeGreaterThan(62_000);
   });
 });

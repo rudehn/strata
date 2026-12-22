@@ -33,10 +33,12 @@ const unexpected = (status: number) =>
 
 // The server can take 10 seconds over the largest batch.
 const TIMEOUT = 60_000;
+// In bytes a millisecond, about 256 kbit/s: the slowest link a large change is given the time to be sent over.
+const SLOWEST_UPLOAD = 32;
 
 interface Options {
   keepalive?: boolean;
-  /** In milliseconds. A request without one waits as long as the browser does. */
+  /** In milliseconds, on top of the time to send the body. A request without one waits as long as the browser does. */
   timeout?: number;
 }
 
@@ -49,13 +51,15 @@ async function request<T>(
   let response: Response;
   let text: string;
   try {
+    const json = body === undefined ? undefined : JSON.stringify(body);
+    const sending = Math.ceil(new TextEncoder().encode(json).length / SLOWEST_UPLOAD);
     response = await fetch(`/api${path}`, {
       method,
       // The server takes no POST without it, even one with no body.
       headers: method === "POST" ? { "Content-Type": "application/json" } : undefined,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: json,
       keepalive,
-      signal: timeout === undefined ? undefined : AbortSignal.timeout(timeout),
+      signal: timeout === undefined ? undefined : AbortSignal.timeout(timeout + sending),
     });
     text = await response.text();
   } catch {

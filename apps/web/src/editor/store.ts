@@ -36,7 +36,7 @@ export interface EditorState {
   undo: () => Promise<Conflict[]>;
   redo: () => Promise<Conflict[]>;
   select: (selection: Selection) => void;
-  /** Reads the model again. Never rejects: without an answer the model stays as it is. */
+  /** Reads the model again. Without an answer it stays as it is: this rejects only for a fault in the app. */
   refresh: () => Promise<void>;
 }
 
@@ -90,6 +90,8 @@ interface Batch {
 
 const clip = (summary: string) =>
   summary.toWellFormed().replaceAll("\0", "").slice(0, SUMMARY_LIMIT).replace(/[\uD800-\uDBFF]$/, "");
+
+const isSent = ({ sentAfter }: Batch) => sentAfter !== undefined;
 
 const closed = () => new Error("This editor has been closed.");
 
@@ -172,15 +174,15 @@ export function createEditorStore(
   /** Takes a model as read from the server, which was asked for when `known` was the latest revision. */
   function take(model: ModelDocument, known: number): void {
     if (disposed) return;
-    // An older model than is known was overtaken on its way. If nothing newer came in meanwhile and nothing is
-    // unsaved, it is the server that has gone back, as it does when restored from a backup.
-    if (model.revision < revision && (known !== revision || saver.batches().length > 0)) return;
+    // An older model than is known was overtaken on its way. If nothing newer came in meanwhile and nothing is on its
+    // way to the server, it is the server that has gone back, as it does when restored from a backup.
+    if (model.revision < revision && (known !== revision || saver.batches().some(isSent))) return;
     const current = !gone && !stale && model.revision === revision;
     gone = false;
     if (current) return publish();
     // Only a page that was hidden and lived on has sent more than the batch at the head. The server may have them all,
     // and applying them again could bring back what a later one removed. Their replies will tell; read after those.
-    if (saver.batches().slice(1).some(({ sentAfter }) => sentAfter !== undefined)) {
+    if (saver.batches().slice(1).some(isSent)) {
       stale = true;
       return publish();
     }

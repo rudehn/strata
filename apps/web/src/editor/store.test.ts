@@ -431,6 +431,28 @@ describe("answers and reads that go wrong", () => {
     expect(a.state.revision).toBe(0);
   });
 
+  it("saves an undo made before the tab has read a server that has been put back", async () => {
+    seed(addNode(1));
+    const a = open();
+    a.state.edit("Rename", [rename(1, "API")]);
+    await settle();
+    const backup = { graph: server.graph, revision: server.revision };
+    seed(addNode(2));
+    void a.state.refresh();
+    await settle();
+    server.restore(backup);
+
+    const undone = a.state.undo();
+    a.state.edit("Add", [addNode(3)]);
+    await settle(30_000);
+
+    expect(await undone).toEqual([]);
+    expect(a.state.saveState).toBe("saved");
+    expect(server.log.map(({ summary }) => summary).slice(-2)).toEqual(["Undo: Rename", "Add"]);
+    expect(a.name(1)).toBe("Node 1");
+    expect(a.state.graph).toEqual(server.graph);
+  });
+
   it("shows an edit saved to a server that has been put back", async () => {
     seed(addNode(1));
     const backup = { graph: server.graph, revision: server.revision };
@@ -447,11 +469,18 @@ describe("answers and reads that go wrong", () => {
   });
 
   it("brings back nothing it removed when a hidden page lives on and reads before the replies", async () => {
+    seed(addNode(2));
     const a = open();
     a.tab.keepaliveInOrder = true;
     a.tab.delay = () => 500;
     a.state.edit("Add", [addNode(1)]);
-    a.state.edit("Delete", [{ op: "removeNode", id: id(1) }]);
+    // Applied again to a model that has it already, this fails on the second node and so leaves the first in place.
+    a.state.edit("Delete", [
+      { op: "removeNode", id: id(1) },
+      { op: "removeNode", id: id(2) },
+    ]);
+    // Time for the ordinary request to set off, and be slow.
+    await settle(1);
     window.dispatchEvent(new Event("pagehide"));
     a.tab.delay = () => 0;
 
