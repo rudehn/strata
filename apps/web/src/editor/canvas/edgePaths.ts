@@ -15,6 +15,8 @@ export interface EdgePath {
   labelY: number;
   /** A point of the line, from 0 at its start to 1 at its end. */
   at: (t: number) => Point;
+  /** Where the arrowhead's point is. */
+  end: Point;
   /** Between the two ends, as the crow flies. */
   chord: Point;
 }
@@ -56,6 +58,13 @@ export const loopHeight = (index: number) => reachOf(index) * 0.75;
 /** How far along the top of a node its loops stand. */
 export const loopMiddle = ({ x, width }: Rect) => x + Math.min(width / 4, 48);
 
+/** The box a loop takes up, above its node. */
+export function loopBox(node: Rect, index: number): Rect {
+  // The curve goes a little further out than its ends.
+  const half = (LOOP_HALF + index * 10) * 1.3;
+  return { x: loopMiddle(node) - half, y: node.y - loopHeight(index), width: half * 2, height: loopHeight(index) };
+}
+
 /**
  * A loop standing on the top of a node, towards its left, where edges seldom leave from. Each one before it makes it
  * wider and taller, so that they nest.
@@ -73,6 +82,7 @@ function loop(box: Rect, index: number): EdgePath {
     labelX: middle,
     labelY: top,
     at: () => ({ x: middle, y: top }),
+    end,
     chord: { x: end.x - start.x, y: end.y - start.y },
   };
 }
@@ -99,7 +109,7 @@ export function edgePath(source: Rect, target: Rect, offset: number, self = fals
     y: (1 - t) ** 2 * start.y + 2 * t * (1 - t) * middle.y + t ** 2 * end.y,
   });
   const { x: labelX, y: labelY } = at(0.5);
-  return { path: `M ${write(start)} ${line}`, labelX, labelY, at, chord: { x: end.x - start.x, y: end.y - start.y } };
+  return { path: `M ${write(start)} ${line}`, labelX, labelY, at, end, chord: { x: end.x - start.x, y: end.y - start.y } };
 }
 
 /** The offset of every edge: those between the same two nodes are spread about the straight line between them. */

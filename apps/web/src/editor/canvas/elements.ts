@@ -171,7 +171,9 @@ export function labelled(edges: LineEdge[], labels: ReadonlyMap<string, Label>):
     if (!label) return edge;
     const last = named.get(edge);
     const was = last?.data!.label;
-    if (was && was.x === label.x && was.y === label.y && was.width === label.width) return last;
+    if (was && was.x === label.x && was.y === label.y && was.width === label.width && was.lines === label.lines) {
+      return last;
+    }
     const next = { ...edge, data: { ...edge.data!, label } };
     named.set(edge, next);
     return next;

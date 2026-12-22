@@ -78,7 +78,7 @@ export const NodeCard = memo(function NodeCard({ id, selected }: NodeProps<CardN
         title={naming ? undefined : node.name}
         className={cn(
           "strata-card flex size-full items-center gap-2.5 overflow-hidden rounded-lg border border-border bg-card px-2.5 text-card-foreground shadow-sm",
-          selected && "border-ring ring-2 ring-ring/35 [.react-flow\\_\\_node:focus-visible_&]:ring-ring",
+          selected && "border-ring ring-2 ring-ring/35",
           target && "strata-target border-ring ring-2 ring-ring",
         )}
       >

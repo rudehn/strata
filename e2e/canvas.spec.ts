@@ -726,13 +726,27 @@ test("the connection picker's list is below its field and covers neither title n
   await expect(dialog.getByText("A connection from Web.")).toBeInViewport();
 });
 
-test("a selected node in focus shows one ring", async ({ page, seed }) => {
+test("focus shows on a node, selected or not", async ({ page, seed }) => {
   await open(page, seed);
-  await node(page, "Web").focus();
-  await expect(node(page, "Web")).toHaveCSS("outline-style", "solid");
+  const web = node(page, "Web");
+  const card = web.locator(".strata-card");
+  const look = async () => ({
+    outline: await web.evaluate((element) => getComputedStyle(element).outlineStyle),
+    shadow: await card.evaluate((element) => getComputedStyle(element).boxShadow),
+  });
+
+  await web.focus();
+  await expect(web).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Enter");
-  await expect(node(page, "Web")).toHaveClass(/selected/);
-  await expect(node(page, "Web")).toHaveCSS("outline-style", "none");
+  await expect(web).toHaveClass(/selected/);
+  const focused = await look();
+  await web.blur();
+  const resting = await look();
+
+  expect(focused.outline).toBe("solid");
+  expect(resting.outline).toBe("none");
+  // One ring: the card's soft one gives way to the solid one around it.
+  expect(focused.shadow).not.toBe(resting.shadow);
 });
 
 test("Saved is level with the model's name", async ({ page, seed }) => {
@@ -813,4 +827,159 @@ test("an edge's name goes with a node being dragged", async ({ page, seed }) => 
   // Half as far as the node at one end, as the middle of the line does.
   await expect.poll(async () => (await middle(name)).y - before.y).toBeGreaterThan(40);
   await page.mouse.up();
+});
+
+/** Starts dragging Web and leaves the button down, with the node 80px lower on screen. */
+async function holdDragged(page: Page) {
+  const resting = await box(node(page, "Web"));
+  const from = await middle(node(page, "Web"));
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y + 80, { steps: 5 });
+  await expect.poll(async () => (await box(node(page, "Web"))).y - resting.y).toBeGreaterThan(40);
+  return { resting, from };
+}
+
+test("a drag cut off by the window losing focus goes back, and the editor carries on", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  const { resting, from } = await holdDragged(page);
+
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+
+  await expect.poll(() => box(node(page, "Web"))).toEqual(resting);
+  await page.mouse.move(from.x, from.y + 120, { steps: 3 });
+  await page.mouse.up();
+  expect(await box(node(page, "Web"))).toEqual(resting);
+  expect((await seed.read(id)).revision).toBe(1);
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(async () => (await seed.read(id)).revision).toBe(2);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await seed.read(id)).revision).toBe(3);
+});
+
+test("a dragged node deleted by someone else leaves the editor working", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  await node(page, "API").click();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(async () => (await seed.read(id)).revision).toBe(2);
+  const { from } = await holdDragged(page);
+
+  await seed.change(id, [{ op: "removeNode", id: WEB }]);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(node(page, "Web")).toHaveCount(0);
+  await page.mouse.move(from.x, from.y + 120, { steps: 3 });
+  await page.mouse.up();
+
+  await node(page, "Ledger").click();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(async () => (await seed.read(id)).revision).toBe(4);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await seed.read(id)).revision).toBe(5);
+  await page.keyboard.press("Delete");
+  await question(page).getByRole("button", { name: "Delete" }).click();
+  await expect.poll(async () => (await seed.read(id)).nodes).toHaveLength(1);
+});
+
+test("a deletion being checked shows that it is busy", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  await node(page, "API").click();
+  await page.keyboard.press("Delete");
+  await expect(question(page)).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`**/api/models/${id}`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const confirm = question(page).getByRole("button", { name: "Delete" });
+
+  await confirm.click();
+
+  await expect(confirm).toHaveAttribute("aria-busy", "true");
+  await expect(confirm.locator(".animate-spin")).toBeVisible();
+  answer();
+  await expect(question(page)).toBeHidden();
+  await expect.poll(async () => (await seed.read(id)).nodes).toHaveLength(2);
+});
+
+/** The line of an edge as points on the screen. */
+const sampled = (path: Locator) =>
+  path.evaluate((element) => {
+    const line = element as SVGPathElement;
+    const matrix = line.getScreenCTM()!;
+    const length = line.getTotalLength();
+    return Array.from({ length: 101 }, (_, i) => {
+      const { x, y } = line.getPointAtLength((length * i) / 100).matrixTransform(matrix);
+      return { x, y };
+    });
+  });
+type Area = { x: number; y: number; width: number; height: number };
+const holds = (area: Area, { x, y }: { x: number; y: number }) =>
+  x > area.x && x < area.x + area.width && y > area.y && y < area.y + area.height;
+
+test("edge names leave arrowheads and loops in sight", async ({ page, seed }) => {
+  await open(page, seed, [
+    addNode(WEB, "Web", 0, 80),
+    addNode(API, "API", 272, 0),
+    addNode(LEDGER, "Ledger", 272, 176),
+    // A shallow slope, and a steep line up past two loops.
+    addEdge(WEB, API, "confirms payment"),
+    addEdge(LEDGER, API, "looks up prices"),
+    addEdge(LEDGER, LEDGER, "retries"),
+    addEdge(LEDGER, LEDGER, "expires stale carts"),
+  ]);
+  const names = page.locator(".strata-edge-name");
+  await expect(names).toHaveCount(4);
+  await page.evaluate(() => document.fonts.ready);
+  const lines = await Promise.all((await page.locator(".react-flow__edge-path").all()).map(sampled));
+
+  for (const name of await names.all()) {
+    const area = await box(name);
+    for (const points of lines) {
+      // The last few pixels of a line are its arrowhead.
+      expect(holds(area, points.at(-1)!), await name.textContent() ?? "").toBe(false);
+    }
+  }
+  const prices = await box(names.filter({ hasText: "looks up prices" }));
+  for (const points of lines.filter((points) => points[0]!.x !== points.at(-1)!.x)) {
+    const [start, end] = [points[0]!, points.at(-1)!];
+    const isLoop = Math.abs(start.y - end.y) < 8 && Math.abs(start.x - end.x) < 90;
+    if (isLoop) expect(points.filter((point) => holds(prices, point))).toEqual([]);
+  }
+});
+
+const whole = (name: Locator) =>
+  name.evaluate((element) => element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight);
+
+test("a name a little too long for its line takes two lines", async ({ page, seed }) => {
+  await open(page, seed, [addNode(WEB, "Web", 0, 0), addNode(API, "API", 272, 0), addEdge(WEB, API, "browses the shop")]);
+  await page.evaluate(() => document.fonts.ready);
+  const name = page.locator(".strata-edge-name");
+
+  await expect.poll(() => whole(name)).toBe(true);
+  const area = await box(name);
+  for (const card of await page.locator(".react-flow__node").all()) {
+    const other = await box(card);
+    expect(area.x >= other.x + other.width - 1 || area.x + area.width <= other.x + 1).toBe(true);
+  }
+});
+
+test("a name that is cut short shows whole when its connection is selected or in focus", async ({ page, seed }) => {
+  const long = "browses the whole catalogue of things on sale, one page after another";
+  await open(page, seed, [addNode(WEB, "Web", 0, 0), addNode(API, "API", 272, 0), addEdge(WEB, API, long)]);
+  const name = page.locator(".strata-edge-name");
+  const inSight = async () => {
+    const at = await middle(name);
+    return page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, at);
+  };
+  await expect.poll(() => whole(name)).toBe(false);
+
+  await connection(page, `Web to API: ${long}`).focus();
+  await expect.poll(() => whole(name)).toBe(true);
+  expect(await inSight()).toContain("strata-edge-name");
+
+  await node(page, "Web").focus();
+  await expect.poll(() => whole(name)).toBe(false);
+  await name.click();
+  await expect.poll(() => whole(name)).toBe(true);
 });

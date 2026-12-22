@@ -49,9 +49,29 @@
     font-size: 0.75rem;
     line-height: 1.125rem;
     text-overflow: ellipsis;
+    text-align: center;
     white-space: nowrap;
+    width: max-content;
     cursor: pointer;
     pointer-events: all;
+  }
+  /* A name a little too long for its line takes a second. */
+  .strata-edge-name.two-lines {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* Selected or in focus, all of it, on top of whatever is there. */
+  .strata-edge-name.whole {
+    display: block;
+    -webkit-line-clamp: none;
+    z-index: 2000;
+    padding-block: 0.125rem;
+    border: 1px solid var(--ring);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .strata-edge-name:hover {
     color: var(--foreground);
@@ -76,10 +96,6 @@
   .react-flow__node:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
-  }
-  /* A selected card has its ring already, which turns solid in focus. */
-  .react-flow__node.selected:focus-visible {
-    outline: none;
   }
 
   /* The dots a connection is dragged from: there when pointed at, focused or selected. */
@@ -129,5 +145,13 @@
   }
   .react-flow__attribution a:hover {
     text-decoration: underline;
+  }
+}
+
+/* In the utilities' layer, to win over the card's own: in focus, the soft ring of a selected card gives way to the
+   solid one around it. */
+@layer utilities {
+  .react-flow__node:focus-visible .strata-card {
+    box-shadow: none;
   }
 }

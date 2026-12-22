@@ -51,6 +51,43 @@ async function touch(page: Page, paths: Path[], hold = 0): Promise<void> {
   );
 }
 
+/** A finger drags what it is on 40px down, something cuts in, and then the finger goes on and lifts. */
+async function interrupted(page: Page, from: { x: number; y: number }, cut: "touchstart" | "touchcancel") {
+  await page.evaluate(
+    async ({ from: { x, y }, cut }) => {
+      const target = document.elementFromPoint(x, y)!;
+      const finger = (identifier: number, dy: number) => ({
+        identifier,
+        target,
+        clientX: x + identifier * 60,
+        clientY: y + dy,
+        pageX: x + identifier * 60,
+        pageY: y + dy,
+      });
+      const send = async (type: string, changed: object[], down: object[]) => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperties(event, {
+          touches: { value: down },
+          targetTouches: { value: down },
+          changedTouches: { value: changed },
+          view: { value: window },
+        });
+        target.dispatchEvent(event);
+        await new Promise(requestAnimationFrame);
+      };
+      await send("touchstart", [finger(0, 0)], [finger(0, 0)]);
+      for (let dy = 10; dy <= 40; dy += 10) await send("touchmove", [finger(0, dy)], [finger(0, dy)]);
+      if (cut === "touchstart") {
+        await send("touchstart", [finger(1, 40)], [finger(0, 40), finger(1, 40)]);
+        await send("touchmove", [finger(0, 60)], [finger(0, 60), finger(1, 40)]);
+        await send("touchend", [finger(1, 40)], [finger(0, 60)]);
+        await send("touchend", [finger(0, 60)], []);
+      } else await send("touchcancel", [finger(0, 40)], []);
+    },
+    { from, cut },
+  );
+}
+
 const still = (x: number, y: number): Path => [x, y, x, y];
 
 const card = (name: string, x: number, y: number): Operation => ({
@@ -147,4 +184,42 @@ test("a model too wide to read whole opens at its start", async ({ page, seed })
   expect(x).toBeGreaterThanOrEqual(0);
   expect(x).toBeLessThan(40);
   expect(width).toBeGreaterThan(100);
+});
+
+for (const [what, cut] of [
+  ["a second finger", "touchstart"],
+  ["the system taking the touch away", "touchcancel"],
+] as const) {
+  test(`a drag cut off by ${what} goes back, and the editor carries on`, async ({ page, seed }) => {
+    const id = await open(page, seed);
+    const node = page.getByRole("group", { name: "API, service" });
+    await node.tap();
+    await expect(node).toHaveClass(/selected/);
+    const resting = (await node.boundingBox())!;
+
+    await interrupted(page, await middle(node), cut);
+
+    await expect.poll(() => node.boundingBox()).toEqual(resting);
+    await expect(page.getByRole("main").getByRole("status")).toHaveText("Saved");
+    expect((await seed.read(id)).revision).toBe(1);
+    const now = await middle(node);
+    await touch(page, [[now.x, now.y, now.x, now.y + 80]]);
+    await expect.poll(async () => (await seed.read(id)).revision).toBe(2);
+    await page.getByRole("button", { name: "Undo" }).tap();
+    await expect.poll(async () => (await seed.read(id)).revision).toBe(3);
+  });
+}
+
+test("offline, the bar at the top stays as tall as it was", async ({ page, seed, problems }) => {
+  problems.allow(/Failed to load resource/);
+  await open(page, seed);
+  const canvas = page.locator(".react-flow");
+  const before = (await canvas.boundingBox())!.y;
+  await page.route("**/changes", (route) => route.abort());
+
+  await page.getByRole("button", { name: "Add node" }).tap();
+
+  const status = page.getByRole("main").getByRole("status");
+  await expect(status).toHaveText("Offline - changes will be saved when you reconnect");
+  expect((await canvas.boundingBox())!.y).toBe(before);
 });

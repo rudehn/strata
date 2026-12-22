@@ -2,10 +2,14 @@ import { cn } from "@rudehn/ui";
 import { EdgeLabelRenderer, useInternalNode } from "@xyflow/react";
 import type { EdgeProps, InternalNode } from "@xyflow/react";
 import { memo } from "react";
+import { useStore } from "zustand";
 import { edgePath } from "./edgePaths.ts";
 import type { LineEdge } from "./elements.ts";
+import { useEditor } from "./ui.ts";
 
 export const ARROW = "strata-arrow";
+// As wide as a name shown whole gets before it wraps.
+const WHOLE = 256;
 
 export const rectOf = ({ internals, measured }: InternalNode) => ({
   ...internals.positionAbsolute,
@@ -18,9 +22,12 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
   // Follows these two nodes only, so that a drag redraws no other edge.
   const from = useInternalNode(source);
   const to = useInternalNode(target);
+  const { ui } = useEditor();
+  const focused = useStore(ui, (state) => state.focusedEdge === id);
   if (!from || !to || !data) return null;
   const { path } = edgePath(rectOf(from), rectOf(to), data.offset, source === target);
   const { name, label } = data;
+  const whole = selected || focused;
   return (
     <>
       <path className="react-flow__edge-path" d={path} markerEnd={`url(#${ARROW}${selected ? "-selected" : ""})`} />
@@ -28,15 +35,23 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
         {/* For a line too short to carry its name. */}
         {name && <title>{name}</title>}
       </path>
-      {name && label && label.width > 0 && (
+      {name && label && (label.width > 0 || whole) && (
         <EdgeLabelRenderer>
           {/* The edge's own label says the name to a screen reader, and takes the keyboard. */}
           <div
             aria-hidden="true"
             data-edge={id}
             title={name}
-            className={cn("strata-edge-name nodrag nopan", selected && "selected")}
-            style={{ maxWidth: label.width, transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)` }}
+            className={cn(
+              "strata-edge-name nodrag nopan",
+              selected && "selected",
+              label.lines === 2 && "two-lines",
+              whole && "whole",
+            )}
+            style={{
+              maxWidth: whole ? WHOLE : label.width,
+              transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
+            }}
           >
             {name}
           </div>

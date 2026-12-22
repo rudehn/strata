@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { edgePath } from "./edgePaths.ts";
 import type { Rect } from "./edgePaths.ts";
 import { LABEL_HEIGHT, placeLabels } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
@@ -13,7 +14,12 @@ const named = (id: string, sourceId: string, targetId: string, name: string, off
   offset,
 });
 
-const boxOf = ({ x, y, width }: Label): Rect => ({ x: x - width / 2, y: y - LABEL_HEIGHT / 2, width, height: LABEL_HEIGHT });
+const boxOf = ({ x, y, width, lines }: Label): Rect => ({
+  x: x - width / 2,
+  y: y - (LABEL_HEIGHT * lines) / 2,
+  width,
+  height: LABEL_HEIGHT * lines,
+});
 const overlap = (a: Rect, b: Rect) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
@@ -95,5 +101,34 @@ describe("edge names", () => {
     const edges = [named("1", "a", "b", "reads"), named("2", "a", "b", "writes"), named("3", "b", "a", "notifies")];
 
     expect([...placeLabels(nodes, edges.toReversed())].sort()).toEqual([...placeLabels(nodes, edges)].sort());
+  });
+});
+
+describe("a name beside its line", () => {
+  it("keeps off other lines, so as not to be read as theirs", () => {
+    // Loops push the name of the upright edge to its right, where another edge passes.
+    const nodes = new Map([
+      ["low", rect(0, 176)],
+      ["high", rect(0, 0)],
+      ["from", rect(-200, 200)],
+      ["to", rect(420, 0)],
+    ]);
+    const edges = [
+      named("1", "low", "high", "looks up prices"),
+      named("2", "low", "low", "retries", 0),
+      named("3", "low", "low", "expires stale carts", 1),
+      named("4", "from", "to", ""),
+    ];
+
+    const label = placeLabels(nodes, edges).get("1")!;
+
+    const { at } = edgePath(nodes.get("from")!, nodes.get("to")!, 0);
+    const box = boxOf(label);
+    const on = Array.from({ length: 201 }, (_, i) => at(i / 200)).filter(
+      ({ x, y }) => x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height,
+    );
+    // It is beside its own line, not on it.
+    expect(box.x).toBeGreaterThan(92);
+    expect(on).toEqual([]);
   });
 });
