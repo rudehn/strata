@@ -9,7 +9,7 @@ export function Shell() {
   const editing = useMatch("/models/:id") !== null;
   return (
     <div className={cn(editing && "flex h-dvh flex-col")}>
-      <header className="border-b border-border bg-card">
+      <header className={cn("border-b border-border bg-card", editing && "max-sm:hidden")}>
         <div className={cn("mx-auto flex h-14 items-center gap-1 px-4 sm:px-6", !editing && "max-w-4xl")}>
           <Link
             to="/"

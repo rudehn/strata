@@ -1,6 +1,8 @@
 import { Button, cn, Toolbar, Tooltip, TooltipProvider } from "@rudehn/ui";
 import { Check, CloudOff, LoaderCircle, Maximize, Plus, Redo2, Undo2 } from "lucide-react";
+import { Link } from "react-router";
 import { useStore } from "zustand";
+import { Mark } from "../shell/Mark.tsx";
 import type { Commands } from "./canvas/commands.ts";
 import { useEditor } from "./canvas/ui.ts";
 import type { SaveState } from "./store.ts";
@@ -23,15 +25,23 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
   const { text, icon: Icon } = SAVE_STATES[saveState];
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-card px-4 py-2 sm:px-6">
-      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 max-sm:basis-full">
-        <h1 title={name} className="truncate text-base font-semibold tracking-tight">
+    <div className="flex items-center gap-x-4 border-b border-border bg-card px-4 py-2 max-sm:gap-x-2 max-sm:px-3 sm:flex-wrap sm:px-6">
+      {/* On a phone this bar is the only one, so the way home is here. */}
+      <Link
+        to="/"
+        aria-label="Strata, home"
+        className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:hidden"
+      >
+        <Mark />
+      </Link>
+      <div className="flex min-w-0 flex-1 items-center gap-x-3 max-sm:flex-col max-sm:items-start sm:flex-wrap">
+        <h1 title={name} className="max-w-full truncate text-base font-semibold tracking-tight">
           {name}
         </h1>
         <p
           role="status"
           className={cn(
-            "flex items-center gap-1 text-xs text-muted-foreground",
+            "flex max-w-full items-center gap-1 text-xs text-muted-foreground",
             saveState === "offline" && "text-warning-text",
           )}
         >
@@ -40,11 +50,11 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
         </p>
       </div>
       <TooltipProvider>
-        <Toolbar label="Editing" className="gap-1 max-sm:w-full">
+        <Toolbar label="Editing" className="shrink-0 gap-1 max-sm:gap-0">
           <Tooltip content="Add node" shortcut="N" side="bottom">
-            <Button variant="outline" size="sm" onClick={commands.addAtCentre} className="max-sm:mr-auto">
+            <Button variant="outline" size="sm" onClick={commands.addAtCentre} className="max-sm:aspect-square max-sm:px-0">
               <Plus aria-hidden="true" />
-              Add node
+              <span className="max-sm:sr-only">Add node</span>
             </Button>
           </Tooltip>
           <Tooltip content="Undo" shortcut={`${COMMAND}Z`} side="bottom">
