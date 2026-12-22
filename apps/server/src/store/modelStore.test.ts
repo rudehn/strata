@@ -53,12 +53,13 @@ describe("change", () => {
       { op: "removeNode", id: id(3) },
     ];
 
-    expect(await change(model, first)).toEqual({ status: "applied", revision: 1 });
+    expect(await change(model, first)).toMatchObject({ status: "applied", revision: 1 });
     const added = applied(emptyGraph("Shop"), first).graph;
     expect(await graphOf(model)).toEqual(added);
 
-    expect(await change(model, second, { summary: "Rename" })).toEqual({ status: "applied", revision: 2 });
+    const result = await change(model, second, { summary: "Rename" });
     const { graph, effects } = applied(added, second);
+    expect(result).toEqual({ status: "applied", revision: 2, effects });
     expect(await graphOf(model)).toEqual(graph);
 
     const changes = await history(model);
@@ -88,12 +89,31 @@ describe("change", () => {
     const model = await create();
     const sent = request([addNode(1)], { expectedRevision: 0 });
 
-    expect(await store.change(model, sent)).toEqual({ status: "applied", revision: 1 });
+    expect(await store.change(model, sent)).toMatchObject({ status: "applied", revision: 1 });
     await change(model, [addNode(2)]);
 
-    expect(await store.change(model, sent)).toEqual({ status: "applied", revision: 1 });
+    expect(await store.change(model, sent)).toMatchObject({ status: "applied", revision: 1 });
     expect((await read(model)).revision).toBe(2);
     expect(await history(model)).toHaveLength(2);
+  });
+
+  it("answers a repeated batch with what it did the first time, however the model has changed since", async () => {
+    const model = await create();
+    await change(model, [addNode(1), addNode(2), addEdge(3, 1, 2)]);
+    const sent = request([{ op: "removeNode", id: id(1) }]);
+    const first = await store.change(model, sent);
+    await change(model, [{ op: "updateNode", id: id(2), set: { name: "Later" } }]);
+
+    const repeated = await store.change(model, sent);
+
+    expect(first).toMatchObject({
+      revision: 2,
+      effects: [
+        { entity: "edge", id: id(3), after: null },
+        { entity: "node", id: id(1), after: null },
+      ],
+    });
+    expect(repeated).toEqual(first);
   });
 
   it("applies a batch once when it arrives twice at the same time", async () => {
@@ -102,9 +122,10 @@ describe("change", () => {
 
     const results = await Promise.all([store.change(model, sent), store.change(model, sent)]);
 
+    const { effects } = applied(emptyGraph("Shop"), sent.operations);
     expect(results).toEqual([
-      { status: "applied", revision: 1 },
-      { status: "applied", revision: 1 },
+      { status: "applied", revision: 1, effects },
+      { status: "applied", revision: 1, effects },
     ]);
   });
 
@@ -113,8 +134,8 @@ describe("change", () => {
     await change(model, [addNode(1)]);
     const sent = request([{ op: "updateNode", id: id(1), set: { name: "Node 1" } }]);
 
-    expect(await store.change(model, sent)).toEqual({ status: "applied", revision: 2 });
-    expect(await store.change(model, sent)).toEqual({ status: "applied", revision: 2 });
+    expect(await store.change(model, sent)).toMatchObject({ status: "applied", revision: 2 });
+    expect(await store.change(model, sent)).toMatchObject({ status: "applied", revision: 2 });
     expect((await history(model))[1]?.effects).toEqual([]);
   });
 
@@ -147,7 +168,7 @@ describe("change", () => {
     expect(await change(model, [addNode(2)], { expectedRevision: 0 })).toEqual({ status: "stale", revision: 1 });
     expect((await read(model)).nodes).toHaveLength(1);
     expect(await history(model)).toHaveLength(1);
-    expect(await change(model, [addNode(2)], { expectedRevision: 1 })).toEqual({ status: "applied", revision: 2 });
+    expect(await change(model, [addNode(2)], { expectedRevision: 1 })).toMatchObject({ status: "applied", revision: 2 });
   });
 
   it("sees what another process has written since it last did", async () => {
@@ -155,7 +176,7 @@ describe("change", () => {
     await change(model, [addNode(1)]);
     await new ModelStore(db).change(model, request([addNode(2)]));
 
-    expect(await change(model, [addEdge(3, 1, 2)])).toEqual({ status: "applied", revision: 3 });
+    expect(await change(model, [addEdge(3, 1, 2)])).toMatchObject({ status: "applied", revision: 3 });
   });
 
   it("forgets a change that the database refused", async () => {
@@ -165,7 +186,7 @@ describe("change", () => {
     // Postgres stores no NUL character, so this fails after core has applied the batch.
     await expect(change(model, [addNode(2)], { summary: "\0" })).rejects.toThrow();
 
-    expect(await change(model, [addNode(2)])).toEqual({ status: "applied", revision: 2 });
+    expect(await change(model, [addNode(2)])).toMatchObject({ status: "applied", revision: 2 });
     expect((await read(model)).nodes).toHaveLength(2);
   });
 
@@ -182,7 +203,7 @@ describe("change", () => {
     });
     await lost;
 
-    expect(await store.change(model, sent)).toEqual({ status: "applied", revision: 1 });
+    expect(await store.change(model, sent)).toMatchObject({ status: "applied", revision: 1 });
   });
 
   it("reads a model once for a batch it refuses and the corrected one", async () => {

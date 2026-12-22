@@ -14,7 +14,7 @@ export interface Outbox<Batch> {
   /** The batch is on its way and may reach the server, so what it says can no longer change. */
   sent(batch: Batch): void;
   send(request: ChangeRequest, options?: { keepalive: boolean }): Promise<ChangeResponse>;
-  saved(batch: Batch, revision: number): void;
+  saved(batch: Batch, answer: ChangeResponse): void;
   /** The batch left the queue unsent, because write gave nothing. */
   skipped(batch: Batch): void;
   /** The model was not at the revision the batch expected. It will be written again. */
@@ -107,12 +107,12 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
           head.request = request;
           outbox.sent(head.batch);
         }
-        const { revision } = await outbox.send(head.request);
+        const answer = await outbox.send(head.request);
         if (gone(head)) continue;
         queue.shift();
         offline = false;
         failures = 0;
-        outbox.saved(head.batch, revision);
+        outbox.saved(head.batch, answer);
         update();
       } catch (error) {
         if (gone(head)) continue;
@@ -160,6 +160,8 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
       outbox.sent(entry.batch);
       // Whether it arrived is learnt by sending it again, should the page live on.
       outbox.send(request, { keepalive: true }).catch(() => {});
+      // The server may refuse this one as stale, and then must not have what was queued behind it.
+      if (request.expectedRevision !== undefined) break;
     }
   }
 

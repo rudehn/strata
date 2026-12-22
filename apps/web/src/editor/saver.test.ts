@@ -39,7 +39,7 @@ function start(...answers: (ApiError | "never")[]) {
       const answer = answers.shift();
       if (answer === "never") return new Promise(() => {});
       if (answer) return Promise.reject(answer);
-      return Promise.resolve({ revision: sent.length });
+      return Promise.resolve({ revision: sent.length, effects: [] });
     },
     saved: (batch) => events.push(`saved ${batch.id}`),
     skipped: (batch) => events.push(`skipped ${batch.id}`),
@@ -128,6 +128,18 @@ describe("saver", () => {
     expect(events).toEqual(["outdated a", "saved a"]);
   });
 
+  it("warns before leaving while a batch is on its way and while others wait behind it", async () => {
+    const { saver } = start("never");
+    saver.add({ id: "a" });
+    await settle();
+    expect(leave()).toBe(true);
+
+    saver.add({ id: "b" });
+    await settle();
+
+    expect(leave()).toBe(true);
+  });
+
   it("warns before leaving only while something is unsaved", async () => {
     const { saver } = start(network());
     expect(leave()).toBe(false);
@@ -152,6 +164,18 @@ describe("saver", () => {
     const kept = sent.filter(({ keepalive }) => keepalive);
     expect(kept.map(({ id }) => id)).toEqual(["a", "b"]);
     expect(kept.reduce((total, { bytes }) => total + bytes, 0)).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  it("sends nothing early behind a batch the server may refuse as stale", async () => {
+    const { saver, sent } = start("never");
+    saver.add({ id: "a" });
+    saver.add({ id: "b", expected: true });
+    saver.add({ id: "c" });
+    await settle();
+
+    window.dispatchEvent(new Event("pagehide"));
+
+    expect(sent.filter(({ keepalive }) => keepalive).map(({ id }) => id)).toEqual(["a", "b"]);
   });
 
   it("sends nothing more once disposed", async () => {

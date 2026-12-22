@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { serve } from "@hono/node-server";
-import type { ModelDocument, ModelSummary } from "@strata/core";
+import type { ChangeResponse, ModelDocument, ModelSummary } from "@strata/core";
 import { addNode, id, node } from "@strata/core/testFixtures";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -288,14 +288,28 @@ describe("models", () => {
 });
 
 describe("POST /api/models/:id/changes", () => {
-  it("applies a batch and answers with the new revision", async () => {
+  it("applies a batch and answers with the new revision and what it did", async () => {
     const model = await create();
 
     const response = await post(`/api/models/${model.id}/changes`, changeRequest({ expectedRevision: 0 }));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ revision: 1 });
+    const effects = [{ entity: "node", id: id(1), before: null, after: node(1) }];
+    expect(await response.json()).toEqual({ revision: 1, effects });
     expect((await read(model.id)).nodes).toEqual([node(1)]);
+  });
+
+  it("answers a move with no more than what moved", async () => {
+    const model = await create();
+    const properties = { notes: { kind: "text", value: "x".repeat(10_000) } } as const;
+    await post(`/api/models/${model.id}/changes`, changeRequest({ operations: [addNode(1, { properties })] }));
+    const operations = [{ op: "updateNode", id: id(1), set: { x: 8, y: 16 } }];
+
+    const response = await post(`/api/models/${model.id}/changes`, changeRequest({ batchId: id(50), operations }));
+
+    const answer = await response.text();
+    expect((JSON.parse(answer) as ChangeResponse).effects).toHaveLength(2);
+    expect(answer.length).toBeLessThan(300);
   });
 
   it("answers 409 when the model has moved on", async () => {

@@ -17,14 +17,14 @@ describe("api", () => {
     const sent = fakeServer({
       "POST /api/models": { status: 201, body: summary() },
       "POST /api/models/m1/duplicate": { status: 201, body: summary() },
-      "POST /api/models/m1/changes": { body: { revision: 1 } },
+      "POST /api/models/m1/changes": { body: { revision: 1, effects: [] } },
       "POST /api/trash/m1/restore": { status: 204 },
     });
     const change = { batchId: "b", sessionId: "s", summary: "Edit", operations: [] };
 
     await api.createModel({ name: "Shop", description: "" });
     await api.duplicateModel("m1", { name: "Shop copy" });
-    expect(await api.changeModel("m1", change)).toEqual({ revision: 1 });
+    expect(await api.changeModel("m1", change)).toEqual({ revision: 1, effects: [] });
     await api.restoreModel("m1");
 
     expect(sent.map(({ type }) => type)).toEqual(Array(4).fill("application/json"));

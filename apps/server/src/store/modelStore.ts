@@ -16,7 +16,8 @@ import { ping } from "../db/connect.ts";
 import type { Database, EdgeTable, ModelTable, NodeTable } from "../db/schema.ts";
 
 export type ChangeResult =
-  | { status: "applied"; revision: number }
+  // The effects are what the batch did to the graph it was applied to, which may not be the one its sender had.
+  | { status: "applied"; revision: number; effects: Effect[] }
   | { status: "invalid"; error: OperationError }
   | { status: "stale"; revision: number }
   | { status: "not-found" };
@@ -231,11 +232,11 @@ export class ModelStore {
       // Before the revision check: a retry of a batch that got through expects the revision it started from.
       const repeated = await trx
         .selectFrom("changes")
-        .select("revision")
+        .select(["revision", "effects"])
         .where("model_id", "=", id)
         .where("batch_id", "=", batchId)
         .executeTakeFirst();
-      if (repeated) return { status: "applied", revision: repeated.revision };
+      if (repeated) return { status: "applied", ...repeated };
       if (expectedRevision !== undefined && expectedRevision !== model.revision) {
         return { status: "stale", revision: model.revision };
       }
@@ -271,7 +272,7 @@ export class ModelStore {
         })
         .execute();
       committed = { revision, graph };
-      return { status: "applied", revision };
+      return { status: "applied", revision, effects };
     });
 
     // Only now, because until the commit the database may still refuse the change.

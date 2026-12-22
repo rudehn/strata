@@ -1,6 +1,6 @@
 // A stand-in for the server in the editor's tests: one model that takes changes as the real one does.
 import { applyBatch, batchSchema, emptyGraph } from "@strata/core";
-import type { ChangeRequest, Graph, ModelDocument } from "@strata/core";
+import type { ChangeRequest, ChangeResponse, Graph, ModelDocument } from "@strata/core";
 import { ApiError } from "../api/client.ts";
 import type { EditorApi } from "./store.ts";
 
@@ -11,7 +11,7 @@ const unreachable = () => new ApiError(0, "network", "Cannot reach the server.")
 export function modelServer(initial: Graph = emptyGraph("Shop")) {
   let graph = initial;
   let revision = 0;
-  const applied = new Map<string, number>();
+  const applied = new Map<string, ChangeResponse>();
   /** The batches that changed the model, in order. */
   const log: ChangeRequest[] = [];
   const state = { deleted: false };
@@ -26,10 +26,10 @@ export function modelServer(initial: Graph = emptyGraph("Shop")) {
       edges: [...graph.edges.values()],
     });
 
-  function change(request: ChangeRequest): { revision: number } {
+  function change(request: ChangeRequest): ChangeResponse {
     if (state.deleted) throw new ApiError(404, "not-found", "There is no such model.");
     const repeated = applied.get(request.batchId);
-    if (repeated !== undefined) return { revision: repeated };
+    if (repeated !== undefined) return structuredClone(repeated);
     if (request.expectedRevision !== undefined && request.expectedRevision !== revision) {
       throw new ApiError(409, "stale", "The model has changed.");
     }
@@ -38,9 +38,10 @@ export function modelServer(initial: Graph = emptyGraph("Shop")) {
     if (!result.ok) throw new ApiError(422, result.error.code, result.error.message, result.error.index);
     graph = result.graph;
     revision += 1;
-    applied.set(request.batchId, revision);
+    const answer = { revision, effects: result.effects };
+    applied.set(request.batchId, answer);
     log.push(structuredClone(request));
-    return { revision };
+    return structuredClone(answer);
   }
 
   /** One browser tab's way to the server. */
@@ -52,6 +53,8 @@ export function modelServer(initial: Graph = emptyGraph("Shop")) {
       loseReplies: 0,
       /** Refuses the next change with this, without applying it. */
       refuse: undefined as ApiError | undefined,
+      /** Keepalive changes arrive at once, in the order sent. A browser does not promise any order. */
+      keepaliveInOrder: false,
       /** How long each request takes, in milliseconds. */
       delay: () => 0,
       /** Every change the tab has tried to send. */
@@ -76,7 +79,7 @@ export function modelServer(initial: Graph = emptyGraph("Shop")) {
       },
       async changeModel(_id, request, options) {
         tab.sent.push({ request: structuredClone(request), keepalive: options?.keepalive ?? false });
-        await travel();
+        if (!(options?.keepalive && tab.keepaliveInOrder)) await travel();
         if (tab.offline) throw unreachable();
         const refusal = tab.refuse;
         tab.refuse = undefined;

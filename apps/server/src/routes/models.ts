@@ -78,7 +78,7 @@ export function modelRoutes(store: ModelStore): Hono {
       const result = await store.change(id, await parseBody(c, changeSchema));
       switch (result.status) {
         case "applied":
-          return c.json<ChangeResponse>({ revision: result.revision });
+          return c.json<ChangeResponse>({ revision: result.revision, effects: result.effects });
         case "stale":
           throw new HttpError(409, "stale", `The model has changed and is now at revision ${result.revision}.`);
         case "invalid":

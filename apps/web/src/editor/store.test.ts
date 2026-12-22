@@ -553,6 +553,121 @@ describe("undo and redo", () => {
     expect(server.graph.edges.has(id(3))).toBe(true);
   });
 
+  /** B connects a new edge to node 1 and renames it, which A does not see before acting. */
+  function raced(other = 2) {
+    seed(addNode(1), addNode(2));
+    const a = open();
+    const b = open();
+    if (other !== 2) b.state.edit("Add", [addNode(other)]);
+    b.state.edit("Connect and rename", [addEdge(9, other, 1), rename(1, "B's name")]);
+    return { a, b };
+  }
+
+  const expectBothKept = (a: ReturnType<typeof open>) => {
+    for (const graph of [server.graph, a.state.graph]) {
+      expect(graph.nodes.get(id(1))?.name).toBe("B's name");
+      expect(graph.edges.has(id(9))).toBe(true);
+    }
+  };
+
+  it.each([
+    ["between nodes A has", 2],
+    ["to a node A has never seen", 5],
+  ])("brings back what another tab had done to a deleted node, with an edge %s", async (_what, other) => {
+    const { a } = raced(other);
+    await settle();
+    a.state.edit("Delete", [{ op: "removeNode", id: id(1) }]);
+    await settle();
+
+    const undone = a.state.undo();
+    await settle();
+
+    expect(await undone).toEqual([]);
+    expectBothKept(a);
+  });
+
+  it.each([
+    ["while the delete is on its way", false],
+    ["while offline", true],
+  ])("brings it back when the delete is undone %s", async (_what, offline) => {
+    const { a } = raced(5);
+    await settle();
+    a.tab.offline = offline;
+    a.tab.delay = () => 100;
+    a.state.edit("Delete", [{ op: "removeNode", id: id(1) }]);
+    const undone = a.state.undo();
+    await settle(50);
+    a.tab.offline = false;
+
+    await settle(30_000);
+
+    expect(await undone).toEqual([]);
+    expectBothKept(a);
+  });
+
+  it("brings it back when the delete's reply was lost and a refresh came first", async () => {
+    const { a } = raced(5);
+    await settle();
+    a.tab.loseReplies = 1;
+    a.state.edit("Delete", [{ op: "removeNode", id: id(1) }]);
+    await settle();
+    void a.state.refresh();
+    await settle();
+    const undone = a.state.undo();
+
+    await settle(1000);
+
+    expect(await undone).toEqual([]);
+    expectBothKept(a);
+  });
+
+  it("brings back the name it overwrote without having seen it", async () => {
+    const { a } = raced();
+    await settle();
+    a.state.edit("Rename", [rename(1, "A's name")]);
+    await settle();
+
+    void a.state.undo();
+    await settle();
+
+    expectBothKept(a);
+  });
+
+  it("sends no undo ahead of its turn once what it was planned from may be out of date", async () => {
+    const { a } = raced();
+    await settle();
+    a.tab.delay = () => 100;
+    a.state.edit("Delete", [{ op: "removeNode", id: id(1) }]);
+    await settle(10);
+    a.tab.delay = () => 0;
+    void a.state.refresh();
+    await settle(10);
+    void a.state.undo();
+
+    window.dispatchEvent(new Event("pagehide"));
+
+    expect(a.tab.sent.filter(({ keepalive }) => keepalive).map(({ request }) => request.summary)).toEqual(["Delete"]);
+    await settle(1000);
+    expectBothKept(a);
+  });
+
+  it("still undoes when a later batch was sent early on an older revision", async () => {
+    const { a } = raced();
+    await settle();
+    a.tab.delay = () => 100;
+    a.state.edit("Delete", [{ op: "removeNode", id: id(1) }]);
+    const undone = a.state.undo();
+    a.state.edit("Add", [addNode(7)]);
+    await settle(10);
+    window.dispatchEvent(new Event("pagehide"));
+    a.tab.delay = () => 0;
+
+    await settle(30_000);
+
+    expect(await undone).toEqual([]);
+    expectBothKept(a);
+  });
+
   it("puts the history back when a refused queue held an undo", async () => {
     const a = open();
     a.state.edit("Add API", [addNode(1)]);

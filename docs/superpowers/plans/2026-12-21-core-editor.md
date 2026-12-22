@@ -240,7 +240,7 @@ Foreign keys keep edges and parents inside their own model, checked at the end o
 | `GET /api/models`, `GET /api/trash` | 200 `ModelSummary[]` | |
 | `POST /api/models` `{ name, description }` | 201 `ModelSummary` | 400 |
 | `GET /api/models/:id` | 200 `ModelDocument`, revision as `ETag`; 304 if it matches | 404 |
-| `POST /api/models/:id/changes` `ChangeRequest` | 200 `{ revision }` | 400 malformed, 404, 409 stale, 422 `OperationError` |
+| `POST /api/models/:id/changes` `ChangeRequest` | 200 `{ revision, effects }` | 400 malformed, 404, 409 stale, 422 `OperationError` |
 | `POST /api/models/:id/duplicate` `{ name }` | 201 `ModelSummary` | 404 |
 | `DELETE /api/models/:id` | 204, moved to trash | 404 |
 | `POST /api/trash/:id/restore` | 204 | 404 |

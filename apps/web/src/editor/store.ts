@@ -56,7 +56,7 @@ const NAMED = 10;
 /** One change in the history: what it did, so that it can be taken back. */
 interface Entry {
   label: string;
-  /** Empty once there is nothing to take back. */
+  /** What this tab expects the batch to do until the server says what it did. Empty if there is nothing to take back. */
   effects: Effect[];
 }
 
@@ -70,8 +70,11 @@ interface Batch {
   entry: Entry;
   /** For an undo or a redo, the entry it takes back. */
   source?: Entry;
-  /** Whether the server may have it. */
-  sent: boolean;
+  /**
+   * Set once the server may have it: the revision this tab knew of then, which its expected effects go with, or -1
+   * if it already knew that it lacked changes.
+   */
+  sentAt?: number;
   /** What stands in the way of an undo or a redo that has not been sent. */
   conflicts: Conflict[];
   /** Puts the history back as it was before this batch, which is never going to be saved. */
@@ -137,7 +140,7 @@ export function createEditorStore(
     let graph = server;
     for (const batch of saver.batches()) {
       // An undo or redo still to be sent is planned again, so that it overwrites nothing that is new.
-      if (batch.source && !batch.sent) {
+      if (batch.source && batch.sentAt === undefined) {
         const plan = planReversal(graph, batch.source.effects);
         batch.conflicts = plan.conflicts;
         batch.operations = plan.conflicts.length > 0 ? [] : plan.operations;
@@ -148,7 +151,7 @@ export function createEditorStore(
       if (!result.ok) continue;
       graph = result.graph;
       // Once sent, the graph may include the batch already, and applying it again says nothing of what it did.
-      if (!batch.sent) batch.entry.effects = result.effects;
+      if (batch.sentAt === undefined) batch.entry.effects = result.effects;
     }
     screen = keepIdentity(screen, graph);
     publish();
@@ -192,13 +195,20 @@ export function createEditorStore(
     const request = { batchId, sessionId, summary, operations };
     if (!source) return request;
     if (stale || operations.length === 0) return null;
+    // Sent ahead of its turn it would be accepted as planned, so what it takes back must still be expected rightly.
+    const before = saver.batches().slice(0, ahead);
+    const doubtful = before.some(({ sentAt }) => sentAt !== undefined && sentAt !== revision);
+    if (doubtful) return null;
     return { ...request, expectedRevision: revision + ahead };
   }
 
   const saver = createSaver<Batch>({
     // An undo or redo is planned on the server's graph, so that has to be up to date.
     async prepare(batch) {
-      if (batch.source && stale) await load();
+      if (!batch.source || !stale) return;
+      await load();
+      // Only an answer older than what is known leaves it so, and nothing can be planned on that. Try again later.
+      if (stale) throw new ApiError(0, "stale-read", "The server's answer was out of date.");
     },
     write(batch) {
       if (batch.source) rebuild();
@@ -206,20 +216,18 @@ export function createEditorStore(
     },
     draft,
     sent(batch) {
-      batch.sent = true;
+      batch.sentAt ??= stale ? -1 : revision;
     },
     send: (request, options) => api.changeModel(modelId, request, options),
-    saved(batch, confirmed) {
+    saved(batch, { revision: confirmed, effects }) {
+      // What the server did, which takes in any changes it had that this tab had not seen. An undo of this batch is
+      // planned from it when its turn comes.
+      batch.entry.effects = effects;
       // A refresh may have brought the batch in already.
       if (confirmed > revision) {
-        const next = confirmed === revision + 1;
         const result = applyBatch(server, batch.operations);
-        if (result.ok) {
-          server = result.graph;
-          // Only on the graph the server applied it to are these what it did.
-          if (next && !stale) batch.entry.effects = result.effects;
-        }
-        stale ||= !next || !result.ok;
+        if (result.ok) server = result.graph;
+        stale ||= confirmed !== revision + 1 || !result.ok;
         revision = confirmed;
         publish();
       } else {
@@ -236,16 +244,16 @@ export function createEditorStore(
       batch.answer(batch.conflicts);
     },
     outdated(batch) {
-      batch.sent = false;
+      batch.sentAt = undefined;
       stale = true;
     },
     refused: lose,
     changed: () => publish(),
   });
 
-  function queue(batch: Omit<Batch, "batchId" | "sent" | "conflicts">, graph: Graph): void {
+  function queue(batch: Omit<Batch, "batchId" | "sentAt" | "conflicts">, graph: Graph): void {
     screen = keepIdentity(screen, graph);
-    saver.add({ ...batch, batchId: randomId(), sent: false, conflicts: [] });
+    saver.add({ ...batch, batchId: randomId(), conflicts: [] });
     publish();
   }
 
@@ -280,13 +288,17 @@ export function createEditorStore(
     while (source && source.effects.length === 0) source = history[from].pop();
     if (!source) return Promise.resolve([]);
     // An entry in the way of its own reversal is given up, so that it does not block those before it.
-    const plan = planReversal(screen, source.effects);
-    const result = plan.conflicts.length === 0 ? applyBatch(screen, plan.operations) : undefined;
-    if (!result?.ok || plan.operations.length === 0) {
+    const reversed = source;
+    const plan = planReversal(screen, reversed.effects);
+    const operations = plan.conflicts.length === 0 ? plan.operations : [];
+    // While the change is unconfirmed, or the screen is known to lack changes, only the server can tell what is in the
+    // way, so the question waits for the batch's turn.
+    const certain = !stale && !saver.batches().some(({ entry }) => entry === reversed);
+    const result = applyBatch(screen, operations);
+    if (!result.ok || (certain && operations.length === 0)) {
       publish();
       return Promise.resolve(plan.conflicts);
     }
-    const reversed = source;
     const entry: Entry = { label: reversed.label, effects: result.effects };
     history[to].push(entry);
     const revert = () => {
@@ -295,7 +307,7 @@ export function createEditorStore(
     };
     return new Promise((answer) => {
       const summary = clip(`${verb}: ${reversed.label}`);
-      queue({ summary, operations: plan.operations, entry, source: reversed, revert, answer }, result.graph);
+      queue({ summary, operations, entry, source: reversed, revert, answer }, result.graph);
     });
   }
 

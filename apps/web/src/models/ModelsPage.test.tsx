@@ -53,7 +53,7 @@ describe("ModelsPage", () => {
   it("renames with a batch that holds only what changed", async () => {
     const sent = fakeServer({
       [LIST]: [{ body: [shop] }, { body: [{ ...shop, name: "Store" }] }],
-      "POST /api/models/m1/changes": { body: { revision: 1 } },
+      "POST /api/models/m1/changes": { body: { revision: 1, effects: [] } },
     });
     const user = show();
 
@@ -128,7 +128,7 @@ describe("ModelsPage", () => {
     ["Description", "Rename model", "Edit model description"],
     ["both", "", "Rename model and edit its description"],
   ])("records an edit of %s by what it changed", async (field, _, recorded) => {
-    const sent = fakeServer({ [LIST]: { body: [shop] }, "POST /api/models/m1/changes": { body: { revision: 1 } } });
+    const sent = fakeServer({ [LIST]: { body: [shop] }, "POST /api/models/m1/changes": { body: { revision: 1, effects: [] } } });
     const user = show();
 
     await choose(user, "Shop", "Rename");

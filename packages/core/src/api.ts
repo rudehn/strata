@@ -1,4 +1,5 @@
 // What the server's REST API sends and receives. Types only, shared by the server and the web app.
+import type { Effect } from "./apply.ts";
 import type { GraphEdge, GraphNode, Operation } from "./schema.ts";
 
 export interface ModelSummary {
@@ -44,6 +45,8 @@ export interface ChangeRequest {
 
 export interface ChangeResponse {
   revision: number;
+  /** What the batch did to the graph the server applied it to. A repeated batch gets the same answer. */
+  effects: Effect[];
 }
 
 /** The body of every response that is not a success. */
