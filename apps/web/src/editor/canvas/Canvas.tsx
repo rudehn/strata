@@ -15,6 +15,7 @@ import { NodeCard } from "./NodeCard.tsx";
 import { useOpening } from "./opening.ts";
 import { useEditor } from "./ui.ts";
 import { useCoarsePointer } from "./useCoarsePointer.ts";
+import { useDrag } from "./useDrag.ts";
 import { useLabels } from "./useLabels.ts";
 import { useShortcuts } from "./useShortcuts.ts";
 import { useTouchGestures } from "./useTouchGestures.ts";
@@ -64,6 +65,7 @@ export function Canvas() {
   const boxing = useRef(false);
   const opening = useOpening(nodes);
   const gestures = useTouchGestures(commands.rename);
+  const drag = useDrag(commands);
   const [target, setTarget] = useState<Target>({ at: { x: 0, y: 0 } });
 
   const onNodesChange = useCallback(
@@ -74,7 +76,7 @@ export function Canvas() {
 
       let next: Map<string, Point> | undefined;
       for (const change of changes.toArray()) {
-        if (change.type !== "position" || !change.position || ui.getState().drag !== "moving") continue;
+        if (change.type !== "position" || !change.position || !ui.getState().dragging) continue;
         next ??= new Map(ui.getState().moving);
         next.set(change.id, change.position);
       }
@@ -82,13 +84,6 @@ export function Canvas() {
     },
     [store, ui],
   );
-
-  const onDragStart = useCallback(() => ui.setState({ drag: "moving" }), [ui]);
-  /** One change, when the drag ends. After Escape there is nothing to keep. */
-  const onDragStop = useCallback(() => {
-    ui.setState({ drag: "none" });
-    commands.settle();
-  }, [ui, commands]);
 
   const onEdgesChange = useCallback(
     (changes: EdgeChangeset<LineEdge>) => {
@@ -211,6 +206,12 @@ export function Canvas() {
         onTouchEndCapture={gestures.onTouchEndCapture}
         onTouchCancelCapture={gestures.cancel}
         onDoubleClick={onDoubleClick}
+        onFocus={(event) => {
+          const element = event.target as Element;
+          if (!element.matches(".react-flow__edge:focus-visible")) return;
+          ui.setState({ focusedEdge: element.getAttribute("data-id") });
+        }}
+        onBlur={() => ui.setState({ focusedEdge: null })}
       >
         <ArrowHeads />
         <ReactFlow<CardNode, LineEdge>
@@ -224,10 +225,10 @@ export function Canvas() {
           onSelectionStart={onSelectionStart}
           onSelectionEnd={onSelectionEnd}
           onConnectEnd={onConnectEnd}
-          onNodeDragStart={onDragStart}
-          onNodeDragStop={onDragStop}
-          onSelectionDragStart={onDragStart}
-          onSelectionDragStop={onDragStop}
+          onNodeDragStart={drag.onStart}
+          onNodeDragStop={drag.onStop}
+          onSelectionDragStart={drag.onStart}
+          onSelectionDragStop={drag.onStop}
           connectionLineComponent={ConnectionPreview}
           connectionMode={ConnectionMode.Loose}
           connectOnClick={false}

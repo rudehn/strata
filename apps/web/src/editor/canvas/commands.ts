@@ -16,7 +16,6 @@ const BLOCKED_REDO = "Nothing was redone, because newer changes are in the way."
 
 export const FIT = { maxZoom: 1, padding: "10%" } as const;
 
-/** How a model is first shown. A phone would have to shrink most models past reading to get all of one in. */
 export function useCommands() {
   const { store, ui } = useEditor();
   const flow = useReactFlow();
@@ -27,9 +26,9 @@ export function useCommands() {
 
     /** Makes the move in hand part of the model. */
     function settle(): void {
-      const { moving, drag } = ui.getState();
+      const { moving, dragging } = ui.getState();
       // A drag is one change, made when it ends.
-      if (drag !== "none" || moving.size === 0) return;
+      if (dragging || moving.size === 0) return;
       moveNodes(store, moving);
       ui.setState({ moving: new Map() });
     }
@@ -95,7 +94,7 @@ export function useCommands() {
 
     async function reverse(change: () => Promise<Conflict[]>, blocked: string): Promise<void> {
       // Mid-drag there is nothing whole to take back yet.
-      if (ui.getState().drag !== "none") return;
+      if (ui.getState().dragging) return;
       settle();
       const conflicts = await change();
       if (conflicts.length > 0) toast.show({ title: blocked, variant: "destructive" });
@@ -144,7 +143,7 @@ export function useCommands() {
       },
       /** Deletes the selection, asking first if that would take more than what is selected. */
       deleteSelected: () => {
-        if (ui.getState().drag !== "none") return;
+        if (ui.getState().dragging) return;
         settle();
         const { graph, selection, refresh } = store.getState();
         const deletion = deletionOf(graph, selection);

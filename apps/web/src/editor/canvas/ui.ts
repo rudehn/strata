@@ -13,8 +13,10 @@ export interface CanvasUi {
   asking: boolean;
   /** Where nodes are while a drag or a held arrow key moves them: not yet part of the model. */
   moving: ReadonlyMap<string, Point>;
-  /** Whether the pointer is moving nodes, or was until Escape and has yet to let go. */
-  drag: "none" | "moving" | "cancelled";
+  /** Whether the pointer is moving nodes. */
+  dragging: boolean;
+  /** The edge that has the keyboard's focus. */
+  focusedEdge: string | null;
   /** The node a connection being drawn would end on. */
   target: string | null;
 }
@@ -25,7 +27,8 @@ export function createUi() {
     connecting: null,
     asking: false,
     moving: new Map(),
-    drag: "none",
+    dragging: false,
+    focusedEdge: null,
     target: null,
   }));
 }
