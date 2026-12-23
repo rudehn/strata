@@ -198,7 +198,8 @@
 @layer components {
   @media (prefers-reduced-motion: no-preference) {
     .strata-panel {
-      animation: strata-panel-in 200ms var(--ease-out);
+      /* Unseen at first: a second click may follow, and open what was clicked, so that the panel only flashes. */
+      animation: strata-panel-in 200ms ease-in 120ms backwards;
     }
   }
 }

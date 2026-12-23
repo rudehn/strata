@@ -139,6 +139,23 @@ test.describe("the panel's arrival", () => {
     await expect(page.locator(".strata-panel")).not.toHaveCSS("animation-name", "none");
   });
 
+  test("it is not to be seen for as long as a second click takes to come", async ({ page, seed }) => {
+    await openRack(page, seed);
+    await card(page, "Router").click();
+    await expect(panel(page)).toBeAttached({ timeout: 250 });
+
+    const opacityAt = (ms: number) =>
+      page.locator(".strata-panel").evaluate((it, ms) => {
+        const [fade] = it.getAnimations();
+        fade!.pause();
+        fade!.currentTime = ms;
+        return Number(getComputedStyle(it).opacity);
+      }, ms);
+    expect(await opacityAt(100)).toBeLessThan(0.05);
+    expect(await opacityAt(150)).toBeLessThan(0.1);
+    expect(await opacityAt(320)).toBe(1);
+  });
+
   test("it does not fade where motion is not wanted", async ({ page, seed }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openRack(page, seed);

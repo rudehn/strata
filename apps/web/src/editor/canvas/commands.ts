@@ -71,11 +71,7 @@ export function useCommands() {
         { x: box.x + box.width / 2, y: box.y + box.height / 2 },
         { snapToGrid: false },
       );
-      const taken = flow.getNodes().map(({ position, width = 0, height = 0 }) => ({
-        ...position,
-        width,
-        height,
-      }));
+      const taken = flow.getNodes().map(({ position, width = 0, height = 0 }) => ({ ...position, width, height }));
       const corner = freeSpot(cornerFor(middle), DEFAULT_NODE_SIZE, taken);
       if (!add(corner)) return;
       const from = flow.flowToScreenPosition(corner);
@@ -98,10 +94,7 @@ export function useCommands() {
       if (!node || !box) return;
       // A node out of sight is not drawn, so bring it into sight to name it.
       const { x, y } = node.internals.positionAbsolute;
-      const middle = {
-        x: x + (node.measured.width ?? 0) / 2,
-        y: y + (node.measured.height ?? 0) / 2,
-      };
+      const middle = { x: x + (node.measured.width ?? 0) / 2, y: y + (node.measured.height ?? 0) / 2 };
       const on = flow.flowToScreenPosition(middle);
       if (on.x < box.left || on.x > box.right || on.y < box.top || on.y > box.bottom) {
         void flow.setCenter(middle.x, middle.y, { zoom: flow.getZoom() });
@@ -292,10 +285,7 @@ export function useCommands() {
       if (!line) return;
       if (line.edges.length === 1) return nameConnection(line.edges[0]!.id);
       settle();
-      store.getState().select({
-        nodes: new Set(),
-        edges: new Set(line.edges.map((edge) => edge.id)),
-      });
+      store.getState().select({ nodes: new Set(), edges: new Set(line.edges.map((edge) => edge.id)) });
       ui.setState({ entering: true });
     }
 
@@ -389,6 +379,8 @@ export function useCommands() {
       },
       remove,
       selectAll: () => {
+        // A stand-in is no part of the selection, so keys would mean nothing while it kept the keyboard.
+        canvas()?.closest<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
         const { graph, select } = store.getState();
         const view = viewOf(graph, layer);
         select({
@@ -400,10 +392,7 @@ export function useCommands() {
       editDetails() {
         settle();
         const { nodes, edges } = store.getState().selection;
-        ui.setState({
-          entering: true,
-          ...(nodes.size + edges.size === 0 && { details: true }),
-        });
+        ui.setState({ entering: true, ...(nodes.size + edges.size === 0 && { details: true }) });
       },
       undo,
       redo: () => reverse("redo"),

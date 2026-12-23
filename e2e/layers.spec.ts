@@ -89,8 +89,6 @@ test.describe("what a layer shows", () => {
 
     await page.keyboard.press("ControlOrMeta+a");
     await expect(selected(page)).toHaveCount(2);
-    // Arrows mean nothing while the stand-in has the keyboard.
-    await card(page, "Web app").focus();
     await page.keyboard.press("ArrowDown");
     await expect.poll(async () => (await seed.read(model)).revision).toBe(2);
     const after = await seed.read(model);

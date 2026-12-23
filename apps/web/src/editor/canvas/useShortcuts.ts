@@ -124,7 +124,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         if (!node) done = false;
         else if (key.toLowerCase() === "c") commands.startConnecting(node);
         else commands.openNode(node);
-      } else if (key.toLowerCase() === "u" && !event.repeat) commands.up(); else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
+      } else if (key.toLowerCase() === "u" && !event.repeat) commands.up();
+      else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
       else if (key === "Escape" && ui.getState().dragging) ui.setState({ dragging: false, moving: new Map() });
       else if (key === "Escape") {
         ui.setState({ details: false });

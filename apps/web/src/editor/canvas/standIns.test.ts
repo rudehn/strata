@@ -92,4 +92,15 @@ describe("stand-ins that reach the same height", () => {
 
     expect(places.get("2")!.y).toBeLessThan(places.get("1")!.y);
   });
+
+  it("are ordered by the numbers in their names as numbers", () => {
+    const names = ["Disk 10", "Disk 2", "Disk 1"];
+    const named = names.map((name, index) => ({ ...node(`${index}`), name }));
+    const view = layerView(graphOf([...inside, ...named], named.map(({ id }) => edge(id, "a"))), "open");
+
+    const places = placeStandIns(view, boxes);
+
+    const down = [...named].sort((a, b) => places.get(a.id)!.y - places.get(b.id)!.y).map(({ name }) => name);
+    expect(down).toEqual(["Disk 1", "Disk 2", "Disk 10"]);
+  });
 });

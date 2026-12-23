@@ -167,21 +167,12 @@ function fresh(nodes: readonly GraphNode[], graph: Graph): readonly GraphNode[] 
 export function viewOf(graph: Graph, layer: LayerId): LayerView {
   if (kept?.layer === layer && kept.edges === graph.edges && kept.nodes === graph.nodes) return kept.view;
   if (!kept || kept.layer !== layer || kept.edges !== graph.edges || !sameContainers(kept.nodes, graph.nodes)) {
-    kept = {
-      layer,
-      nodes: graph.nodes,
-      edges: graph.edges,
-      view: layerView(graph, layer),
-    };
+    kept = { layer, nodes: graph.nodes, edges: graph.edges, view: layerView(graph, layer) };
   } else {
     const nodes = fresh(kept.view.nodes, graph);
     const standIns = fresh(kept.view.standIns, graph);
     const same = nodes === kept.view.nodes && standIns === kept.view.standIns;
-    kept = {
-      ...kept,
-      nodes: graph.nodes,
-      view: same ? kept.view : { ...kept.view, nodes, standIns },
-    };
+    kept = { ...kept, nodes: graph.nodes, view: same ? kept.view : { ...kept.view, nodes, standIns } };
   }
   return kept.view;
 }

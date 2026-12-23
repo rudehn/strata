@@ -94,35 +94,20 @@ export function Canvas() {
   const naming = useStore(ui, (state) => state.naming);
   const onlySelectedDrag = useCoarsePointer();
   const nodes = useMemo(
-    () =>
-      cardsOf(view, {
-        selection,
-        places,
-        standIns,
-        open,
-        moving,
-        naming,
-        onlySelectedDrag,
-      }),
+    () => cardsOf(view, { selection, places, standIns, open, moving, naming, onlySelectedDrag }),
     [view, selection, places, standIns, open, moving, naming, onlySelectedDrag],
   );
   const lines = useMemo(() => linesOf(graph, view, selection), [graph, view, selection]);
   // The room there is, which how the model is first shown depends on.
   const room = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size | null>(null);
-  const [opening, setOpening] = useState({
-    viewport: { x: 0, y: 0, zoom: 1 },
-    size: { width: 0, height: 0 },
-  });
+  const [opening, setOpening] = useState({ viewport: { x: 0, y: 0, zoom: 1 }, size: { width: 0, height: 0 } });
   useLayoutEffect(() => {
     const { clientWidth: width, clientHeight: height } = room.current!;
     setSize({ width, height });
   }, []);
   if (size && opening.size !== size) {
-    setOpening({
-      viewport: memory.viewportOf(layer) ?? openingViewport(nodes, size),
-      size,
-    });
+    setOpening({ viewport: memory.viewportOf(layer) ?? openingViewport(nodes, size), size });
   }
   // How the layer is left, for coming back to. Until it has been drawn there is nothing to keep.
   const drawn = useRef(false);
@@ -205,10 +190,7 @@ export function Canvas() {
     const within = viewOf(graph, layer).lines.filter(
       ({ sourceId, targetId }) => selection.nodes.has(sourceId) && selection.nodes.has(targetId),
     );
-    select({
-      ...selection,
-      edges: new Set(within.flatMap(({ edges }) => edges.map(({ id }) => id))),
-    });
+    select({ ...selection, edges: new Set(within.flatMap(({ edges }) => edges.map(({ id }) => id))) });
   }
 
   /** A click on nothing lets everything go, also what React Flow does not know to be selected. */
