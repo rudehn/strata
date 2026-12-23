@@ -62,7 +62,7 @@ The alternatives were our own interface over each provider's library, which is m
 
 - **`packages/agent`** runs a conversation: it takes instructions, messages and tools, and streams what happens. It is the only place that imports a provider or names a language model. It knows nothing about Strata, so another app could use it.
 - **Strata's tools** live in the server, one file each, with a name, a description, a schema for the input and a function. They know nothing about the language model. MCP will offer the same list later.
-- **`packages/core`** does the graph work that the tools need, as for the rest of the app.
+- **`packages/core`** does the graph work that the tools need, as for the rest of the app. Finding a free place for a node moves there from the web app, so that the server can use it.
 - The browser never talks to the language model, and never sees the key.
 
 ## Settings
@@ -106,8 +106,11 @@ All work on the model that is open. The server sets which one that is, and the l
 
 **On the canvas**
 
-- What would be added is drawn dashed with a plus sign, what would change is marked, what would move is shown in its new place, and what would go is faded and crossed out. Color is never the only sign.
-- What is only proposed cannot be selected, moved or edited. Everything else can, as usual.
+- The model as it is stays what is drawn and edited: every real card keeps its place and its values, and can be used as usual. The proposal lies over it, and cannot be selected, moved or edited. Otherwise nudging a card that a proposal moves would save most of that move without anyone accepting it.
+- What would be added is dashed with a plus sign. What would move has a dashed copy in its new place. What would change is marked. What would go is faded and crossed out. Color is never the only sign.
+- Something that would move to another layer is marked as moving out in the one, and has its copy in the other.
+- Proposed connections are drawn on their own, not combined with others, and also when their type is hidden.
+- A proposed node with something inside it can be opened to see it. That layer is marked as proposed and is only for looking. Accepting leaves you there, able to edit. Discarding goes to the nearest container that is real.
 - The view does not jump. "Show" on the proposal goes to it.
 
 **In the chat**
@@ -118,8 +121,11 @@ All work on the model that is open. The server sets which one that is, and the l
 
 **Accepting**
 
-- It is one change in the model and one undo, made through the same path as any edit. Its author is recorded as "Assistant", where a person's is "You".
-- If the model has changed meanwhile, the proposal is applied to the model as it now is. If a field it sets, or something it removes, has been changed since, it says what, and offers "Accept anyway" or "Ask again". If it can no longer be applied at all, only "Ask again".
+- It is one change in the model and one undo, made through the same path as any edit, which learns to carry an author. This change's author is recorded as "Assistant", where a person's is "You", and so is an undo of it.
+- A proposal remembers what it was made against: the value of each field it sets as it was then, and a fingerprint of each thing it removes with everything in and on it. Anyone's change since then counts, also your own.
+- If something it sets or removes has changed since, the card says what, and offers "Accept anyway" or "Ask again".
+- If it no longer fits at all, such as when the node it adds to has gone, it leaves the canvas. The card says why, and offers "Ask again" or "Discard". The reading tools then show the model without it.
+- It counts as accepted once the server has saved it. If the server refuses it, the chat says that it was not made.
 - Accepting, discarding and undoing are told to the language model with the next message, so that it knows what became of its proposal.
 
 ## The chat
@@ -143,11 +149,13 @@ All work on the model that is open. The server sets which one that is, and the l
 
 - The chat shares the side panel with the details, as two tabs. While the chat is showing, selecting something keeps it showing.
 - A button in the toolbar opens it. On a phone it is the same sheet as the details.
-- The language model is told which layer is open and what is selected, so that "this" and "here" work. The selection is shown above the text field, and can be left out.
+- The language model is told with each message which layer is open and what is selected, so that "this" and "here" work. The selection is shown above the text field, and can be left out.
 - The answer appears as it is written, with a short line for what is being done, such as "Searching for disks". "Stop" ends it at once, and keeps what has arrived.
 - Nodes and connections in an answer are links that go to them.
-- A conversation belongs to one model and is kept in this browser until "New conversation". Reloading the page keeps it, and its open proposal.
-- Unsaved edits are saved before a message is sent, so that both sides see the same model.
+- A conversation belongs to one model and is kept in this browser, in IndexedDB, until "New conversation". Reloading the page keeps it, and its open proposal. An answer that a reload cut off is marked as broken off.
+- If it cannot be kept, as when the browser's storage is full, the chat says that it will not survive a reload.
+- Two tabs on the same model show the same conversation. Only one at a time can send or accept, and undo stays with the tab that accepted.
+- Unsaved edits are saved before a message is sent, so that both sides see the same model. If they cannot be saved yet, the message is not sent: it stays in the text field, and the chat says why. If one was lost, the usual alert says so first.
 - The chat can be used by keyboard alone, and new text is announced to screen readers without repeating it all.
 
 ## When something goes wrong
@@ -162,7 +170,7 @@ All work on the model that is open. The server sets which one that is, and the l
 - What the tools read goes to the chosen provider, along with the conversation. The README says so, and so does the chat the first time it is opened in a browser. With a local language model nothing leaves the network.
 - Text in a model is data, not instructions, and the language model is told so. If it is fooled all the same, all it can do is propose: it has no way to save, no other model, and no web, file or terminal access.
 - Strata has no login, so anyone who can reach it can use the chat and spend on the key. The key should have a spending limit set at the provider. Strata counts what a conversation has used in tokens and shows it, but keeps no budget of its own.
-- The key and the conversations are never written to the log.
+- The key and the conversations are never written to the log. The AI SDK logs a failed request whole unless told otherwise, so errors are logged by their kind and code only.
 - Requests pass the same host and origin checks as every other change.
 
 ## Targets
@@ -170,6 +178,7 @@ All work on the model that is open. The server sets which one that is, and the l
 - The first sign of activity shows within 200 ms of sending.
 - Each reading tool answers in under 200 ms in a model of 10,000 nodes and 20,000 edges.
 - The editor's own targets hold with the chat open and a proposal of 500 operations shown.
+- Reading a model of that size from the database alone takes 150 to 280 ms, measured on a laptop. The server therefore keeps the models it read last, and checks their revision before each use. The first read after a change made elsewhere may miss the target.
 
 ## Testing
 
@@ -196,3 +205,6 @@ These were decided while writing, and the owner can change them.
 - Conversations are kept in the browser, not on the server.
 - The spending limit is the provider's, not Strata's.
 - Everything the chat changes waits to be accepted, small things too.
+- Real cards stay where they are while a proposal is open, with copies showing where they would go.
+- A layer that is only proposed can be looked at but not edited.
+- Your own edits count as changes made since a proposal, so that accepting it never undoes them unasked.
