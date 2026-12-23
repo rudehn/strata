@@ -50,6 +50,23 @@ describe("a free place for a new node", () => {
   });
 });
 
+describe("a free place among cards of any size", () => {
+  const huge: Rect = { x: -500_000, y: -500_000, width: 1_000_000, height: 1_000_000 };
+
+  it("is found outside a card a million across, on the lattice", { timeout: 2000 }, () => {
+    const { x, y } = freeSpot({ x: 0, y: 0 }, SIZE, [huge]);
+    expect(near({ x, y, ...SIZE }, huge)).toBe(false);
+    expect([x % 24, y % 24].map(Math.abs)).toEqual([0, 0]);
+    expect(Math.max(Math.abs(x), Math.abs(y))).toBeLessThan(600_000);
+  });
+
+  it("is what was wanted, within reason, where nothing is free", { timeout: 2000 }, () => {
+    const all = { x: -1e300, y: -1e300, width: 1e308, height: 1e308 };
+    expect(freeSpot({ x: 8, y: 16 }, SIZE, [all])).toEqual({ x: 8, y: 16 });
+    expect(freeSpot({ x: 1e300, y: 0 }, SIZE, [])).toEqual({ x: 1e8, y: 0 });
+  });
+});
+
 describe("a free place, among any cards", () => {
   const card = fc.record({
     x: fc.integer({ min: -600, max: 600 }),

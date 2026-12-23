@@ -89,6 +89,63 @@ describe("placeNodes", () => {
     expect(placeNodes(graph, [id(2)]).map((operation) => operation.op === "updateNode" && operation.id)).toEqual([id(2)]);
   });
 
+  // A stored model may hold any finite position and any positive size.
+  it.each<[string, Partial<Rect>]>([
+    ["a card a million across", { width: 1_000_000, height: 1_000_000 }],
+    ["a card that covers everything", { x: -1e300, y: -1e300, width: 1e308, height: 1e308 }],
+    ["a card far off", { x: 1e300, y: 0 }],
+    ["a card far off the other way", { x: -1e300, y: -1e300 }],
+    ["a card endlessly wide", { width: 1e300 }],
+    ["a card endlessly high", { height: 1e300 }],
+    ["a card just beyond the squares", { x: 3e8, y: 3e8 }],
+  ])("is not stalled by %s", { timeout: 20_000 }, (_, odd) => {
+    const graph = build(
+      addNode(1, { x: 0, y: 0, ...odd }),
+      isNew(2),
+      isNew(3),
+      addNode(4, { ...unplaced, width: odd.width ?? 184, height: odd.height ?? 64 }),
+      addEdge(11, 1, 3),
+    );
+    let operations: Operation[] = [];
+
+    expect(quickest(() => (operations = placeNodes(graph, [id(2), id(3), id(4)])))).toBeLessThan(200);
+
+    const placed = applied(graph, operations).graph;
+    for (const n of [2, 3, 4]) {
+      const { x, y } = placed.nodes.get(id(n))!;
+      // Where the canvas can still take someone, and not out where the odd card is.
+      expect(Math.abs(x!)).toBeLessThanOrEqual(2e6);
+      expect(Math.abs(y!)).toBeLessThanOrEqual(2e6);
+    }
+  });
+
+  it.each<[string, Partial<Rect>]>([
+    ["covers everything", { x: -1e300, y: -1e300, width: 1e308, height: 1e308 }],
+    ["has to be got far round", { x: -5e7, y: -5e7, width: 2e8, height: 2e8 }],
+  ])("places 500 nodes in time where a card %s", { timeout: 20_000 }, (_, odd) => {
+    const many = Array.from({ length: 500 }, (_, i) => 100 + i);
+    const graph = build(addNode(1, odd), ...many.map((n) => isNew(n)));
+
+    expect(quickest(() => placeNodes(graph, many.map(id)))).toBeLessThan(200);
+  });
+
+  it("keeps clear of a card a million across", () => {
+    const graph = build(addNode(1, { x: 0, y: 0, width: 1_000_000, height: 1_000_000 }), isNew(2), addEdge(11, 1, 2));
+    place(graph, [2]);
+  });
+
+  it("takes under 200 ms in a model that is very deep", { timeout: 20_000 }, () => {
+    const deep = Array.from({ length: 5000 }, (_, i) => addNode(i + 1, { parentId: i === 0 ? null : id(i) }));
+    const edges = Array.from({ length: 20_000 }, (_, i) => addEdge(10_000 + i, 4000 + (i % 1000), 5000 - (i % 999)));
+    const graph = build(...deep, isNew(6000, id(2500)), ...edges, addEdge(40_000, 6000, 5000));
+    let operations: Operation[] = [];
+
+    expect(quickest(() => (operations = placeNodes(graph, [id(6000)])))).toBeLessThan(200);
+
+    // Right of node 2501, which is the card of its layer that the connection goes into.
+    expect(operations).toEqual([{ op: "updateNode", id: id(6000), set: { x: 248, y: 0 } }]);
+  });
+
   // Ten thousand cards edge to edge, so that there is no room among them.
   const block = Array.from({ length: 10_000 }, (_, i) =>
     addNode(i + 1, { x: (i % 100) * 208, y: Math.floor(i / 100) * 88 }),

@@ -7,6 +7,12 @@ const MARGIN = 16;
 // A step of the search: a multiple of the grid.
 const STEP = 24;
 const CELL = 256;
+// Beyond this, to any side, the grid has no squares and positions lose their fractions. No new card goes there.
+export const FAR = 1e8;
+// A card or a search over more squares than this is not looked up square by square.
+const SQUARES = 64;
+// A search has no more spots than this to each side; one that goes farther takes them farther apart.
+const SPOTS = 256;
 // Above this width or height a search step by step takes too long, among many cards.
 const SEARCHED = 1024;
 
@@ -40,9 +46,23 @@ function nearestOf(blocked: Uint8Array, steps: number): { column: number; row: n
   return best;
 }
 
-/** What cards have taken, each with its margin, looked up by where it is, as there may be very many. */
+/** How many squares of the grid a box touches, or endlessly many if it goes beyond them. */
+function squaresOf({ x, y, width, height }: Rect): number {
+  if (x < -FAR || y < -FAR || x + width > FAR || y + height > FAR) return Infinity;
+  const across = Math.floor((x + width) / CELL) - Math.floor(x / CELL) + 1;
+  return across * (Math.floor((y + height) / CELL) - Math.floor(y / CELL) + 1);
+}
+
+const within = (value: number) => Math.min(FAR, Math.max(-FAR, value));
+
+/**
+ * What cards have taken, each with its margin, looked up by where it is, as there may be very many. A model may hold
+ * a card of any size anywhere, so those too large or too far off for the grid are kept in a list.
+ */
 export class Spots {
   readonly #grid = new Grid<Rect>(CELL);
+  readonly #gridded: Rect[] = [];
+  readonly #others: Rect[] = [];
 
   constructor(taken: readonly Rect[] = []) {
     for (const card of taken) this.add(card);
@@ -50,35 +70,49 @@ export class Spots {
 
   add({ x, y, width, height }: Rect): void {
     const kept = { x: x - MARGIN, y: y - MARGIN, width: width + MARGIN * 2, height: height + MARGIN * 2 };
-    this.#grid.add(this.#grid.cells(kept), kept);
+    if (squaresOf(kept) > SQUARES) {
+      this.#others.push(kept);
+    } else {
+      this.#grid.add(this.#grid.cells(kept), kept);
+      this.#gridded.push(kept);
+    }
+  }
+
+  /** All that could be in the box, and more. */
+  #near(box: Rect): Iterable<Rect>[] {
+    // For a very large box, going through the cards is quicker than through its squares.
+    const all = squaresOf(box) > this.#gridded.length + SQUARES;
+    return [all ? this.#gridded : this.#grid.near(box), this.#others];
   }
 
   #isFree(card: Rect): boolean {
-    for (const key of this.#grid.cells(card)) {
-      if (this.#grid.at(key).some((other) => overlaps(card, other))) return false;
-    }
-    return true;
+    return this.#near(card).every((cards) => {
+      for (const other of cards) if (overlaps(card, other)) return false;
+      return true;
+    });
   }
 
   /** Which of the spots up to `steps` to each side of `wanted` a card of this size cannot go to, row by row. */
-  #blocked(wanted: Point, { width, height }: { width: number; height: number }, steps: number): Uint8Array {
+  #blocked(wanted: Point, { width, height }: { width: number; height: number }, steps: number, step: number) {
     const across = steps * 2 + 1;
     const blocked = new Uint8Array(across * across);
-    const reach = steps * STEP;
+    const reach = steps * step;
     const window = { x: wanted.x - reach, y: wanted.y - reach, width: reach * 2 + width, height: reach * 2 + height };
     // The first and last steps at which a card of this length overlaps what is from `start` to `end`.
     const span = (from: number, length: number, start: number, end: number) =>
       [
-        Math.max(-steps, Math.floor((start - length - from) / STEP) + 1),
-        Math.min(steps, Math.ceil((end - from) / STEP) - 1),
+        Math.max(-steps, Math.floor((start - length - from) / step) + 1),
+        Math.min(steps, Math.ceil((end - from) / step) - 1),
       ] as const;
-    for (const other of this.#grid.near(window)) {
-      const [left, right] = span(wanted.x, width, other.x, other.x + other.width);
-      const [top, bottom] = span(wanted.y, height, other.y, other.y + other.height);
-      if (left > right) continue;
-      for (let row = top; row <= bottom; row++) {
-        const start = (row + steps) * across + steps;
-        blocked.fill(1, start + left, start + right + 1);
+    for (const cards of this.#near(window)) {
+      for (const other of cards) {
+        const [left, right] = span(wanted.x, width, other.x, other.x + other.width);
+        const [top, bottom] = span(wanted.y, height, other.y, other.y + other.height);
+        if (left > right) continue;
+        for (let row = top; row <= bottom; row++) {
+          const start = (row + steps) * across + steps;
+          blocked.fill(1, start + left, start + right + 1);
+        }
       }
     }
     return blocked;
@@ -86,25 +120,31 @@ export class Spots {
 
   /**
    * The place nearest to `wanted`, its top left corner, where a card of this size keeps a margin to every other.
-   * It looks in ever wider squares round it, up to those `reach` away.
+   * It looks in ever wider squares round it, up to those `reach` away, and far off at spots farther apart.
    */
   nearest(wanted: Point, size: { width: number; height: number }, reach = Infinity): Point | undefined {
-    if (this.#isFree({ ...wanted, ...size })) return wanted;
-    const last = Math.floor(reach / STEP);
-    for (let steps = Math.min(8, last); ; steps = Math.min(steps * 2, last)) {
-      const found = nearestOf(this.#blocked(wanted, size, steps), steps);
+    const from = { x: within(wanted.x), y: within(wanted.y) };
+    if (this.#isFree({ ...from, ...size })) return from;
+    const last = Math.min(SPOTS, Math.floor(reach / STEP));
+    let steps = Math.min(8, last);
+    let step = STEP;
+    for (;;) {
+      const found = nearestOf(this.#blocked(from, size, steps, step), steps);
       // One in a corner of the square can be farther off than one just outside it, so a wider square is looked at.
-      if (found && (steps === last || Math.hypot(found.column, found.row) <= steps)) {
-        return { x: wanted.x + found.column * STEP, y: wanted.y + found.row * STEP };
-      }
-      if (steps === last) return undefined;
+      const sure = found && Math.hypot(found.column, found.row) <= steps;
+      const widest = reach === Infinity ? steps * step >= FAR : steps === last;
+      if (found && (sure || widest)) return { x: from.x + found.column * step, y: from.y + found.row * step };
+      if (widest) return undefined;
+      if (steps < last) steps = Math.min(steps * 2, last);
+      else step *= 2;
     }
   }
 }
 
 /** The place nearest to `wanted` where a card of this size keeps a margin to all that is taken. */
 export function freeSpot(wanted: Point, size: { width: number; height: number }, taken: readonly Rect[]): Point {
-  return new Spots(taken).nearest(wanted, size)!;
+  // Nothing is free only where cards cover all there is room for, and then it may as well be where it was wanted.
+  return new Spots(taken).nearest(wanted, size) ?? wanted;
 }
 
 const apart = (a: Rect, b: Rect) =>

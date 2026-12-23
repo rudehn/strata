@@ -4,10 +4,10 @@ import { applyBatch } from "./apply.ts";
 import type { OperationError } from "./apply.ts";
 import { changesTo, diffGraphs } from "./diff.ts";
 import { fingerprint } from "./fingerprint.ts";
-import { GraphIndex } from "./impact.ts";
+import type { Marks } from "./fingerprint.ts";
 import type { LayerId } from "./layers.ts";
 import { sameValue } from "./sameValue.ts";
-import { operationSchema } from "./schema.ts";
+import { LIMITS, operationSchema } from "./schema.ts";
 import type { Graph, GraphEdge, GraphNode, Operation } from "./schema.ts";
 
 export interface Proposal {
@@ -17,14 +17,42 @@ export interface Proposal {
 }
 
 export const PROPOSAL_LIMIT = 500;
+/** How many entries a baseline can have, which also counts what earlier operations set or removed. */
+export const BASELINE_LIMITS = { fields: 50_000, removed: 1000 };
 
-export const proposalSchema: z.ZodType<Proposal> = z.strictObject({
-  operations: z.array(operationSchema).min(1).max(PROPOSAL_LIMIT),
-  baseline: z.strictObject({
-    fields: z.record(z.string(), z.unknown()),
-    removed: z.record(z.string(), z.string()),
-  }),
-});
+const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const PROPERTY_FIELD = `properties\\..{1,${LIMITS.propertyKey}}`;
+const FIELD_KEY = new RegExp(
+  `^(?:node:${ID}:(?:parentId|type|name|description|x|y|width|height|${PROPERTY_FIELD})` +
+    `|edge:${ID}:(?:sourceId|targetId|type|name|${PROPERTY_FIELD})` +
+    "|model::(?:name|description))$",
+  // A property's name can hold a line break.
+  "s",
+);
+const REMOVED_KEY = new RegExp(`^(?:node|edge):${ID}$`);
+
+/** A record of at most so many entries, each with a key of this form. */
+const entries = <T extends z.ZodType>(key: RegExp, value: T, limit: number) =>
+  z
+    .record(z.string().regex(key), value)
+    .refine((record) => Object.keys(record).length <= limit, `Use at most ${limit} entries.`);
+
+// A browser sends it back, so it is checked: with an entry missing, a change made since would go unnoticed.
+export const proposalSchema: z.ZodType<Proposal> = z
+  .strictObject({
+    operations: z.array(operationSchema).min(1).max(PROPOSAL_LIMIT),
+    baseline: z.strictObject({
+      fields: entries(FIELD_KEY, z.unknown(), BASELINE_LIMITS.fields),
+      removed: entries(REMOVED_KEY, z.string(), BASELINE_LIMITS.removed),
+    }),
+  })
+  .refine(
+    ({ operations, baseline }) =>
+      fieldsSet(operations).every(({ kind, id, field }) =>
+        Object.hasOwn(baseline.fields, fieldKey(kind, id, field)),
+      ) && removalsBy(operations).every((key) => Object.hasOwn(baseline.removed, key)),
+    "The baseline lacks something that the operations set or remove.",
+  );
 
 type Kind = "node" | "edge" | "model";
 
@@ -53,12 +81,6 @@ function valueIn(graph: Graph, kind: Kind, id: string, field: string): unknown {
   return Object.hasOwn(record.properties, key) ? record.properties[key] : null;
 }
 
-/** An index of the graph, built only if something asks for one. */
-function lazyIndex(graph: Graph): () => GraphIndex {
-  let index: GraphIndex | undefined;
-  return () => (index ??= new GraphIndex(graph));
-}
-
 interface FieldSet {
   kind: Kind;
   id: string;
@@ -80,26 +102,103 @@ function fieldsSet(operations: Operation[]): FieldSet[] {
   });
 }
 
+/** The baseline keys of what the operations remove. */
+function removalsBy(operations: Operation[]): string[] {
+  return operations.flatMap((operation) => {
+    if (operation.op === "removeNode") return [thingKey("node", operation.id)];
+    return operation.op === "removeEdge" ? [thingKey("edge", operation.id)] : [];
+  });
+}
+
 /**
- * The fingerprint of a thing and of all that would go with it from this graph: what is in and on a node, without
- * what the operations move away first.
+ * The operations without the removals of nodes that another removal takes in. There are such once someone has moved
+ * one node that a proposal removes into another, and removing it then is no longer possible, or needed.
  */
-function marker(graph: Graph, operations: Operation[], indexed: () => GraphIndex) {
-  const moved = new Set<string>();
+function withoutTakenIn(graph: Graph, operations: Operation[]): Operation[] {
+  const removed = new Set<string>();
+  // Where the operations put the nodes that they add or move.
+  const put = new Map<string, string | null>();
   for (const operation of operations) {
-    if (operation.op === "updateNode" && operation.set?.parentId !== undefined) moved.add(operation.id);
-    if (operation.op === "updateEdge" && (operation.set?.sourceId ?? operation.set?.targetId) !== undefined) {
-      moved.add(operation.id);
+    if (operation.op === "removeNode") removed.add(operation.id);
+    else if (operation.op === "addNode") put.set(operation.node.id, operation.node.parentId);
+    else if (operation.op === "updateNode" && operation.set?.parentId !== undefined) {
+      put.set(operation.id, operation.set.parentId);
     }
   }
-  return (kind: Kind, id: string): string => {
-    if (kind === "edge") return fingerprint([graph.edges.get(id)!]);
-    const { nodes, edges } = indexed().removalOf([id], moved);
-    return fingerprint([
-      ...[...nodes].map((each) => graph.nodes.get(each)!),
-      ...[...edges].filter((each) => !moved.has(each)).map((each) => graph.edges.get(each)!),
-    ]);
+  const parentOf = (id: string) => (put.has(id) ? put.get(id)! : (graph.nodes.get(id)?.parentId ?? null));
+  const takenIn = (id: string) => {
+    // Operations that would make a loop are refused later, so the climb only has to end.
+    const seen = new Set<string>();
+    for (let above = parentOf(id); above !== null && !seen.has(above); above = parentOf(above)) {
+      if (removed.has(above)) return true;
+      seen.add(above);
+    }
+    return false;
   };
+  return operations.filter(
+    (operation) => operation.op !== "removeNode" || !graph.nodes.has(operation.id) || !takenIn(operation.id),
+  );
+}
+
+/** The nodes directly inside each node. */
+function contentsOf(graph: Graph): Map<string, string[]> {
+  const contents = new Map<string, string[]>();
+  for (const { id, parentId } of graph.nodes.values()) {
+    if (parentId === null) continue;
+    const inside = contents.get(parentId);
+    if (inside) inside.push(id);
+    else contents.set(parentId, [id]);
+  }
+  return contents;
+}
+
+/**
+ * The fingerprint of each of these things and of all that would go with it from this graph: what is in and on a
+ * node, without what the operations move away first. All are made in one walk, as there may be very many.
+ */
+function marksOf(graph: Graph, operations: Operation[], keys: readonly string[], marks: Marks): Map<string, string> {
+  const moved = new Set<string>();
+  const newEnds = new Map<string, { sourceId?: string; targetId?: string }>();
+  for (const operation of operations) {
+    if (operation.op === "updateNode" && operation.set?.parentId !== undefined) moved.add(operation.id);
+    if (operation.op === "updateEdge" && operation.set) newEnds.set(operation.id, operation.set);
+  }
+
+  const goingWith = new Map<string, (GraphNode | GraphEdge)[]>();
+  // For each node that goes, the removals it goes with: more than one where one has taken in another.
+  const removalsOf = new Map<string, string[]>();
+  let contents: Map<string, string[]> | undefined;
+  for (const key of keys) {
+    const { kind, id } = parts(key);
+    if (kind !== "node") {
+      goingWith.set(key, [graph.edges.get(id)!]);
+      continue;
+    }
+    contents ??= contentsOf(graph);
+    const nodes: GraphNode[] = [];
+    goingWith.set(key, nodes);
+    const inside = [id];
+    for (let at = 0; at < inside.length; at++) {
+      const each = inside[at]!;
+      nodes.push(graph.nodes.get(each)!);
+      const found = removalsOf.get(each);
+      if (found) found.push(key);
+      else removalsOf.set(each, [key]);
+      for (const child of contents.get(each) ?? []) if (!moved.has(child)) inside.push(child);
+    }
+  }
+
+  // A connection goes if one of its ends is still on what goes once the operations have moved what they move.
+  if (removalsOf.size > 0) {
+    for (const edge of graph.edges.values()) {
+      const { sourceId = edge.sourceId, targetId = edge.targetId } = newEnds.get(edge.id) ?? {};
+      const source = removalsOf.get(sourceId);
+      const target = removalsOf.get(targetId);
+      for (const key of source ?? []) goingWith.get(key)!.push(edge);
+      for (const key of target ?? []) if (!source?.includes(key)) goingWith.get(key)!.push(edge);
+    }
+  }
+  return new Map([...goingWith].map(([key, records]) => [key, fingerprint(records, marks)]));
 }
 
 /**
@@ -113,34 +212,35 @@ function baselineOf(
   proposal: Proposal | null,
 ): Proposal["baseline"] {
   const earlier = proposal?.baseline;
-  const fields = fieldsSet(operations).map(({ kind, id, field }) => {
-    const key = fieldKey(kind, id, field);
-    const kept = earlier && Object.hasOwn(earlier.fields, key);
-    return [key, kept ? earlier.fields[key] : valueIn(graph, kind, id, field)] as const;
-  });
-
-  const removed = new Set(
-    operations.flatMap((operation) => {
-      if (operation.op === "removeNode") return [thingKey("node", operation.id)];
-      return operation.op === "removeEdge" ? [thingKey("edge", operation.id)] : [];
-    }),
-  );
-  for (const key of Object.keys(earlier?.removed ?? {})) {
+  const fields = new Set(fieldsSet(operations).map(({ kind, id, field }) => fieldKey(kind, id, field)));
+  const removed = new Set(removalsBy(operations));
+  // What was set or removed earlier in a thing that now goes is still to be judged by.
+  const goes = (key: string) => {
     const { kind, id } = parts(key);
-    if (kind !== "model" && recordIn(graph, kind, id) && !recordIn(after, kind, id)) removed.add(key);
-  }
-  const indexed = lazyIndex(graph);
-  const mark = marker(graph, operations, indexed);
-  const markedBefore = marker(graph, proposal?.operations ?? [], indexed);
+    return kind !== "model" && recordIn(graph, kind, id) !== undefined && !recordIn(after, kind, id);
+  };
+  for (const key of Object.keys(earlier?.fields ?? {})) if (goes(key)) fields.add(key);
+  for (const key of Object.keys(earlier?.removed ?? {})) if (goes(key)) removed.add(key);
+  const fieldWas = (key: string) => {
+    if (earlier && Object.hasOwn(earlier.fields, key)) return earlier.fields[key];
+    const { kind, id, field } = parts(key);
+    return valueIn(graph, kind, id, field);
+  };
+  const marks: Marks = new Map();
+  const mark = marksOf(graph, operations, [...removed], marks);
+  // Only one whose new mark is another needs the old operations asked about.
+  const kept = [...removed].filter(
+    (key) => earlier && Object.hasOwn(earlier.removed, key) && mark.get(key) !== earlier.removed[key],
+  );
+  const markedBefore = marksOf(graph, proposal?.operations ?? [], kept, marks);
   // What goes with a removal can differ now that there are other operations. So its mark is made anew, unless what
   // it was made of has changed since, which it then keeps on saying.
   const markOf = (key: string) => {
-    const { kind, id } = parts(key);
-    const then = earlier?.removed[key];
-    return then !== undefined && markedBefore(kind, id) !== then ? then : mark(kind, id);
+    const before = markedBefore.get(key);
+    return before !== undefined && before !== earlier!.removed[key] ? earlier!.removed[key]! : mark.get(key)!;
   };
   return {
-    fields: Object.fromEntries(fields),
+    fields: Object.fromEntries([...fields].map((key) => [key, fieldWas(key)])),
     removed: Object.fromEntries([...removed].map((key) => [key, markOf(key)])),
   };
 }
@@ -154,7 +254,7 @@ export function extendProposal(
   proposal: Proposal | null,
   operations: Operation[],
 ): { ok: true; proposal: Proposal | null; graph: Graph } | { ok: false; error: OperationError | { code: "too-many" } } {
-  const made = proposal?.operations ?? [];
+  const made = withoutTakenIn(graph, proposal?.operations ?? []);
   // As one batch, which copies the model once. An error then names an operation by its place among the new ones.
   const result = applyBatch(graph, [...made, ...operations]);
   if (!result.ok) {
@@ -165,11 +265,19 @@ export function extendProposal(
   }
   const all = diffGraphs(graph, result.graph);
   if (all.length > PROPOSAL_LIMIT) return { ok: false, error: { code: "too-many" } };
-  const extended =
-    all.length === 0 ? null : { operations: all, baseline: baselineOf(graph, result.graph, all, proposal) };
-  return { ok: true, proposal: extended, graph: result.graph };
+  if (all.length === 0) return { ok: true, proposal: null, graph: result.graph };
+  const baseline = baselineOf(graph, result.graph, all, proposal);
+  const tooLarge = (["fields", "removed"] as const).some(
+    (each) => Object.keys(baseline[each]).length > BASELINE_LIMITS[each],
+  );
+  if (tooLarge) return { ok: false, error: { code: "too-many" } };
+  return { ok: true, proposal: { operations: all, baseline }, graph: result.graph };
 }
 
+/**
+ * How a proposal stands. `graph` is what accepting it gives. To accept, apply diffGraphs from the current graph to
+ * it: the proposal's own operations may no longer all apply as they are.
+ */
 export type Standing =
   | { state: "fits"; graph: Graph }
   | { state: "changed"; graph: Graph; changes: { kind: Kind; id: string; name: string; field?: string }[] }
@@ -201,21 +309,27 @@ function whyBroken(graph: Graph, operations: Operation[], { index, code }: Opera
 
 /** How a proposal stands to a graph that may have changed since it was made. */
 export function standingOf(graph: Graph, { operations, baseline }: Proposal): Standing {
-  const result = applyBatch(graph, operations);
-  if (!result.ok) return { state: "broken", reason: whyBroken(graph, operations, result.error) };
+  const needed = withoutTakenIn(graph, operations);
+  const result = applyBatch(graph, needed);
+  if (!result.ok) return { state: "broken", reason: whyBroken(graph, needed, result.error) };
 
   const nameOf = (kind: Kind, id: string) => (kind === "model" ? graph.name : recordIn(graph, kind, id)!.name);
   const changes: Extract<Standing, { state: "changed" }>["changes"] = [];
+  // One that a removal took in may be gone already, which leaves nothing to take by surprise.
+  const gone = (kind: Kind, id: string) => kind !== "model" && !recordIn(graph, kind, id);
   for (const [key, was] of Object.entries(baseline.fields)) {
     const { kind, id, field } = parts(key);
+    if (gone(kind, id)) continue;
     if (!sameValue(valueIn(graph, kind, id, field), was)) changes.push({ kind, id, name: nameOf(kind, id), field });
   }
-  const mark = marker(graph, operations, lazyIndex(graph));
-  for (const [key, was] of Object.entries(baseline.removed)) {
+  const removed = Object.keys(baseline.removed).filter((key) => {
     const { kind, id } = parts(key);
-    // One that another removal took in may be gone already, which leaves nothing to take by surprise.
-    if (kind === "model" || !recordIn(graph, kind, id)) continue;
-    if (mark(kind, id) !== was) changes.push({ kind, id, name: nameOf(kind, id) });
+    return kind !== "model" && !gone(kind, id);
+  });
+  const mark = marksOf(graph, operations, removed, new Map());
+  for (const key of removed) {
+    const { kind, id } = parts(key);
+    if (mark.get(key) !== baseline.removed[key]) changes.push({ kind, id, name: nameOf(kind, id) });
   }
   return changes.length === 0
     ? { state: "fits", graph: result.graph }

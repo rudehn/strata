@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addEdge, addNode, applied, edge, id, node, quickest } from "./testFixtures.ts";
-import { emptyGraph, extendProposal, PROPOSAL_LIMIT, proposalSchema, proposalSummary, standingOf } from "./index.ts";
+import { BASELINE_LIMITS, emptyGraph, extendProposal, PROPOSAL_LIMIT, proposalSchema, proposalSummary, standingOf } from "./index.ts";
 import type { Graph, Operation, Proposal } from "./index.ts";
 
 const build = (...operations: Operation[]): Graph => applied(emptyGraph("Shop"), operations).graph;
@@ -140,6 +140,14 @@ describe("standingOf", () => {
     expect(standingOf(current, made)).toMatchObject({ state: "changed", changes: [{ kind: "node", id: id(1) }] });
   });
 
+  // The proposal moves one end of the connection elsewhere, and someone else then puts its other end on what goes.
+  it("says changed when a connection it re-points would now go with what it removes", () => {
+    const graph = changed(shop, addNode(4), addNode(5));
+    const made = proposal(graph, [{ op: "updateEdge", id: id(11), set: { targetId: id(4) } }, remove(5)]);
+    const current = changed(graph, { op: "updateEdge", id: id(11), set: { sourceId: id(5) } });
+    expect(standingOf(current, made)).toMatchObject({ state: "changed", changes: [{ kind: "node", id: id(5) }] });
+  });
+
   it("says that a connection it removes has changed", () => {
     const made = proposal(shop, [{ op: "removeEdge", id: id(11) }]);
     const current = changed(shop, { op: "updateEdge", id: id(11), set: { name: "mirrors" } });
@@ -158,6 +166,29 @@ describe("standingOf", () => {
       state: "changed",
       changes: [{ kind: "node", id: id(2) }],
     });
+  });
+
+  it.each([
+    ["the node", 2],
+    ["its container", 1],
+  ])("still says that a field it set has changed once %s is removed too", (_, removed) => {
+    const made = proposal(shop, [set(2, { name: "Vault" })]);
+    const current = changed(shop, set(2, { name: "Tape" }));
+    const extendedLater = proposal(current, [remove(removed)], made);
+    expect(standingOf(current, extendedLater)).toMatchObject({
+      state: "changed",
+      changes: [{ kind: "node", id: id(2), name: "Tape", field: "name" }],
+    });
+  });
+
+  it("says changed, not broken, when one node it removes has been moved into another", () => {
+    const made = proposal(shop, [remove(1), remove(3)]);
+    const current = changed(shop, set(3, { parentId: id(1) }));
+    const standing = standingOf(current, made);
+    expect(standing).toMatchObject({ state: "changed" });
+    expect(standing.state === "changed" && [...standing.graph.nodes]).toEqual([]);
+    // And it can still be added to.
+    expect(proposal(current, [addNode(4)], made).operations.map(({ op }) => op)).toEqual(["addNode", "removeNode"]);
   });
 
   it("does not count what was moved out of a node before it is removed as going with it", () => {
@@ -212,6 +243,82 @@ describe("standingOf", () => {
   });
 });
 
+describe("a proposal as a browser sends it", () => {
+  const renamed = proposal(shop, [set(2, { name: "Vault" })]);
+  const removal = proposal(shop, [remove(1)]);
+  const sent = (made: Proposal, baseline: Partial<Proposal["baseline"]>) => ({
+    ...made,
+    baseline: { fields: { ...made.baseline.fields, ...baseline.fields }, removed: { ...made.baseline.removed, ...baseline.removed } },
+  });
+  const refused = (value: unknown) => expect(proposalSchema.safeParse(value).success).toBe(false);
+
+  it.each([
+    "junk",
+    `node:${id(2)}`,
+    `node:${id(2)}:id`,
+    `node:${id(2)}:sourceId`,
+    `node:${id(2)}:properties.`,
+    `edge:${id(11)}:x`,
+    `model:${id(2)}:name`,
+    "model::type",
+    `other:${id(2)}:name`,
+    "node:2:name",
+  ])("is refused with the field key %s", (key) => {
+    refused(sent(renamed, { fields: { [key]: "x" } }));
+  });
+
+  it.each(["junk", "model:", `other:${id(11)}`, `node:${id(1)}:0`, `edge:${id(11)}:`])(
+    "is refused with the removed key %s",
+    (key) => {
+      refused(sent(removal, { removed: { [key]: "x" } }));
+    },
+  );
+
+  it("is accepted with every kind of key", () => {
+    const made = proposal(shop, [
+      { op: "updateNode", id: id(2), set: { parentId: null }, properties: { "a:b.c\n": { kind: "number", value: 1 } } },
+      { op: "updateEdge", id: id(11), set: { name: "mirrors" } },
+      { op: "updateModel", set: { description: "Notes" } },
+      remove(1),
+    ]);
+    expect(proposalSchema.parse(made)).toEqual(made);
+  });
+
+  it("is refused without the baseline of a field it sets, or of what it removes", () => {
+    const unconnected = proposal(shop, [{ op: "removeEdge", id: id(11) }]);
+    for (const made of [renamed, removal, unconnected]) refused({ ...made, baseline: { fields: {}, removed: {} } });
+  });
+
+  it("is refused with more keys than any proposal has", () => {
+    const many = (count: number, key: (n: number) => string) =>
+      Object.fromEntries(Array.from({ length: count }, (_, n) => [key(n), "x"]));
+    refused(sent(removal, { removed: many(BASELINE_LIMITS.removed, (n) => `node:${id(100 + n)}`) }));
+    refused(sent(renamed, { fields: many(BASELINE_LIMITS.fields, (n) => `node:${id(100 + n)}:name`) }));
+  });
+
+  it("says nothing of what is in no graph", () => {
+    const made = sent(removal, {
+      fields: { [`node:${id(9)}:name`]: "x", [`edge:${id(19)}:name`]: "x" },
+      removed: { [`node:${id(9)}`]: "x", [`edge:${id(19)}`]: "x" },
+    });
+    expect(standingOf(shop, proposalSchema.parse(made))).toMatchObject({ state: "fits" });
+  });
+
+  it("is not extended into a baseline larger than it may be", () => {
+    // Two racks with 999 nodes between them, each removed one by one before the rack is, which keeps what was known.
+    const inRack = Array.from({ length: 999 }, (_, n) => addNode(100 + n, { parentId: id(n < 500 ? 1 : 3) }));
+    const graph = changed(shop, ...inRack);
+    const each = (from: number, count: number) => Array.from({ length: count }, (_, n) => remove(from + n));
+    let made = proposal(graph, each(100, 500));
+    made = proposal(graph, [remove(1)], made);
+    made = proposal(graph, each(600, 499), made);
+    expect(Object.keys(made.baseline.removed)).toHaveLength(BASELINE_LIMITS.removed);
+    expect(proposalSchema.parse(made)).toEqual(made);
+
+    expect(extendProposal(graph, made, [remove(3)])).toEqual({ ok: false, error: { code: "too-many" } });
+  });
+});
+
 describe("proposalSummary", () => {
   it("counts what is added, changed, moved and removed in each layer, with all that is inside", () => {
     const graph = changed(shop, addNode(5, { name: "Shelf" }), addNode(6, { parentId: id(5) }));
@@ -255,6 +362,14 @@ describe("a proposal for a large model", () => {
     const first = proposal(large, [...many, remove(5000), remove(6000), node4()]);
 
     expect(quickest(() => proposal(large, [remove(7000)], first))).toBeLessThan(200);
+    expect(quickest(() => standingOf(large, first))).toBeLessThan(200);
+    expect(standingOf(large, first).state).toBe("fits");
+  });
+
+  it("is extended and judged within 200 ms when it removes most of the model", { timeout: 20_000 }, () => {
+    const first = proposal(large, Array.from({ length: 90 }, (_, c) => remove(c * 100)));
+
+    expect(quickest(() => proposal(large, [remove(9000)], first))).toBeLessThan(200);
     expect(quickest(() => standingOf(large, first))).toBeLessThan(200);
     expect(standingOf(large, first).state).toBe("fits");
   });
