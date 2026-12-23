@@ -19,7 +19,8 @@ Claude is the language model to start with. Another one, possibly run at home, m
 2. Answers that come from the model, with links to the nodes and connections they mention.
 3. Every change shown as a proposal on the canvas before it is made. Accepting it is one change and one undo.
 4. One replaceable layer between Strata and the language model. Nothing else knows which one it is.
-5. Abilities kept as separate tools, so that layout, paths, analytics and outside agents can be added later.
+5. The work can be followed while it happens: what is looked up, and the thinking behind it.
+6. Abilities kept as separate tools, so that layout, paths, analytics and outside agents can be added later.
 
 ## Not now
 
@@ -150,13 +151,35 @@ All work on the model that is open. The server sets which one that is, and the l
 - The chat shares the side panel with the details, as two tabs. While the chat is showing, selecting something keeps it showing.
 - A button in the toolbar opens it. On a phone it is the same sheet as the details.
 - The language model is told with each message which layer is open and what is selected, so that "this" and "here" work. The selection is shown above the text field, and can be left out.
-- The answer appears as it is written, with a short line for what is being done, such as "Searching for disks". "Stop" ends it at once, and keeps what has arrived.
+- The answer appears as it is written, below what led to it (see "Following the work"). "Stop" ends it at once, and keeps what has arrived.
 - Nodes and connections in an answer are links that go to them.
 - A conversation belongs to one model and is kept in this browser, in IndexedDB, until "New conversation". Reloading the page keeps it, and its open proposal. An answer that a reload cut off is marked as broken off.
 - If it cannot be kept, as when the browser's storage is full, the chat says that it will not survive a reload.
 - Two tabs on the same model show the same conversation. Only one at a time can send or accept, and undo stays with the tab that accepted.
 - Unsaved edits are saved before a message is sent, so that both sides see the same model. If they cannot be saved yet, the message is not sent: it stays in the text field, and the chat says why. If one was lost, the usual alert says so first.
 - The chat can be used by keyboard alone, and new text is announced to screen readers without repeating it all.
+
+### Following the work
+
+```
+ ▾ Working, 12 s                      ▸ Worked for 31 s, 3 steps
+   I need to know where the disks       I put Backup in Rack,
+   are before I can place one.          next to Main disk.
+   ▸ Searched for "disk": 4 found
+   ▸ Opened Rack: 6 nodes
+   Thinking...
+         while it works                       when it is done
+```
+
+- Above each answer is one section with everything that led to it, in the order it happened: thinking, and steps.
+- A step is one use of a tool. Its line says what was asked and what came of it, and opens to show both in full. Strata writes these lines itself, so they are the same for every language model.
+- The nodes in a step are links that go to them, as in an answer.
+- Thinking is shown as the language model gives it. Claude gives a summary, never the thinking itself, and each summary comes only when that stretch of thinking is over. Many local language models give all of it as it is written. Some give none, and then only the steps are shown.
+- "Thinking..." and the running time show whenever nothing else is arriving, so that a long stretch does not look like a fault.
+- The section is open while it works, and folds to one line when the answer is complete. One that was opened or folded by hand stays that way.
+- It is kept with the conversation. `packages/agent` returns the thinking to the language model unchanged, as Claude requires.
+- To a screen reader, only the steps are announced, not the thinking.
+- Asking Claude for summaries costs nothing extra: the thinking is done and paid for either way.
 
 ## When something goes wrong
 
@@ -184,7 +207,8 @@ All work on the model that is open. The server sets which one that is, and the l
 
 - Every automated test uses a scripted language model, so that tests are free, need no key and always give the same result.
 - Property tests: a proposal accepted and then undone leaves the model as it was. A proposal never touches a model before it is accepted.
-- Browser tests for asking, proposing, refining, accepting, discarding, undoing, stopping and each failure, on a desktop and a phone, in both themes.
+- The scripted language model also plays the ways of thinking: in pieces, all at once after a pause, and none.
+- Browser tests for asking, following the work, proposing, refining, accepting, discarding, undoing, stopping and each failure, on a desktop and a phone, in both themes.
 - Before release, a trial by hand with the real language model on a made-up model.
 
 ## Build order
@@ -201,6 +225,7 @@ It ships as one version. The database does not change.
 These were decided while writing, and the owner can change them.
 
 - The chat is a tab of the side panel, not a panel of its own, so that the canvas keeps its room.
+- Thinking and steps are one section above the answer, open while it works and folded afterwards.
 - Proposals are accepted or discarded whole.
 - Conversations are kept in the browser, not on the server.
 - The spending limit is the provider's, not Strata's.
