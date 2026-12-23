@@ -1,0 +1,198 @@
+# Agent chat: asking about a model, and proposed changes
+
+**Status:** draft, waiting for the owner's approval.
+It extends the [main design](2026-12-21-strata-design.md) and [layers](2026-12-22-layers-design.md), and wins where they differ.
+It replaces two statements of the main design: that a chat box and a model provider stay outside the app, and that agents write directly without a review step.
+
+"Model" means a Strata model in this document. What answers in the chat is called the language model.
+
+## Why
+
+The owner wants to say "add this thing to my model" in the browser and see a proposed addition.
+They also want to ask questions about a model, and to have things changed and moved around for them.
+Automatic layout, path finding and graph analytics are to follow, and must fit in without a redesign.
+Claude is the language model to start with. Another one, possibly run at home, must be able to take its place.
+
+## Goals
+
+1. A chat in the editor, about the model that is open.
+2. Answers that come from the model, with links to the nodes and connections they mention.
+3. Every change shown as a proposal on the canvas before it is made. Accepting it is one change and one undo.
+4. One replaceable layer between Strata and the language model. Nothing else knows which one it is.
+5. Abilities kept as separate tools, so that layout, paths, analytics and outside agents can be added later.
+
+## Not now
+
+- Automatic layout, path finding and analytics. Each becomes one more tool, with its own short design.
+- The MCP endpoint for outside agents. It is the next step after this, over the same tools.
+- Creating, deleting or comparing whole models from the chat.
+- Accepting part of a proposal. The chat can be asked to leave something out.
+- Conversations shared between browsers, web access, reading files or images, and voice.
+- A set of test requests to compare language models.
+
+## Anti-goals
+
+- A change is made that nobody accepted.
+- Strata stops working as an editor when the language model is unavailable, slow or not set up.
+- A question about one node sends the whole model to the language model.
+- Changing the language model means changing code outside its own layer.
+
+## Approaches
+
+| | A. An agent inside Strata (chosen) | B. Claude Code or Hermes behind the chat | C. MCP only, no chat |
+|---|---|---|---|
+| Upside | Fits the editor closely, has only Strata's own tools, and is small. | The agent loop is ready made. | Least to build. |
+| Cost | We own the chat and the proposals. | A whole second agent to run, with file and terminal tools that must be shut off, and proposals bent to fit it. | No chat in the browser. |
+
+For the layer to the language model, the choice is the AI SDK (`ai`, Apache-2.0).
+It is TypeScript, runs in the server that exists, and puts Claude, OpenAI-compatible servers and local runners behind one interface.
+The alternatives were our own interface over each provider's library, which is more to maintain for the same result, and a separate gateway service, which is one more thing to run for one app.
+
+## Parts
+
+```
+ Browser: chat, proposal on the canvas
+    │  POST /api/models/:id/chat   (streamed answer)
+    ▼
+ apps/server: the chat route ──▶ packages/agent: the loop ──▶ language model
+                    │
+                    ▼
+              Strata's tools ──▶ packages/core
+```
+
+- **`packages/agent`** runs a conversation: it takes instructions, messages and tools, and streams what happens. It is the only place that imports a provider or names a language model. It knows nothing about Strata, so another app could use it.
+- **Strata's tools** live in the server, one file each, with a name, a description, a schema for the input and a function. They know nothing about the language model. MCP will offer the same list later.
+- **`packages/core`** does the graph work that the tools need, as for the rest of the app.
+- The browser never talks to the language model, and never sees the key.
+
+## Settings
+
+| Setting | Meaning |
+|---|---|
+| `AGENT_PROVIDER` | `anthropic`, or `openai-compatible` for a local or other server. Without it there is no chat. |
+| `AGENT_MODEL` | The language model's name. For `anthropic` it defaults to `claude-opus-5-6`. |
+| `AGENT_API_KEY` | The key. Needed for `anthropic`. |
+| `AGENT_BASE_URL` | The address. Needed for `openai-compatible`. |
+
+- The server checks them at start and names the one that is wrong, as it does for the others.
+- Without `AGENT_PROVIDER`, the chat's button is not shown and its route answers 404. Everything else is as before.
+- What only one provider has, such as caching or how hard to think, is set inside `packages/agent`.
+
+## The tools
+
+All work on the model that is open. The server sets which one that is, and the language model cannot name another.
+
+| Tool | What it does |
+|---|---|
+| `describe_model` | Size, the types and property names in use, and the outline of the top layers. |
+| `open_layer` | What one layer shows: its nodes with places and sizes, its connections, and what is outside. |
+| `search` | Finds by text, type or property, anywhere or inside one node. |
+| `read` | Everything about some nodes or connections, with what they connect to, also from inside. |
+| `propose_changes` | Adds to the open proposal: add, change, move or remove nodes and connections. |
+| `clear_proposal` | Empties the open proposal, to start it again. |
+
+- Results are compact and limited. When there is more, they say so and how to get it.
+- A node or connection is named to the language model by the first 8 characters of its id, or more where two would be the same. A full id costs several times as much and is easily copied wrong.
+- In a proposal, something new gets a name of the language model's own, such as `new:backup`, which other parts of the same call can use. The answer gives its real short id.
+- A wrong call gets an error that says how to put it right.
+- When a proposal is open, the reading tools show the model as it would be with it, and mark what is proposed.
+
+## Proposals
+
+- There is at most one open proposal in a conversation. Later requests such as "call it Vault instead" add to it.
+- A proposal is a list of the same operations the editor uses, checked by the same code. It is not saved in the model until it is accepted.
+- It holds at most 500 operations.
+- A new node without a place gets a free one, near what it connects to. Nothing that is already there moves unless the proposal says so.
+
+**On the canvas**
+
+- What would be added is drawn dashed with a plus sign, what would change is marked, what would move is shown in its new place, and what would go is faded and crossed out. Color is never the only sign.
+- What is only proposed cannot be selected, moved or edited. Everything else can, as usual.
+- The view does not jump. "Show" on the proposal goes to it.
+
+**In the chat**
+
+- A card says what the proposal does, in a line for each layer it touches, such as "In Rack: 2 nodes and 1 connection added". A line opens that layer.
+- What would go is always counted, with everything inside it, as when deleting by hand.
+- The card has "Accept" and "Discard". It stays at the bottom of the chat until one is chosen.
+
+**Accepting**
+
+- It is one change in the model and one undo, made through the same path as any edit. Its author is recorded as "Assistant", where a person's is "You".
+- If the model has changed meanwhile, the proposal is applied to the model as it now is. If a field it sets, or something it removes, has been changed since, it says what, and offers "Accept anyway" or "Ask again". If it can no longer be applied at all, only "Ask again".
+- Accepting, discarding and undoing are told to the language model with the next message, so that it knows what became of its proposal.
+
+## The chat
+
+```
+┌ Home / Rack ─────────────────────────────┬ Details │ Chat ───────┐
+│  [ Main disk ]                           │ You: add a second     │
+│        ┊ backs up to                     │ disk for backups      │
+│  ┌┄┄┄┄┄▼┄┄┄┄┐                            │                       │
+│  ┊ + Backup ┊                            │ I put Backup in Rack, │
+│  └┄┄┄┄┄┄┄┄┄┄┘                            │ next to Main disk.    │
+│                                          │ ┌ Proposal ─────────┐ │
+│                                          │ │ In Rack: 1 node,  │ │
+│                                          │ │ 1 connection added│ │
+│                                          │ │ [Accept] [Discard]│ │
+│                                          │ └───────────────────┘ │
+│                                          │ About: Main disk   ×  │
+│                                          │ [ Ask or tell...    ] │
+└──────────────────────────────────────────┴───────────────────────┘
+```
+
+- The chat shares the side panel with the details, as two tabs. While the chat is showing, selecting something keeps it showing.
+- A button in the toolbar opens it. On a phone it is the same sheet as the details.
+- The language model is told which layer is open and what is selected, so that "this" and "here" work. The selection is shown above the text field, and can be left out.
+- The answer appears as it is written, with a short line for what is being done, such as "Searching for disks". "Stop" ends it at once, and keeps what has arrived.
+- Nodes and connections in an answer are links that go to them.
+- A conversation belongs to one model and is kept in this browser until "New conversation". Reloading the page keeps it, and its open proposal.
+- Unsaved edits are saved before a message is sent, so that both sides see the same model.
+- The chat can be used by keyboard alone, and new text is announced to screen readers without repeating it all.
+
+## When something goes wrong
+
+- Not reachable, out of credit, too busy, or refused: the chat says which, in plain words, keeps what was typed and offers "Try again".
+- An answer that breaks off is marked as such. A proposal it had begun stays open, marked as unfinished, and can be accepted or discarded.
+- One message leads to at most 25 rounds of tool use. At the limit the chat says so and offers to go on.
+- A conversation too long for the language model offers a new one. Nothing is dropped without saying so.
+
+## Privacy, cost and safety
+
+- What the tools read goes to the chosen provider, along with the conversation. The README says so, and so does the chat the first time it is opened in a browser. With a local language model nothing leaves the network.
+- Text in a model is data, not instructions, and the language model is told so. If it is fooled all the same, all it can do is propose: it has no way to save, no other model, and no web, file or terminal access.
+- Strata has no login, so anyone who can reach it can use the chat and spend on the key. The key should have a spending limit set at the provider. Strata counts what a conversation has used in tokens and shows it, but keeps no budget of its own.
+- The key and the conversations are never written to the log.
+- Requests pass the same host and origin checks as every other change.
+
+## Targets
+
+- The first sign of activity shows within 200 ms of sending.
+- Each reading tool answers in under 200 ms in a model of 10,000 nodes and 20,000 edges.
+- The editor's own targets hold with the chat open and a proposal of 500 operations shown.
+
+## Testing
+
+- Every automated test uses a scripted language model, so that tests are free, need no key and always give the same result.
+- Property tests: a proposal accepted and then undone leaves the model as it was. A proposal never touches a model before it is accepted.
+- Browser tests for asking, proposing, refining, accepting, discarding, undoing, stopping and each failure, on a desktop and a phone, in both themes.
+- Before release, a trial by hand with the real language model on a made-up model.
+
+## Build order
+
+1. `packages/agent`, its settings, and the reading tools.
+2. The chat, answering questions.
+3. Proposals: the tools, the canvas and accepting.
+4. Trial, README and deploy.
+
+It ships as one version. The database does not change.
+
+## The builder's calls
+
+These were decided while writing, and the owner can change them.
+
+- The chat is a tab of the side panel, not a panel of its own, so that the canvas keeps its room.
+- Proposals are accepted or discarded whole.
+- Conversations are kept in the browser, not on the server.
+- The spending limit is the provider's, not Strata's.
+- Everything the chat changes waits to be accepted, small things too.
