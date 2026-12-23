@@ -1,7 +1,7 @@
 # Strata
 
-Strata is a self-hosted editor for architecture models.
-A model is a property graph: nodes, the connections between them, and typed properties on both.
+Strata is a self-hosted editor for models made of nodes and the connections between them.
+Both can carry typed properties, which makes a model a property graph.
 You draw it on a canvas, and it saves as you work.
 
 ![A made-up model of a web shop in the editor, in the light theme.](docs/images/editor-light.png)

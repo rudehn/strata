@@ -39,6 +39,8 @@ export function TypeField({ value, what, parse, types }: Props & { types: string
   return (
     <Field label="Type" error={draft.error ?? undefined} className="max-w-none">
       <Combobox<string>
+        // With nothing to suggest, the button that opens the list would do nothing.
+        className={types.length === 0 ? "[&_button]:hidden" : undefined}
         items={types}
         itemToString={(type) => type}
         value={value || null}

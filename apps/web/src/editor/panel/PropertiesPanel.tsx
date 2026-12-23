@@ -68,7 +68,9 @@ function useThing(store: StoreApi<EditorState>, entity: "node" | "edge", id: str
   }
 
   /** What typed text for the name, type or description comes to. */
-  const field = (key: "name" | "type" | "description", summary: string) => (text: string): Parsed => {
+  const field = (key: "name" | "type" | "description", summary: string) => (typed: string): Parsed => {
+    // Stray spaces would make a type that looks like none, or like a twin of another.
+    const text = key === "type" ? typed.trim() : typed;
     const checked = operationSchema.safeParse({ op, id, set: { [key]: text } });
     if (!checked.success) return { error: checked.error.issues[0]?.message ?? "That cannot be saved." };
     return { save: (visit) => change(summary, { set: { [key]: text } }, visit) };

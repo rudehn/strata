@@ -100,6 +100,26 @@ describe("a node", () => {
     expect(await typeOptions(user)).toEqual(["router"]);
   });
 
+  it.each([
+    ["  appliance ", "appliance"],
+    ["   ", ""],
+  ])("saves the type typed as %j as %j", async (text, saved) => {
+    const { user } = show();
+    await user.clear(screen.getByRole("combobox", { name: "Type" }));
+    await user.type(screen.getByRole("combobox", { name: "Type" }), `${text}`);
+    // Left rather than entered: here Enter can take the suggestion highlighted before the typing.
+    await user.tab();
+
+    expect(stored().type).toBe(saved);
+  });
+
+  it("trims a connection's type too", async () => {
+    const { user } = show({ edges: [CALLS] });
+    await user.type(screen.getByRole("combobox", { name: "Type" }), " cable {Enter}");
+
+    expect(server.graph.edges.get(CALLS)!.type).toBe("cable");
+  });
+
   it("shows its name, type, description and connections, with parallel ones each listed", () => {
     change(edge(randomId(), API, LEDGER, "writes"), edge(randomId(), API, LEDGER, "reads"));
     show();
@@ -282,7 +302,9 @@ describe("properties", () => {
     await add(user, "thing");
 
     await kindOf(user, "thing", "text", kind);
-    await user.type(field("thing"), `${text}{Enter}`);
+    await user.type(field("thing"), `${text}`);
+    // Left rather than entered: here Enter can take the suggestion highlighted before the typing.
+    await user.tab();
 
     await waitFor(() => expect(valueOf("thing")).toEqual({ kind, value }));
   });

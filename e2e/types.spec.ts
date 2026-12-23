@@ -27,6 +27,12 @@ test("a new node has no type, and its card shows only its name", async ({ page, 
   await typeField(page).click();
   await expect(typeField(page)).toBeFocused();
   await expect(options(page)).toHaveCount(0);
+  // Nor is there a button to open a list with, until a type exists.
+  const opener = typeField(page).locator("..").locator("button");
+  await expect(opener).toBeHidden();
+  await typeField(page).fill("appliance");
+  await page.keyboard.press("Enter");
+  await expect(opener).toBeVisible();
 });
 
 test("the node types suggested are those of the same model's nodes", async ({ page, seed }) => {

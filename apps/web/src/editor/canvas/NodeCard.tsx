@@ -48,7 +48,7 @@ function NameField({ name, rename, onDone }: NameFieldProps) {
     <input
       {...draft.props}
       aria-label="Name"
-      className="nodrag nopan w-full min-w-0 rounded-sm bg-background px-1 text-sm font-medium text-foreground outline-2 outline-ring pointer-coarse:text-base"
+      className="nodrag nopan -mx-1 w-[calc(100%+0.5rem)] min-w-0 rounded-sm bg-background px-1 text-sm font-medium text-foreground outline-2 outline-ring pointer-coarse:text-base"
       maxLength={LIMITS.name}
       ref={field}
       onBlur={() => {

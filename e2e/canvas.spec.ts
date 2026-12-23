@@ -128,6 +128,23 @@ test.describe("adding and naming", () => {
     expect(Math.abs(two!.x! - one!.x!) >= 200 || Math.abs(two!.y! - one!.y!) >= 80).toBe(true);
   });
 
+  test("a name stays where it is when renaming starts", async ({ page, seed }) => {
+    await open(page, seed);
+    /** Where the text begins on screen, past the element's own border and padding. */
+    const textStart = (element: HTMLElement) => {
+      const { x, width } = element.getBoundingClientRect();
+      const { borderLeftWidth, paddingLeft } = getComputedStyle(element);
+      return x + (parseFloat(borderLeftWidth) + parseFloat(paddingLeft)) * (width / element.offsetWidth);
+    };
+    const before = await node(page, "API").getByText("API").evaluate(textStart);
+
+    await node(page, "API").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+
+    await expect(nameField(page)).toBeFocused();
+    expect(await nameField(page).evaluate(textStart)).toBeCloseTo(before, 0);
+  });
+
   test("Rename in the menu or Enter renames, and Escape leaves the name as it was", async ({ page, seed }) => {
     await open(page, seed);
 
