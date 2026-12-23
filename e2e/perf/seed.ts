@@ -27,11 +27,14 @@ const ROW = 128;
 /**
  * Nodes in a grid about as wide as a screen is, joined mostly to their neighbours as a real architecture is, with now
  * and then a connection across it. Two connections in three are named.
+ *
+ * With a `layer` size the nodes are dealt into layers of that many, each a grid of its own with most of its connections
+ * inside it: the first at the top, the next inside node 0, the one after inside node 1, and so on.
  */
-export function seeded(nodes: number, edges: number): Operation[] {
+export function seeded(nodes: number, edges: number, layer = nodes): Operation[] {
   const next = random(nodes * 31 + edges);
   const pick = <T>(all: readonly T[]) => all[Math.floor(next() * all.length)]!;
-  const columns = Math.ceil(Math.sqrt(nodes * 0.8));
+  const columns = Math.ceil(Math.sqrt(layer * 0.8));
   const operations: Operation[] = [];
   for (let i = 0; i < nodes; i++) {
     const properties: Properties = {
@@ -42,13 +45,13 @@ export function seeded(nodes: number, edges: number): Operation[] {
       op: "addNode",
       node: {
         id: idOf("node", i),
-        parentId: null,
+        parentId: i < layer ? null : idOf("node", Math.floor(i / layer) - 1),
         type: pick(TYPES),
         name: `${pick(PARTS)} ${pick(KINDS)} ${i}`,
         description: "",
         properties,
-        x: (i % columns) * COLUMN,
-        y: Math.floor(i / columns) * ROW,
+        x: ((i % layer) % columns) * COLUMN,
+        y: Math.floor((i % layer) / columns) * ROW,
         width: 184,
         height: 64,
       },
@@ -58,7 +61,9 @@ export function seeded(nodes: number, edges: number): Operation[] {
     const source = i % nodes;
     const near = [1, -1, columns, -columns, columns + 1, columns - 1, 2, 2 * columns];
     let target = source + pick(near);
-    if (target < 0 || target >= nodes || next() < 0.02) target = Math.floor(next() * nodes);
+    // Off the edge of its grid, or now and then anyway, it goes to anywhere in the model.
+    const first = source - (source % layer);
+    if (target < first || target >= Math.min(first + layer, nodes) || next() < 0.02) target = Math.floor(next() * nodes);
     operations.push({
       op: "addEdge",
       edge: {

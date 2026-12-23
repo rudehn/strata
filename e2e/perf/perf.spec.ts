@@ -1,7 +1,8 @@
 // How fast the editor is, on seeded models, against the built app. Run with `npm run perf`, on a quiet machine.
 import { randomUUID } from "node:crypto";
 import os from "node:os";
-import type { Operation } from "@strata/core";
+import { layerView } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, LayerId, Operation } from "@strata/core";
 import type { CDPSession, Page } from "@playwright/test";
 import { expect, test } from "../fixtures.ts";
 import { idOf, seeded } from "./seed.ts";
@@ -34,7 +35,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 /** From when the server began to answer with the model to the first frame that shows the whole of it. */
-async function open(page: Page, id: string, nodes: number, edges: number): Promise<number> {
+async function open(page: Page, id: string, nodes: number, edges: number, layer?: string): Promise<number> {
   await page.addInitScript(
     ({ nodes, edges }) => {
       const drawn = () =>
@@ -49,7 +50,7 @@ async function open(page: Page, id: string, nodes: number, edges: number): Promi
     },
     { nodes, edges },
   );
-  await page.goto(`/models/${id}`);
+  await page.goto(layer ? `/models/${id}/${layer}` : `/models/${id}`);
   await page.waitForFunction(() => (window as { painted?: number }).painted !== undefined, null, { timeout: 120_000 });
   return page.evaluate((id) => {
     const [answer] = performance.getEntriesByType("resource").filter(({ name }) => name.endsWith(`/api/models/${id}`));
@@ -294,15 +295,118 @@ test("10,000 nodes and 20,000 edges", async ({ page, request, seed }) => {
   expect.soft(median(accepted), "a one-node edit, ms").toBeLessThan(100 * SLACK);
 });
 
+const LAYER = 500;
+
+/** What each layer of a model made by these operations draws, by the rules the app itself uses. */
+function drawn(operations: Operation[]): (layer: LayerId) => { cards: number; lines: number } {
+  const nodes = new Map<string, GraphNode>();
+  const edges = new Map<string, GraphEdge>();
+  for (const operation of operations) {
+    if (operation.op === "addNode") nodes.set(operation.node.id, operation.node);
+    if (operation.op === "addEdge") edges.set(operation.edge.id, operation.edge);
+  }
+  const graph: Graph = { name: "", description: "", nodes, edges };
+  return (layer) => {
+    const view = layerView(graph, layer);
+    return { cards: view.nodes.length + view.standIns.length, lines: view.lines.length };
+  };
+}
+
+/** From the key going down to the first frame that shows the whole of the layer it leads to. */
+async function toLayer(page: Page, key: "o" | "u", inside: string, { cards, lines }: { cards: number; lines: number }) {
+  await page.evaluate(
+    ({ inside, cards, lines }) => {
+      const state = window as unknown as { shown?: number };
+      delete state.shown;
+      const timed = (event: KeyboardEvent) => {
+        window.removeEventListener("keydown", timed, { capture: true });
+        const look = () => {
+          const whole =
+            document.querySelector(`.react-flow__node[data-id="${inside}"]`) &&
+            document.getElementsByClassName("react-flow__node").length >= cards &&
+            document.getElementsByClassName("react-flow__edge").length >= lines;
+          if (!whole) return requestAnimationFrame(look);
+          requestAnimationFrame(() => setTimeout(() => (state.shown = performance.now() - event.timeStamp)));
+        };
+        requestAnimationFrame(look);
+      };
+      window.addEventListener("keydown", timed, { capture: true });
+    },
+    { inside, cards, lines },
+  );
+  await page.keyboard.press(key);
+  await page.waitForFunction(() => (window as { shown?: number }).shown !== undefined, null, { timeout: 60_000 });
+  return page.evaluate(() => (window as unknown as { shown: number }).shown);
+}
+
+/** The middle of a card. */
+async function middleOf(page: Page, id: string): Promise<{ x: number; y: number }> {
+  const box = (await page.locator(`.react-flow__node[data-id="${id}"]`).boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+test("layers of 500 in a model of 10,000 nodes and 20,000 edges", async ({ page, seed }) => {
+  const { id } = await seed.model("Layered");
+  const operations = seeded(10_000, 20_000, LAYER);
+  await seed.change(id, operations);
+  const view = drawn(operations);
+  // The second layer is inside the first node of the top.
+  const holder = idOf("node", 0);
+  const [top, within] = [view(null), view(holder)];
+  const [atTop, inHolder] = [idOf("node", 1), idOf("node", LAYER)];
+  console.log(`top: ${top.cards} cards, ${top.lines} lines; inside: ${within.cards} cards, ${within.lines} lines`);
+
+  const opened: number[] = [];
+  const direct: number[] = [];
+  for (let run = 0; run < RUNS; run++) {
+    const tab = await page.context().newPage();
+    opened.push(await open(tab, id, top.cards, top.lines));
+    await tab.close();
+    const deep = await page.context().newPage();
+    direct.push(await open(deep, id, within.cards, within.lines, holder));
+    await deep.close();
+  }
+  record("layers, the top, response start to painted", opened);
+  record("layers, a layer of 500 from its address, response start to painted", direct);
+
+  await open(page, id, top.cards, top.lines);
+  await frames(page, "layers, the top, panning", async () => drag(page, await emptyPoint(page), { x: 400, y: 200 }));
+  await frames(page, "layers, the top, dragging a node", async () => drag(page, await middleOf(page, atTop), { x: 300, y: 150 }));
+  const down: number[] = [];
+  const up: number[] = [];
+  await page.locator(`.react-flow__node[data-id="${holder}"]`).click();
+  // The panel has opened, and moved the view if it had to.
+  await page.waitForTimeout(1000);
+  for (let run = 0; run < RUNS; run++) {
+    down.push(await toLayer(page, "o", inHolder, within));
+    await page.waitForTimeout(500);
+    // Going up selects the node that was left, ready to be opened again.
+    up.push(await toLayer(page, "u", atTop, top));
+    await page.waitForTimeout(500);
+  }
+  record("layers, opening a layer of 500 to screen", down);
+  record("layers, going up to a layer of 500 to screen", up);
+
+  await toLayer(page, "o", inHolder, within);
+  await page.waitForTimeout(1000);
+  const panned = await frames(page, "layers, inside, panning", async () => drag(page, await emptyPoint(page), { x: 400, y: 200 }));
+  await frames(page, "layers, inside, dragging a node", async () => drag(page, await middleOf(page, inHolder), { x: 300, y: 150 }));
+
+  expect.soft(median(opened), "opening the top, ms").toBeLessThan(200 * SLACK);
+  expect.soft(median(direct), "opening a layer from its address, ms").toBeLessThan(200 * SLACK);
+  expect.soft(median(down), "opening a layer, ms").toBeLessThan(200 * SLACK);
+  expect.soft(median(up), "going up, ms").toBeLessThan(200 * SLACK);
+  expect.soft(panned, "panning inside, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
+});
+
 test("search in 10,000 nodes and 20,000 edges", async ({ page, seed }) => {
   const { id } = await seed.model("Searched");
-  // 500 at the top, which is what a layer is made for, and accented names, which take the longest to fold.
+  // In layers, with accented names, which take the longest to fold.
   const accented = (name: string) => name.replaceAll("e", "é").replaceAll("a", "à");
-  const operations = seeded(10_000, 20_000).map((operation, index): Operation => {
+  const operations = seeded(10_000, 20_000, LAYER).map((operation): Operation => {
     if (operation.op === "addEdge") return { ...operation, edge: { ...operation.edge, name: accented(operation.edge.name) } };
     if (operation.op !== "addNode") return operation;
-    const parentId = index < 500 ? null : idOf("node", index % 500);
-    return { ...operation, node: { ...operation.node, parentId, name: accented(operation.node.name) } };
+    return { ...operation, node: { ...operation.node, name: accented(operation.node.name) } };
   });
   await seed.change(id, operations);
 
