@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addNode, edge, id, node } from "./testFixtures.ts";
-import { DEFAULT_NODE_SIZE, LIMITS, batchSchema, applyBatch, emptyGraph, operationSchema } from "./index.ts";
+import { asText, DEFAULT_NODE_SIZE, LIMITS, batchSchema, applyBatch, emptyGraph, operationSchema } from "./index.ts";
 import type { Properties } from "./index.ts";
 
 const accepts = (operation: unknown) => operationSchema.safeParse(operation).success;
@@ -209,5 +209,13 @@ describe("constants", () => {
 
   it("gives a node a default size", () => {
     expect(DEFAULT_NODE_SIZE).toEqual({ width: 184, height: 64 });
+  });
+});
+
+describe("a value as it is read", () => {
+  it("writes each kind as text", () => {
+    expect(asText({ kind: "number", value: 5 })).toBe("5");
+    expect(asText({ kind: "boolean", value: false })).toBe("no");
+    expect(asText({ kind: "date", value: "2026-01-02" })).toBe("2026-01-02");
   });
 });

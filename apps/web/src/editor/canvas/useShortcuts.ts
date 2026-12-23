@@ -85,9 +85,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
     /** Cmd+K, Ctrl+K or a slash. The first two work while typing too, where a slash is a slash. */
     function asksToSearch(event: KeyboardEvent, target: Element): boolean {
       if (event.altKey) return false;
-      if (event.metaKey || event.ctrlKey) {
-        return !event.shiftKey && event.key.toLowerCase() === "k" && !target.closest("[role=dialog], [role=menu]");
-      }
+      if (event.metaKey || event.ctrlKey) return !event.shiftKey && event.key.toLowerCase() === "k";
       // Not where a field was taken away: what was meant for it may well hold a slash.
       return event.key === "/" && !target.closest(`${ELSEWHERE}, [data-key-sink]`);
     }
@@ -113,6 +111,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       if (asksToSearch(event, target)) {
         // The browser has a search of its own on these keys.
         event.preventDefault();
+        // Over a dialog or a menu there is nothing to open, and the key is still not the browser's.
+        if (target.closest("[role=dialog], [role=menu]")) return;
         stop();
         commands.search();
         return;

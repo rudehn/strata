@@ -28,6 +28,21 @@ for (const width of [390, 360]) {
     expect(name.width).toBeGreaterThan(150);
     const add = (await page.getByRole("button", { name: "Add node" }).boundingBox())!;
     expect(add.y).toBeGreaterThanOrEqual(name.y + name.height);
+    // The way home is easy to hit: well beyond its mark, to the side and above.
+    const home = page.getByRole("link", { name: "Strata, home" });
+    const mark = (await home.boundingBox())!;
+    for (const [x, y] of [[mark.x - 8, mark.y + 12], [mark.x + 12, mark.y - 5], [mark.x + mark.width + 8, mark.y + 12]]) {
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("a")?.getAttribute("aria-label"), { x: x!, y: y! })).toBe("Strata, home");
+    }
+    // One more button of the same size would still be in the row.
+    const tops = await page.getByRole("group", { name: "Editing" }).evaluate((bar) => {
+      bar.append(bar.lastElementChild!.cloneNode(true));
+      const tops = [...bar.children].map((button) => Math.round(button.getBoundingClientRect().top + button.getBoundingClientRect().height / 2));
+      bar.lastElementChild!.remove();
+      return tops;
+    });
+    expect(tops).toHaveLength(7);
+    expect(new Set(tops).size).toBe(1);
     await expectAccessible(page);
   });
 }

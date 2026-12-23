@@ -7,8 +7,6 @@ import { useId } from "react";
 import { Refusal } from "./Refusal.tsx";
 import type { Draft } from "./useDraft.ts";
 
-export { asText };
-
 export type PropertyKind = PropertyValue["kind"];
 
 export const KINDS: Record<PropertyKind, string> = {

@@ -90,7 +90,7 @@ test("a connection is found, and chosen is selected where it is drawn on its own
   await search(page, "creme");
   await expect(results(page)).toHaveCount(1);
   await expect(results(page)).toContainText("patch");
-  await expect(results(page)).toContainText("Switch (in Rack) to Database (in Rack / Server)");
+  await expect(results(page)).toContainText("From Switch in Rack To Database in Rack / Server");
   await expect(results(page)).toContainText("colour: Crème");
   await page.keyboard.press("Enter");
 
@@ -210,4 +210,124 @@ test("a name being typed on the canvas is kept when search opens", async ({ page
 
   await expect(card(page, "Notebook")).toBeFocused();
   await expect.poll(async () => (await seed.read(model)).nodes.find((each) => each.id === ID.laptop)!.name).toBe("Notebook");
+});
+
+/** Containers one inside the next, then the node in the last. */
+function branch(containers: string[], leaf: string): Operation[] {
+  const ids = [...containers, leaf].map(() => randomUUID());
+  return [...containers, leaf].map((name, level) => node(ids[level]!, name, level * 40, 0, ids[level - 1] ?? null));
+}
+
+/** Whether all of the text in a result is on screen, none of it cut off. */
+const expectWhole = async (page: Page, text: string) => {
+  for (const result of await results(page).all()) {
+    const cut = await result.evaluate(
+      (row, text) =>
+        [...row.querySelectorAll("span")].some(
+          (span) => span.textContent.includes(text) && getComputedStyle(span).textOverflow === "ellipsis" && span.scrollWidth > span.clientWidth,
+        ),
+      text,
+    );
+    expect(cut).toBe(false);
+  }
+};
+
+test("things of one name in branches that look alike are told apart by their whole path", async ({ page, seed }) => {
+  const operations = ["Rack A", "Rack B"].flatMap((rack) => branch([rack, "Host", "Docker"], "Postgres"));
+  await openRack(page, seed, undefined, operations);
+
+  await search(page, "postgres");
+
+  await expect(results(page)).toHaveCount(2);
+  await expect(results(page).filter({ hasText: "in Rack A / Host / Docker" })).toHaveCount(1);
+  await expect(results(page).filter({ hasText: "in Rack B / Host / Docker" })).toHaveCount(1);
+});
+
+test("at 360 px, long names along a path are all there, and each end of a connection", async ({ page, seed }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  const room = "A rather long name for a room that goes on and on";
+  const [hall, leftShelf, rightShelf, left, right] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const cable: Operation = {
+    op: "addEdge",
+    edge: { id: randomUUID(), sourceId: left, targetId: right, type: "", name: "cable", properties: {} },
+  };
+  await openRack(page, seed, undefined, [
+    node(hall, room, 0, 0),
+    node(leftShelf, "Left shelf", 0, 0, hall),
+    node(rightShelf, "Right shelf", 240, 0, hall),
+    node(left, "Printer", 0, 0, leftShelf),
+    node(right, "Printer", 0, 0, rightShelf),
+    cable,
+  ]);
+
+  await search(page, "printer");
+  await expect(results(page)).toHaveCount(2);
+  for (const shelf of ["Left shelf", "Right shelf"]) await expectWhole(page, shelf);
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeHidden();
+
+  await search(page, "cable");
+  await expect(results(page)).toContainText(`From Printer in ${room} / Left shelf`);
+  await expect(results(page)).toContainText(`To Printer in ${room} / Right shelf`);
+  await expectWhole(page, "shelf");
+});
+
+test("the highlight stays on its thing when another tab adds one before it", async ({ page, seed }) => {
+  const model = await openRack(page, seed, undefined, [node(randomUUID(), "zz b", 0, 0), node(randomUUID(), "zz c", 0, 120)]);
+  await search(page, "zz");
+  await page.keyboard.press("ArrowDown");
+  const highlighted = dialog(page).locator("[role=option][data-highlighted]");
+  await expect(highlighted).toContainText("zz c");
+
+  await seed.change(model, [node(randomUUID(), "zz a", 0, 240)]);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+  await expect(results(page)).toHaveCount(3);
+  await expect(highlighted).toContainText("zz c");
+  await page.keyboard.press("Enter");
+  await expect(card(page, "zz c")).toHaveClass(/selected/);
+});
+
+test("Cmd+K and Ctrl+K never reach the browser, also from a dialog or a menu", async ({ page, seed }) => {
+  await openRack(page, seed, undefined, MODEL);
+  await page.evaluate(() => {
+    const log: boolean[] = [];
+    (window as unknown as { kept: boolean[] }).kept = log;
+    // Listening on the way down and looking afterwards, so that nothing on the way can hide the key.
+    window.addEventListener("keydown", (event) => event.key === "k" && setTimeout(() => log.push(event.defaultPrevented)), true);
+  });
+  const kept = () => page.evaluate(() => (window as unknown as { kept: boolean[] }).kept);
+
+  await search(page, "r");
+  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Meta+k");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeHidden();
+  await card(page, "Laptop").click({ button: "right" });
+  // The menu takes the keyboard a moment after it shows, and until then the key is the canvas's.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[role=menu]") != null)).toBe(true);
+  await page.keyboard.press("Control+k");
+
+  await expect.poll(kept).toEqual([true, true, true, true]);
+  await expect(dialog(page)).toBeHidden();
+});
+
+test("in a short, wide window the list gives way, and the count stays in sight", async ({ page, seed }) => {
+  await page.setViewportSize({ width: 700, height: 330 });
+  await openRack(page, seed, undefined, MODEL);
+
+  await search(page, "r");
+
+  await expect(found(page)).toBeInViewport({ ratio: 1 });
+  const body = dialog(page).locator('[data-slot="dialog-body"]');
+  expect(await body.evaluate((each) => each.scrollHeight - each.clientHeight)).toBeLessThanOrEqual(0);
+});
+
+test("the field says what is searched to a screen reader", async ({ page, seed }) => {
+  await openRack(page, seed, undefined, MODEL);
+
+  await search(page, "");
+  await expect(field(page)).toHaveAccessibleDescription(/names, types, descriptions and properties/);
+  await page.keyboard.type("r");
+  await expect(field(page)).toHaveAccessibleDescription(/names, types, descriptions and properties/);
 });

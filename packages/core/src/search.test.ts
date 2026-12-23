@@ -29,6 +29,43 @@ describe("searching a model", () => {
     expect(ids(graph, "STRASSE")).toEqual([id(4)]);
   });
 
+  it.each([
+    ["don\u2019t", "don't"],
+    ["don't", "don\u2019t"],
+    ["\u201cmain\u201d", '"main"'],
+    ["rack \u2013 2", "rack - 2"],
+    ["\u2764\ufe0f", "\u2764"],
+    ["\u2764", "\u2764\ufe0f"],
+    ["S\u00f8ren", "soren"],
+    ["\u0141\u00f3d\u017a", "lodz"],
+    ["\u0110ur\u0111a", "durda"],
+    ["\u0645\u064f\u062d\u064e\u0645\u064e\u0651\u062f", "\u0645\u062d\u0645\u062f"],
+  ])("finds %j by %j, as people type it", (written, typed) => {
+    expect(ids(graphOf([named(1, written)]), typed)).toEqual([id(1)]);
+  });
+
+  it("finds a property by its name and value as they are shown", () => {
+    const graph = graphOf([named(1, "A", { properties: { address: text("10.0.0.7") } })]);
+
+    expect(searchGraph(graph, "address: 10", 50).found[0]!.match).toEqual({ field: "property", key: "address" });
+  });
+
+  it("puts what has no name last within a rank, so that it does not crowd out what has", () => {
+    const unnamed = Array.from({ length: 55 }, (_, n) => edge(100 + n, 1, 2, { type: "ethernet" }));
+    const graph = graphOf([named(1, "Alpha"), named(2, "Switch", { type: "ethernet switch" })], unnamed);
+
+    const { found, total } = searchGraph(graph, "ethernet", 50);
+
+    expect(total).toBe(56);
+    expect(found[0]!.id).toBe(id(2));
+  });
+
+  it("orders numbers in names by their size", () => {
+    const graph = graphOf([named(1, "Disk 10"), named(2, "Disk 2"), named(3, "disk 1")]);
+
+    expect(ids(graph, "disk")).toEqual([id(3), id(2), id(1)]);
+  });
+
   it("finds nothing for no text", () => {
     const graph = graphOf([named(1, "Router")]);
 
@@ -140,33 +177,36 @@ describe("searching a model", () => {
     expect(ids(graphOf([{ ...before, name: "Switch" }]), "router")).toEqual([]);
   });
 
-  it("answers within 100 ms for 10,000 nodes and 20,000 connections, the first time too", () => {
+  it("answers within 100 ms for 10,000 nodes and 20,000 connections of accented text, the first time too", () => {
     const properties = (n: number): Record<string, PropertyValue> => ({
       address: text(`10.0.${n % 250}.${n % 199}`),
-      owner: text(`Owner ${n % 13}`),
+      propriétaire: text(`Équipe numéro ${n % 13}`),
       ports: { kind: "number", value: n % 48 },
-      bought: { kind: "date", value: "2025-03-09" },
-      note: text(`Kept in the café, shelf ${n}`),
+      acheté: { kind: "date", value: "2025-03-09" },
+      note: text(`Rangé près de l’entrée, étagère ${n}`),
     });
-    const make = () =>
-      graphOf(
-        Array.from({ length: 10_000 }, (_, n) =>
-          named(n + 1, `Node ${n}`, { description: `Number ${n} of many`, properties: properties(n) }),
-        ),
-        Array.from({ length: 20_000 }, (_, n) =>
-          edge(20_000 + n, (n % 10_000) + 1, ((n + 1) % 10_000) + 1, { name: `link ${n}`, properties: properties(n) }),
-        ),
-      );
-    // The fastest of several runs, so that a busy machine does not fail it. Each first search is of new objects.
+    const model = graphOf(
+      Array.from({ length: 10_000 }, (_, n) =>
+        named(n + 1, `Nœud éloigné ${n}`, { description: `Numéro ${n} d’une série très répétée`, properties: properties(n) }),
+      ),
+      Array.from({ length: 20_000 }, (_, n) =>
+        edge(20_000 + n, (n % 10_000) + 1, ((n + 1) % 10_000) + 1, { name: `câble ${n}`, properties: properties(n) }),
+      ),
+    );
+    const timed = (graph: Graph, query: string) => {
+      const start = Date.now();
+      expect(searchGraph(graph, query, 50).total).toBeGreaterThan(0);
+      return Date.now() - start;
+    };
+    // The fastest of several runs, so that a busy machine does not fail it. New objects have not been folded.
     const first: number[] = [];
     const again: number[] = [];
-    for (let run = 0; run < 3; run += 1) {
-      const graph = make();
-      for (const [times, query] of [[first, "shelf 77"], [again, "o"]] as const) {
-        const start = Date.now();
-        expect(searchGraph(graph, query, 50).total).toBeGreaterThan(0);
-        times.push(Date.now() - start);
-      }
+    for (let run = 0; run < 20; run += 1) {
+      const copies = (things: ReadonlyMap<string, object>) => [...things.values()].map((each) => ({ ...each }));
+      const graph = graphOf(copies(model.nodes) as GraphNode[], copies(model.edges) as GraphEdge[]);
+      first.push(timed(graph, "etagere 77"));
+      // One letter finds nearly everything, which is the most there is to put in order.
+      again.push(timed(graph, "e"));
     }
     expect(Math.min(...first)).toBeLessThan(100);
     expect(Math.min(...again)).toBeLessThan(100);

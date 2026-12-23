@@ -1,9 +1,9 @@
 import { Combobox } from "@base-ui/react/combobox";
-import { Dialog, Field, Input } from "@rudehn/ui";
+import { cn, Dialog, Field, Input } from "@rudehn/ui";
 import { asText, pathTo, searchGraph } from "@strata/core";
 import type { Found, Graph, GraphNode } from "@strata/core";
 import { ArrowRight, Square } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { useStore } from "zustand";
 import { nameOf } from "./actions.ts";
@@ -28,21 +28,13 @@ function Marked({ text, query }: { text: string; query: string }) {
   );
 }
 
-// How many containers there is room to name: the nearest, which tell the most.
-const CONTAINERS = 2;
-
-/** The names of what a node is in, from the top down. */
-function containersOf(graph: Graph, node: GraphNode): string {
-  const names = pathTo(graph, node.parentId).map(nameOf);
-  return (names.length > CONTAINERS ? ["…", ...names.slice(-CONTAINERS)] : names).join(" / ");
-}
-
+/** Where a node is: all of the way there, as things of one name can differ anywhere along it. */
 const placeOf = (graph: Graph, node: GraphNode) =>
-  node.parentId === null ? "at the top" : `in ${containersOf(graph, node)}`;
+  node.parentId === null ? "at the top" : `in ${pathTo(graph, node.parentId).map(nameOf).join(" / ")}`;
 
-/** A line under the name of a result. */
-function Line({ children }: { children: ReactNode }) {
-  return <span className="truncate text-xs text-muted-foreground">{children}</span>;
+/** A line under the name of a result. It wraps unless told otherwise, so that none of a path is lost. */
+function Line({ children, className = "wrap-anywhere" }: { children: ReactNode; className?: string }) {
+  return <span className={cn("text-xs text-muted-foreground", className)}>{children}</span>;
 }
 
 /** What a result is, where it is, and what matched if that is not its name. */
@@ -52,18 +44,19 @@ function Result({ graph, found, query }: { graph: Graph; found: Found; query: st
   const thing = node ?? edge;
   if (!thing) return null;
 
-  let ends = "";
-  let where = "";
-  if (node) where = placeOf(graph, node);
-  else {
-    const source = graph.nodes.get(edge!.sourceId)!;
-    const target = graph.nodes.get(edge!.targetId)!;
-    const together = source.parentId === target.parentId;
-    const end = (each: GraphNode) => (together ? nameOf(each) : `${nameOf(each)} (${placeOf(graph, each)})`);
-    ends = `${end(source)} to ${end(target)}`;
-    if (together) where = placeOf(graph, source);
-  }
   const name = node ? nameOf(node) : edge!.name.trim();
+  // A node is in one place, and a connection has one at each end, with a line each.
+  const places = node
+    ? [placeOf(graph, node)]
+    : (
+        [
+          ["From", edge!.sourceId],
+          ["To", edge!.targetId],
+        ] as const
+      ).map(([side, id]) => {
+        const end = graph.nodes.get(id)!;
+        return `${side} ${nameOf(end)} ${placeOf(graph, end)}`;
+      });
   const match = found.match;
   let matched: string | undefined;
   if (match?.field === "property") matched = `${match.key}: ${asText(thing.properties[match.key]!)}`;
@@ -75,19 +68,21 @@ function Result({ graph, found, query }: { graph: Graph; found: Found; query: st
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-baseline gap-2">
-          <span className="truncate">
+          <span className={cn("truncate", !name && "text-muted-foreground italic")}>
             <span className="sr-only">{node ? "Node" : "Connection"}: </span>
-            {/* A connection without a name is known by its ends. */}
-            {name ? <Marked text={name} query={query} /> : ends}
+            {name ? <Marked text={name} query={query} /> : "unnamed connection"}
           </span>{" "}
           {/* A type that matched has a line of its own, where the match can be in view. */}
           {match?.field !== "type" && thing.type && (
             <span className="ml-auto max-w-1/3 shrink-0 truncate text-xs text-muted-foreground">{thing.type}</span>
           )}
         </span>{" "}
-        {edge && name && <Line>{ends}</Line>} {where && <Line>{where}</Line>}{" "}
+        {places.map((place, index) => (
+          // The space keeps the words apart for whoever reads the text rather than sees it.
+          <Line key={index}>{place} </Line>
+        ))}
         {matched !== undefined && (
-          <Line>
+          <Line className="truncate">
             <Marked text={matched} query={query} />
           </Line>
         )}
@@ -103,6 +98,29 @@ function said(text: string, listed: number, total: number): string {
   return `${listed} listed, ${total - listed} more. Type more to narrow them down.`;
 }
 
+/** What was found, with the one in hand where it was: the highlight holds a place in the list, not a thing. */
+function keptInPlace(before: readonly Found[], now: Found[], id: string | undefined): Found[] {
+  const was = before.findIndex((found) => found.id === id);
+  const is = now.findIndex((found) => found.id === id);
+  if (was < 0 || is < 0) return now;
+  const kept = now.toSpliced(is, 1);
+  kept.splice(was, 0, now[is]!);
+  return kept;
+}
+
+/** What is listed for the text as it is now. */
+function useResults(graph: Graph, text: string, highlighted: string | undefined) {
+  const [listed, setListed] = useState({ graph, text: "", found: [] as Found[], total: 0 });
+  // Worked out as it is typed rather than after, so that Enter never takes a result of what was typed before.
+  if (listed.graph !== graph || listed.text !== text) {
+    const { found, total } = searchGraph(graph, text, SHOWN);
+    // Typing starts the list afresh. A change made elsewhere must not move what is about to be chosen.
+    const kept = listed.text === text ? keptInPlace(listed.found, found, highlighted) : found;
+    setListed({ graph, text, found: kept, total });
+  }
+  return listed;
+}
+
 interface FinderProps {
   field: RefObject<HTMLInputElement | null>;
   onChoose: (found: Found) => void;
@@ -113,8 +131,9 @@ function Finder({ field, onChoose }: FinderProps) {
   const { store } = useEditor();
   const graph = useStore(store, (state) => state.graph);
   const [text, setText] = useState("");
-  // Worked out as it is typed rather than after, so that Enter never takes a result of what was typed before.
-  const { found, total } = useMemo(() => searchGraph(graph, text, SHOWN), [graph, text]);
+  const [highlighted, setHighlighted] = useState<string>();
+  const { found, total } = useResults(graph, text, highlighted);
+  const hint = useId();
 
   return (
     // The list is part of the dialog, not a popup over it.
@@ -122,6 +141,7 @@ function Finder({ field, onChoose }: FinderProps) {
       inline
       open
       autoHighlight
+      onItemHighlighted={(item) => item && setHighlighted(item.id)}
       items={found}
       // What is listed is what was found.
       filter={null}
@@ -131,15 +151,17 @@ function Finder({ field, onChoose }: FinderProps) {
       onValueChange={(chosen) => chosen && onChoose(chosen)}
     >
       <Field label="Search the model" className="max-w-none">
-        <Combobox.Input ref={field} render={<Input />} autoComplete="off" />
+        <Combobox.Input ref={field} render={<Input />} autoComplete="off" aria-describedby={hint} />
       </Field>
-      {/* Of one height, so that the field stays where it is: on a phone, high enough to be clear of the keyboard. */}
-      <div className="mt-2 h-[min(24rem,55dvh)] scroll-py-1 overflow-y-auto rounded-md border border-border max-sm:h-[65dvh]">
-        {text.trim() === "" && (
-          <p className="px-3 py-2 text-sm text-muted-foreground">
-            Finds nodes and connections by their names, types, descriptions and properties.
-          </p>
-        )}
+      {/*
+        Of one height, so that the field stays where it is: on a phone, high enough to be clear of the keyboard. In a
+        short window it takes what the rest of the dialog, about 15rem, leaves.
+      */}
+      <div className="mt-2 h-[clamp(5rem,100dvh-15rem,24rem)] scroll-py-1 overflow-y-auto rounded-md border border-border max-sm:h-[clamp(5rem,100dvh-15rem,65dvh)]">
+        {/* Still there to describe the field once it is out of sight. */}
+        <p id={hint} className={cn("px-3 py-2 text-sm text-muted-foreground", text.trim() !== "" && "sr-only")}>
+          Finds nodes and connections by their names, types, descriptions and properties.
+        </p>
         <Combobox.List aria-label="Results" className="p-1 empty:p-0">
           {(item: Found) => (
             <Combobox.Item

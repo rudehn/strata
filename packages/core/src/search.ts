@@ -1,6 +1,6 @@
 // Finding things in a model by their names, types, descriptions and properties.
 import { asText } from "./schema.ts";
-import type { Graph, GraphEdge, GraphNode } from "./schema.ts";
+import type { Graph, GraphEdge, GraphNode, PropertyValue } from "./schema.ts";
 
 export interface Found {
   kind: "node" | "edge";
@@ -9,25 +9,52 @@ export interface Found {
   match?: { field: "type" | "description" } | { field: "property"; key: string };
 }
 
-// The accents of Latin, Greek and Cyrillic letters. Marks of other scripts change what a letter is, and stay.
-const ACCENTS = /[\u0300-\u036f]/g;
-// Runs of what is not ASCII, which alone needs normalizing: it is slow, and most of a model has none.
-// eslint-disable-next-line no-control-regex -- the whole of ASCII
-const BEYOND = /[^\x00-\x7f]+/g;
+// What is dropped: the accents of Latin, Greek and Cyrillic letters, the vowel marks of Arabic, and the mark that asks for
+// a picture to be drawn in color. Marks of other scripts change what a letter is, and stay.
+const DROPPED = /[\u0300-\u036f\u064b-\u065f\u0670\ufe0f]/g;
 
-/**
- * The text without case or accents, the same for everyone whatever their language. Going through upper case brings
- * together what lower case alone keeps apart, such as "ß" and "SS".
- */
-function fold(text: string): string {
-  return text.replace(BEYOND, foldRun).toLowerCase();
+// What people type one for the other: a keyboard has only the plain one.
+const LIKE: ReadonlyMap<string, string> = new Map(
+  (
+    [
+      ["'", "\u2018\u2019\u201a\u201b\u02bc\u2032"],
+      ['"', "\u201c\u201d\u201e\u201f\u2033\u00ab\u00bb"],
+      ["-", "\u2010\u2012\u2013\u2014\u2015\u2212"],
+      ["o", "\u00f8"],
+      ["l", "\u0142"],
+      ["d", "\u0111"],
+      // A Greek sigma at the end of a word has a form of its own.
+      ["σ", "ς"],
+    ] as const
+  ).flatMap(([plain, others]) => [...others].map((other) => [other, plain] as const)),
+);
+
+// Each letter that is not ASCII, which needs nothing but lower case. Written without the "u" flag, which is much slower.
+const BEYOND = /[\u0080-\ud7ff\ue000-\uffff]|[\ud800-\udbff][\udc00-\udfff]/g;
+
+// Normalizing is slow and a model has few different letters, so each is worked out once.
+const letters = new Map<string, string>();
+
+/** Going through upper case brings together what lower case alone keeps apart, such as "ß" and "SS". */
+function foldLetter(letter: string): string {
+  let known = letters.get(letter);
+  if (known === undefined) {
+    const bare = letter.normalize("NFKD").replace(DROPPED, "").toUpperCase().toLowerCase();
+    known = Array.from(bare, (each) => LIKE.get(each) ?? each).join("");
+    letters.set(letter, known);
+  }
+  return known;
 }
 
-// Upper then lower leaves a Greek sigma at the end of a word in its other form.
-const foldRun = (run: string) =>
-  run.normalize("NFKD").replace(ACCENTS, "").toUpperCase().toLowerCase().replaceAll("ς", "σ");
+/** The text without case or accents, the same for everyone whatever their language. */
+function fold(text: string): string {
+  return text.replace(BEYOND, foldLetter).toLowerCase();
+}
 
 const wordsOf = (query: string) => fold(query).split(/\s+/).filter(Boolean);
+
+/** A property as a line of a result shows it, so that text copied from there is found. */
+const shownAs = (key: string, value: PropertyValue) => `${key}: ${asText(value)}`;
 
 interface Folded {
   name: string;
@@ -42,10 +69,11 @@ const folded = new WeakMap<GraphNode | GraphEdge, Folded>();
 function foldedOf(thing: GraphNode | GraphEdge): Folded {
   let known = folded.get(thing);
   if (!known) {
-    let all = `${thing.name}\n${thing.type}`;
-    if ("description" in thing) all += `\n${thing.description}`;
-    for (const key in thing.properties) all += `\n${key}\n${asText(thing.properties[key]!)}`;
-    known = { name: fold(thing.name).split(/\s+/).filter(Boolean).join(" "), all: fold(all) };
+    let rest = thing.type;
+    if ("description" in thing) rest += `\n${thing.description}`;
+    for (const key in thing.properties) rest += `\n${shownAs(key, thing.properties[key]!)}`;
+    const name = fold(thing.name);
+    known = { name: name.replace(/\s+/g, " ").trim(), all: `${name}\n${fold(rest)}` };
     folded.set(thing, known);
   }
   return known;
@@ -62,7 +90,7 @@ function matchOf(thing: GraphNode | GraphEdge, missing: readonly string[]): Foun
   }
   consider(thing.type, { field: "type" });
   for (const [key, value] of Object.entries(thing.properties)) {
-    consider(`${key}\n${asText(value)}`, { field: "property", key });
+    consider(shownAs(key, value), { field: "property", key });
   }
   if ("description" in thing) consider(thing.description, { field: "description" });
   return best;
@@ -74,9 +102,39 @@ interface Hit {
   name: string;
 }
 
+// One order for everyone, whatever their language, with numbers in names by their size.
+const collator = new Intl.Collator("en", { numeric: true });
+
+/** By name, and what has none after all that has. */
+const byName = (a: Hit, b: Hit) => Number(!a.name) - Number(!b.name) || collator.compare(a.name, b.name);
+
+/** The first so many of the hits added, in order of name, and how many were added. Sorting them all takes too long. */
+function firstByName(limit: number) {
+  const first: Hit[] = [];
+  let count = 0;
+  return {
+    first,
+    count: () => count,
+    add(hit: Hit): void {
+      count += 1;
+      if (first.length >= limit && byName(hit, first.at(-1)!) >= 0) return;
+      // After those it equals, so that they stay in the order they came in.
+      let low = 0;
+      let high = first.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if (byName(first[middle]!, hit) <= 0) low = middle + 1;
+        else high = middle;
+      }
+      first.splice(low, 0, hit);
+      if (first.length > limit) first.pop();
+    },
+  };
+}
+
 /**
  * The nodes and connections that hold every word of the text. Those whose names start with the text come first, then
- * those whose names hold it, then the rest, each in order of name.
+ * those whose names hold it, then the rest, each in order of name with the unnamed last.
  *
  * @param limit how many to give; `total` counts them all.
  */
@@ -84,30 +142,29 @@ export function searchGraph(graph: Graph, text: string, limit: number): { found:
   const words = wordsOf(text);
   if (words.length === 0) return { found: [], total: 0 };
   const phrase = words.join(" ");
-  const starting: Hit[] = [];
-  const holding: Hit[] = [];
-  const others: Hit[] = [];
+  const starting = firstByName(limit);
+  const holding = firstByName(limit);
+  const others = firstByName(limit);
 
   function look(kind: Found["kind"], thing: GraphNode | GraphEdge): void {
     const { name, all } = foldedOf(thing);
     for (const word of words) if (!all.includes(word)) return;
     const rank = name.startsWith(phrase) ? starting : name.includes(phrase) ? holding : others;
-    rank.push({ kind, thing, name });
+    rank.add({ kind, thing, name });
   }
   for (const node of graph.nodes.values()) look("node", node);
   for (const edge of graph.edges.values()) look("edge", edge);
 
-  const found: Found[] = [];
-  for (const rank of [starting, holding, others]) {
-    if (found.length >= limit) break;
-    rank.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    for (const { kind, thing, name } of rank.slice(0, limit - found.length)) {
+  const ranks = [starting, holding, others];
+  const found = ranks
+    .flatMap((rank) => rank.first)
+    .slice(0, limit)
+    .map(({ kind, thing, name }): Found => {
       const missing = words.filter((word) => !name.includes(word));
       const match = missing.length > 0 ? matchOf(thing, missing) : undefined;
-      found.push(match ? { kind, id: thing.id, match } : { kind, id: thing.id });
-    }
-  }
-  return { found, total: starting.length + holding.length + others.length };
+      return match ? { kind, id: thing.id, match } : { kind, id: thing.id };
+    });
+  return { found, total: ranks.reduce((sum, rank) => sum + rank.count(), 0) };
 }
 
 /**

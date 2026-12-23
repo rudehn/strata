@@ -39,12 +39,13 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
 
   // A phone has no room for the name beside the buttons, so they go on a row of their own.
   return (
-    <div className="flex flex-wrap items-center gap-x-4 border-b border-border bg-card px-4 py-2 max-sm:gap-x-2 max-sm:gap-y-0 max-sm:px-3 max-sm:py-1 sm:px-6">
+    <div className="flex flex-wrap items-center gap-x-4 border-b border-border bg-card px-4 py-2 max-sm:gap-x-2 max-sm:gap-y-0 max-sm:px-3 max-sm:pt-1.5 max-sm:pb-1 sm:px-6">
       {/* On a phone this bar is the only one, so the way home is here. */}
       <Link
         to="/"
         aria-label="Strata, home"
-        className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:hidden"
+        // Easier to hit than it looks: the area around it is its own, up to the buttons below.
+        className="relative shrink-0 rounded-md after:absolute after:-inset-x-2.5 after:-top-1.5 after:bottom-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:hidden"
       >
         <Mark />
       </Link>
