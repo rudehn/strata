@@ -214,7 +214,8 @@ test("a drag begun the moment another was let go is kept", async ({ page, seed }
       begin(x, y);
       send(window, "mousemove", x + 104, y);
       await drawn();
-      const { setTimeout: set, clearTimeout: clear } = window;
+      const set = window.setTimeout.bind(window);
+      const clear = window.clearTimeout.bind(window);
       const held = new Map<number, () => void>();
       let last = 0;
       window.setTimeout = ((run: () => void) => {
