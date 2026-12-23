@@ -135,6 +135,24 @@ describe("a node", () => {
     ]);
   });
 
+  it("orders connections and suggested types as other lists do, with numbers in names as numbers", async () => {
+    change(
+      { op: "updateNode", id: WEB, set: { name: "Disk 10", type: "disk 10" } },
+      { op: "updateNode", id: LEDGER, set: { name: "Disk 2", type: "disk 2" } },
+      edge(randomId(), LEDGER, API, "port 10"),
+      edge(randomId(), LEDGER, API, "port 2"),
+    );
+    const { user } = show();
+
+    const list = screen.getByRole("list", { name: "Connections" });
+    expect(within(list).getAllByRole("button").map((item) => item.getAttribute("aria-label"))).toEqual([
+      "From Disk 2: port 2",
+      "From Disk 2: port 10",
+      "From Disk 10: calls",
+    ]);
+    expect(await typeOptions(user)).toEqual(["disk 2", "disk 10", "service"]);
+  });
+
   it("selects the other end of a connection that is chosen", async () => {
     const { user } = show();
 

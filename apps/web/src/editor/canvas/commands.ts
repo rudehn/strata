@@ -22,8 +22,6 @@ const BLOCKED = {
   redo: "Nothing was redone, because newer changes are in the way.",
 };
 
-export const FIT = { maxZoom: 1, padding: "10%" } as const;
-
 export function useCommands() {
   const { store, ui, modelId, layer, memory, hidden } = useEditor();
   const navigate = useNavigate();

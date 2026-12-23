@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
+import { compareNames } from "../../lib/order.ts";
 import { nameOf } from "../actions.ts";
 import { useCommands } from "../canvas/commands.ts";
 import { focusNode, useKeptKeys } from "../canvas/focus.ts";
@@ -16,7 +17,7 @@ import { useEditor } from "../canvas/ui.ts";
 import { whereIs } from "../layer.ts";
 import type { EditorState, Selection } from "../store.ts";
 import { DescriptionField, NameField, TypeField } from "./fields.tsx";
-import { collator, PropertyList } from "./PropertyList.tsx";
+import { PropertyList } from "./PropertyList.tsx";
 import type { Suggestion } from "./PropertyList.tsx";
 import type { PropertyKind } from "./PropertyValueInput.tsx";
 import type { Parsed } from "./useDraft.ts";
@@ -38,7 +39,7 @@ function subjectOf({ nodes, edges }: Selection, details: boolean, layer: LayerId
 
 const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
 
-const sorted = (values: Iterable<string>) => [...new Set(values)].filter(Boolean).sort((a, b) => a.localeCompare(b));
+const sorted = (values: Iterable<string>) => [...new Set(values)].filter(Boolean).sort(compareNames);
 
 /** The names on other things of the same type, each with the kind it most often has. */
 function suggestionsFor(things: Iterable<GraphNode | GraphEdge>, thing: GraphNode | GraphEdge): Suggestion[] {
@@ -52,7 +53,7 @@ function suggestionsFor(things: Iterable<GraphNode | GraphEdge>, thing: GraphNod
   }
   return [...uses]
     .map(([name, kinds]) => ({ name, kind: [...kinds].sort((a, b) => b[1] - a[1])[0]![0] }))
-    .sort((a, b) => collator.compare(a.name, b.name));
+    .sort((a, b) => compareNames(a.name, b.name));
 }
 
 /** A field of one node or connection, or a change to its properties. */
@@ -154,8 +155,8 @@ function Connections({ graph, node }: { graph: Graph; node: GraphNode }) {
     .sort(
       (a, b) =>
         Number(a.out) - Number(b.out) ||
-        nameOf(a.other).localeCompare(nameOf(b.other)) ||
-        a.edge.name.localeCompare(b.edge.name),
+        compareNames(nameOf(a.other), nameOf(b.other)) ||
+        compareNames(a.edge.name, b.edge.name),
     );
   if (connections.length === 0) return null;
   return (

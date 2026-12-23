@@ -5,10 +5,10 @@ import { Cable } from "lucide-react";
 import { useId, useMemo } from "react";
 import type { ComponentProps } from "react";
 import { useStore } from "zustand";
+import { compareNames } from "../lib/order.ts";
 import { useEditor } from "./canvas/ui.ts";
 
 const NONE = "No type";
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 /** How many connections have each type. */
 function countsOf(edges: ReadonlyMap<string, GraphEdge>): Map<string, number> {
@@ -58,7 +58,7 @@ function Trigger({ counts, ...props }: TriggerProps) {
   const { hidden } = useEditor();
   // A hidden type that the model has no connection of hides nothing.
   const some = useStore(hidden, (state) => [...state.types].some((type) => counts.has(type)));
-  const types = [...counts.keys()].sort((a, b) => Number(a === "") - Number(b === "") || collator.compare(a, b));
+  const types = [...counts.keys()].sort((a, b) => Number(a === "") - Number(b === "") || compareNames(a, b));
   return (
     <Popover
       title="Connections"

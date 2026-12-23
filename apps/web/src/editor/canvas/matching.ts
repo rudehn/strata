@@ -1,6 +1,7 @@
 // The nodes to choose one from, by name or by the way to it.
 import { fold } from "@strata/core";
 import type { Graph, GraphNode } from "@strata/core";
+import { compareNames } from "../../lib/order.ts";
 import { nameOf } from "../actions.ts";
 import { wayTo } from "../layer.ts";
 import { compare, positions } from "./positions.ts";
@@ -18,8 +19,6 @@ interface Searched extends Choice {
   path: string;
 }
 
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-
 /** Every node of the model, in the order they are listed. Worked out once for a model, not at each letter typed. */
 export function choicesOf(graph: Graph): readonly Searched[] {
   const way = wayTo(graph);
@@ -32,8 +31,8 @@ export function choicesOf(graph: Graph): readonly Searched[] {
     })
     .sort(
       (a, b) =>
-        collator.compare(a.name, b.name) ||
-        collator.compare(a.place, b.place) ||
+        compareNames(a.name, b.name) ||
+        compareNames(a.place, b.place) ||
         // Those listed alike come in the order their marks count them.
         compare(where(a.node), where(b.node)).order,
     );

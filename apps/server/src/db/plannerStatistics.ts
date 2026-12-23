@@ -20,7 +20,7 @@ const statements = [
 ];
 
 /** How long the step waits for a lock: well inside the time the container's health check gives a start. */
-export const WAIT_FOR_LOCKS = "3s";
+const WAIT_FOR_LOCKS = "3s";
 const NOT_OWNER = "42501";
 
 // pg_dump locks the tables one by one, and asks about their indexes only then. The step gives the indexes new ids, so

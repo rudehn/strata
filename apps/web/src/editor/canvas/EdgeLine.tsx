@@ -9,7 +9,7 @@ import { viewOf } from "../layer.ts";
 import { useArrivalFocus } from "./focus.ts";
 import { useEditor } from "./ui.ts";
 
-export const ARROW = "strata-arrow";
+const ARROW = "strata-arrow";
 // As wide as a name shown whole gets before it wraps.
 const WHOLE = 256;
 

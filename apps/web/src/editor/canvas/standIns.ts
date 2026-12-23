@@ -3,14 +3,14 @@ import { DEFAULT_NODE_SIZE } from "@strata/core";
 import type { LayerView } from "@strata/core";
 import { nameOf } from "../actions.ts";
 import type { Point } from "../actions.ts";
-import { collator } from "../panel/PropertyList.tsx";
+import { compareNames } from "../../lib/order.ts";
 import type { Rect } from "./edgePaths.ts";
+import { SNAP } from "./places.ts";
 
 export const STAND_IN = DEFAULT_NODE_SIZE;
 // Between a column and the contents: room for a connection's name.
 const BESIDE = 160;
 const BETWEEN = 24;
-const SNAP = 8;
 const STEP = STAND_IN.height + BETWEEN;
 
 /**
@@ -70,7 +70,7 @@ export function placeStandIns(view: LayerView, boxes: ReadonlyMap<string, Rect>)
     const column = [...reached]
       .filter(([, found]) => found.lines > 0 && found.leadsIn === leadsIn)
       .map(([id, { heights, lines }]) => ({ id, name: names.get(id)!, middle: heights / lines }))
-      .sort((a, b) => a.middle - b.middle || collator.compare(a.name, b.name) || (a.id < b.id ? -1 : 1));
+      .sort((a, b) => a.middle - b.middle || compareNames(a.name, b.name) || (a.id < b.id ? -1 : 1));
     let next = 0;
     for (const { top, count } of stacked(column.map(({ middle }) => middle - STAND_IN.height / 2))) {
       for (let at = 0; at < count; at++) places.set(column[next++]!.id, { x, y: snap(top) + at * STEP });

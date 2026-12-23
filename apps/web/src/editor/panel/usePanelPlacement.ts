@@ -2,8 +2,8 @@
 import { getViewportForBounds } from "@xyflow/react";
 import type { ReactFlowInstance } from "@xyflow/react";
 import { useLayoutEffect, useState } from "react";
-import { FIT } from "../canvas/commands.ts";
 import { MIN_ZOOM } from "../canvas/elements.ts";
+import { FIT } from "../canvas/fit.ts";
 import { afterPress, lastPress } from "../press.ts";
 
 // The panel's width, where it stands beside the canvas.
