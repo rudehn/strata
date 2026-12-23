@@ -7,6 +7,7 @@ ARG NODE_IMAGE=node:24.24.0-alpine3.25
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS manifests
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
+COPY packages/agent/package.json packages/agent/
 COPY packages/core/package.json packages/core/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
@@ -17,20 +18,25 @@ FROM manifests AS web
 # written to a layer. No package's own script runs, so none can use it: the job that builds can publish packages.
 RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN,required=true npm ci --ignore-scripts --workspace @strata/web
 COPY tsconfig.base.json ./
+COPY packages/agent packages/agent
 COPY packages/core packages/core
 COPY apps/web apps/web
 RUN npm run build --workspace @strata/web
 
 FROM manifests AS server-dependencies
 # npm nests a package under a workspace only when versions clash, so those folders may well not be there.
-RUN npm ci --ignore-scripts --omit=dev --workspace @strata/server && mkdir -p apps/server/node_modules packages/core/node_modules
+RUN npm ci --ignore-scripts --omit=dev --workspace @strata/server \
+    && mkdir -p apps/server/node_modules packages/agent/node_modules packages/core/node_modules
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=server-dependencies /app/node_modules node_modules
+COPY --from=server-dependencies /app/packages/agent/node_modules packages/agent/node_modules
 COPY --from=server-dependencies /app/packages/core/node_modules packages/core/node_modules
 COPY --from=server-dependencies /app/apps/server/node_modules apps/server/node_modules
+COPY packages/agent/package.json packages/agent/
+COPY packages/agent/src packages/agent/src
 COPY packages/core/package.json packages/core/
 COPY packages/core/src packages/core/src
 COPY apps/server/package.json apps/server/
