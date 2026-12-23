@@ -293,3 +293,37 @@ test("10,000 nodes and 20,000 edges", async ({ page, request, seed }) => {
 
   expect.soft(median(accepted), "a one-node edit, ms").toBeLessThan(100 * SLACK);
 });
+
+test("search in 10,000 nodes and 20,000 edges", async ({ page, seed }) => {
+  const { id } = await seed.model("Searched");
+  // 500 at the top, which is what a layer is made for, and accented names, which take the longest to fold.
+  const accented = (name: string) => name.replaceAll("e", "é").replaceAll("a", "à");
+  const operations = seeded(10_000, 20_000).map((operation, index): Operation => {
+    if (operation.op === "addEdge") return { ...operation, edge: { ...operation.edge, name: accented(operation.edge.name) } };
+    if (operation.op !== "addNode") return operation;
+    const parentId = index < 500 ? null : idOf("node", index % 500);
+    return { ...operation, node: { ...operation.node, parentId, name: accented(operation.node.name) } };
+  });
+  await seed.change(id, operations);
+
+  const first: number[] = [];
+  const letter: number[] = [];
+  for (let run = 0; run < RUNS; run++) {
+    // A new tab has folded nothing.
+    const tab = await page.context().newPage();
+    await open(tab, id, 500, 1);
+    await tab.keyboard.press("ControlOrMeta+k");
+    const field = tab.getByRole("combobox");
+    await expect(field).toBeFocused();
+    first.push(await toScreen(tab, "keydown", () => tab.keyboard.press("o")));
+    await field.fill("");
+    // One letter is in nearly everything, which is the most there is to put in order.
+    letter.push(await toScreen(tab, "keydown", () => tab.keyboard.press("e")));
+    await tab.close();
+  }
+  record("10,000 nodes, the first search to screen", first);
+  record("10,000 nodes, a one-letter search to screen", letter);
+
+  expect.soft(median(first), "the first search, ms").toBeLessThan(100 * SLACK);
+  expect.soft(median(letter), "a one-letter search, ms").toBeLessThan(100 * SLACK);
+});

@@ -2,7 +2,7 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { Field, Input } from "@rudehn/ui";
 import type { GraphNode, LayerId } from "@strata/core";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import type { RefObject } from "react";
 import { useStore } from "zustand";
 import { choicesOf, matching } from "./matching.ts";
@@ -60,6 +60,8 @@ function useListed({ exclude, top }: Pick<NodePickerProps, "exclude" | "top">, t
 export function NodePicker({ exclude, top, onPick, field }: NodePickerProps) {
   const [text, setText] = useState("");
   const [held, setHeld] = useState<LayerId>();
+  // In the drawing that first shows it, so that no letter typed on after the shortcut is lost.
+  useLayoutEffect(() => field?.current?.focus(), [field]);
   const { items, more } = useListed({ exclude, top }, text, held);
   return (
     // The list is part of the dialog, not a popup over it, so that it covers nothing that says what it is for.

@@ -5,9 +5,14 @@ import { useEditor } from "./ui.ts";
 import type { Point } from "../actions.ts";
 import { layerOf } from "../layer.ts";
 
-// Where typing belongs to something else: a field, or a dialog or menu over the canvas.
-const ELSEWHERE = "input, textarea, select, [contenteditable], [role=dialog], [role=menu], [role=listbox]";
+// Where typing belongs to the thing typed in, a list of choices included.
+const TYPED_IN = "input, textarea, select, [contenteditable], [role=listbox]";
 const FIELD = "input, textarea, [contenteditable]";
+// A dialog or menu that is open, not one that is fading out. The panel is neither, on a phone too.
+const OPEN_OVER = "[role=dialog][data-open], [role=alertdialog][data-open], [role=menu][data-open]";
+const DIALOG_OR_MENU = "[role=dialog], [role=alertdialog], [role=menu]";
+// What closes a dialog or menu, or chooses in it: the same press must not then act on the canvas.
+const CLOSING_KEYS = ["Escape", "Enter", " "];
 const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 // What Enter and Space press.
 const PRESSABLE = "a, button, [role=button], [role=radio], [role=tab]";
@@ -56,6 +61,23 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       return true;
     }
 
+    /**
+     * Whether a dialog or menu is open, or has been asked for and is still to be drawn: what is typed is then meant for
+     * it, wherever the keyboard is for the moment.
+     */
+    function isCovered(): boolean {
+      const { connecting, movingInto, searching, asking } = ui.getState();
+      const asked = connecting !== null || movingInto !== null || searching !== null || asking;
+      return asked || document.querySelector(OPEN_OVER) !== null;
+    }
+
+    /** Whether the key is being typed into something, which a field on its way out with its dialog is not. */
+    function isTyped(event: KeyboardEvent, target: Element): boolean {
+      const over = target.closest(DIALOG_OR_MENU);
+      if (over && !over.hasAttribute("data-open")) return CLOSING_KEYS.includes(event.key);
+      return over !== null || target.closest(TYPED_IN) !== null;
+    }
+
     const isStandIn = (id: string) => layerOf(store.getState().graph, id) !== layer;
 
     /** The stand-in with the keyboard's focus, or else the one node selected: what a letter is about. */
@@ -87,7 +109,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       if (event.altKey) return false;
       if (event.metaKey || event.ctrlKey) return !event.shiftKey && event.key.toLowerCase() === "k";
       // Not where a field was taken away: what was meant for it may well hold a slash.
-      return event.key === "/" && !target.closest(`${ELSEWHERE}, [data-key-sink]`);
+      return event.key === "/" && !isTyped(event, target) && !target.closest("[data-key-sink]");
     }
 
     function onKeyDown(event: KeyboardEvent) {
@@ -102,7 +124,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
           return;
         }
         event.preventDefault();
-        if (event.repeat || target.closest(ELSEWHERE) || (focused && isStandIn(focused))) return;
+        if (event.repeat || isCovered() || isTyped(event, target) || (focused && isStandIn(focused))) return;
         stop();
         commands.duplicate();
         return;
@@ -112,12 +134,12 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         // The browser has a search of its own on these keys.
         event.preventDefault();
         // Over a dialog or a menu there is nothing to open, and the key is still not the browser's.
-        if (target.closest("[role=dialog], [role=menu]")) return;
+        if (isCovered()) return;
         stop();
         commands.search();
         return;
       }
-      if (target.closest(ELSEWHERE)) return;
+      if (isCovered() || isTyped(event, target)) return;
       const onCanvas = target === document.body || target.closest("[data-canvas]") !== null;
       const key = event.key;
       const undoing = command && !event.altKey && key.toLowerCase() === "z";

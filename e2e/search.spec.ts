@@ -304,8 +304,6 @@ test("Cmd+K and Ctrl+K never reach the browser, also from a dialog or a menu", a
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
   await card(page, "Laptop").click({ button: "right" });
-  // The menu takes the keyboard a moment after it shows, and until then the key is the canvas's.
-  await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[role=menu]") != null)).toBe(true);
   await page.keyboard.press("Control+k");
 
   await expect.poll(kept).toEqual([true, true, true, true]);
@@ -330,4 +328,23 @@ test("the field says what is searched to a screen reader", async ({ page, seed }
   await expect(field(page)).toHaveAccessibleDescription(/names, types, descriptions and properties/);
   await page.keyboard.type("r");
   await expect(field(page)).toHaveAccessibleDescription(/names, types, descriptions and properties/);
+});
+
+test("a connection without a name is headed by its ends, with a line for where they are", async ({ page, seed }) => {
+  const plain = (sourceId: string, targetId: string): Operation => ({
+    op: "addEdge",
+    edge: { id: randomUUID(), sourceId, targetId, type: "zigbee", name: "", properties: {} },
+  });
+  await openRack(page, seed, undefined, [...RACK, plain(ID.laptop, ID.router), plain(ID.router, ID.web)]);
+
+  await search(page, "zigbee");
+
+  const together = results(page).filter({ hasText: "Laptop to Router" });
+  await expect(together).toHaveCount(1);
+  await expect(together).toContainText("at the top");
+  await expect(together).not.toContainText("From");
+  const apart = results(page).filter({ hasText: "Router to Web app" });
+  await expect(apart).toContainText("From Router at the top");
+  await expect(apart).toContainText("To Web app in Rack / Server");
+  await expect(results(page).filter({ hasText: "unnamed connection" })).toHaveCount(0);
 });

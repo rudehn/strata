@@ -1,9 +1,9 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { cn, Dialog, Field, Input } from "@rudehn/ui";
-import { asText, pathTo, searchGraph } from "@strata/core";
-import type { Found, Graph, GraphNode } from "@strata/core";
+import { asText, searchGraph } from "@strata/core";
+import type { Found, Graph } from "@strata/core";
 import { ArrowRight, Square } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { useStore } from "zustand";
 import { nameOf } from "./actions.ts";
@@ -11,6 +11,7 @@ import type { Commands } from "./canvas/commands.ts";
 import { focusTarget, returnFocus } from "./canvas/focus.ts";
 import { useEditor } from "./canvas/ui.ts";
 import { excerpt } from "./excerpt.ts";
+import { whereIs } from "./layer.ts";
 
 const SHOWN = 50;
 
@@ -28,10 +29,6 @@ function Marked({ text, query }: { text: string; query: string }) {
   );
 }
 
-/** Where a node is: all of the way there, as things of one name can differ anywhere along it. */
-const placeOf = (graph: Graph, node: GraphNode) =>
-  node.parentId === null ? "at the top" : `in ${pathTo(graph, node.parentId).map(nameOf).join(" / ")}`;
-
 /** A line under the name of a result. It wraps unless told otherwise, so that none of a path is lost. */
 function Line({ children, className = "wrap-anywhere" }: { children: ReactNode; className?: string }) {
   return <span className={cn("text-xs text-muted-foreground", className)}>{children}</span>;
@@ -45,18 +42,22 @@ function Result({ graph, found, query }: { graph: Graph; found: Found; query: st
   if (!thing) return null;
 
   const name = node ? nameOf(node) : edge!.name.trim();
-  // A node is in one place, and a connection has one at each end, with a line each.
-  const places = node
-    ? [placeOf(graph, node)]
-    : (
-        [
-          ["From", edge!.sourceId],
-          ["To", edge!.targetId],
-        ] as const
-      ).map(([side, id]) => {
-        const end = graph.nodes.get(id)!;
-        return `${side} ${nameOf(end)} ${placeOf(graph, end)}`;
-      });
+  // A node is in one place. A connection has one at each end, with a line each; without a name it is headed by its
+  // ends, and when both are in one place that place is said once.
+  let heading: ReactNode;
+  let places: string[];
+  if (node) {
+    heading = <Marked text={name} query={query} />;
+    places = [whereIs(graph, node)];
+  } else {
+    const source = graph.nodes.get(edge!.sourceId)!;
+    const target = graph.nodes.get(edge!.targetId)!;
+    const together = !name && source.parentId === target.parentId;
+    heading = name ? <Marked text={name} query={query} /> : `${nameOf(source)} to ${nameOf(target)}`;
+    places = together
+      ? [whereIs(graph, source)]
+      : [`From ${nameOf(source)} ${whereIs(graph, source)}`, `To ${nameOf(target)} ${whereIs(graph, target)}`];
+  }
   const match = found.match;
   let matched: string | undefined;
   if (match?.field === "property") matched = `${match.key}: ${asText(thing.properties[match.key]!)}`;
@@ -68,9 +69,10 @@ function Result({ graph, found, query }: { graph: Graph; found: Found; query: st
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-baseline gap-2">
-          <span className={cn("truncate", !name && "text-muted-foreground italic")}>
+          {/* Ends are all there is to know an unnamed connection by, so they wrap rather than being cut. */}
+          <span className={name ? "truncate" : "min-w-0 wrap-anywhere"}>
             <span className="sr-only">{node ? "Node" : "Connection"}: </span>
-            {name ? <Marked text={name} query={query} /> : "unnamed connection"}
+            {heading}
           </span>{" "}
           {/* A type that matched has a line of its own, where the match can be in view. */}
           {match?.field !== "type" && thing.type && (
@@ -134,6 +136,8 @@ function Finder({ field, onChoose }: FinderProps) {
   const [highlighted, setHighlighted] = useState<string>();
   const { found, total } = useResults(graph, text, highlighted);
   const hint = useId();
+  // In the drawing that first shows it, so that no letter typed on after the shortcut is lost.
+  useLayoutEffect(() => field.current?.focus(), [field]);
 
   return (
     // The list is part of the dialog, not a popup over it.

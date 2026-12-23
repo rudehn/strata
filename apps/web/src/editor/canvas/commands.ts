@@ -125,7 +125,7 @@ export function useCommands() {
             onClick: () => {
               // Left open it would keep the keyboard, which is wanted where this leads.
               said?.close();
-              goTo(elsewhere.layer, elsewhere.target);
+              goThere(elsewhere.layer, elsewhere.target);
             },
           },
         });
@@ -197,6 +197,15 @@ export function useCommands() {
       }
     }
 
+    /** As goTo, for a message's button, whose target may have been deleted since. */
+    function goThere(to: LayerId, target?: Target): void {
+      const { graph } = store.getState();
+      if (target && !("node" in target ? graph.nodes.has(target.node) : graph.edges.has(target.edge))) return gone();
+      goTo(to, target);
+    }
+
+    const gone = () => void toast.show({ title: "It is no longer there." });
+
     const refused = (message: string) => void toast.show({ title: message, variant: "destructive" });
 
     /**
@@ -213,7 +222,8 @@ export function useCommands() {
           onClick: () => {
             said.close();
             const there = find();
-            if (there) goTo(...there);
+            if (there) goThere(...there);
+            else gone();
           },
         },
       });
