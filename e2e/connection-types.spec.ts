@@ -474,17 +474,20 @@ test("types that differ only by spaces at their ends are told apart", async ({ p
   expect(names).toEqual(expect.arrayContaining(["power", "“ power”", "“power ”", "“ No type ” (a type)", "No type"]));
 });
 
-test("the choice is let go of once its model is gone", async ({ page, seed, problems }) => {
+test("the choice is kept while its model is in the trash, and is there once it is restored", async ({ page, seed, problems }) => {
   problems.allow(/status of 404/);
   const model = await openRack(page, seed, undefined, MODEL);
   await toggle(page, "power");
-  const stored = () => page.evaluate((key) => localStorage.getItem(key), `strata:hidden-types:${model}`);
-  expect(await stored()).not.toBeNull();
 
   await seed.trash(model);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByRole("link", { name: "Open the trash" }).click();
+  await page.getByRole("button", { name: /^Restore/ }).click();
+  await expect.poll(async () => (await seed.models()).length).toBe(1);
+  await page.goto(`/models/${model}`);
 
-  await expect.poll(stored).toBeNull();
+  await expect(lines(page)).toHaveCount(4);
+  await expect(button(page)).toHaveAccessibleName("Connections, some hidden");
 });
 
 for (const width of [390, 360]) {
