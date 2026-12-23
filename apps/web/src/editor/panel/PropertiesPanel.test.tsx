@@ -106,9 +106,7 @@ describe("a node", () => {
   ])("saves the type typed as %j as %j", async (text, saved) => {
     const { user } = show();
     await user.clear(screen.getByRole("combobox", { name: "Type" }));
-    await user.type(screen.getByRole("combobox", { name: "Type" }), `${text}`);
-    // Left rather than entered: here Enter can take the suggestion highlighted before the typing.
-    await user.tab();
+    await user.type(screen.getByRole("combobox", { name: "Type" }), `${text}{Enter}`);
 
     expect(stored().type).toBe(saved);
   });

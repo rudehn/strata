@@ -72,3 +72,74 @@ test("a long type gives way to the name of the node in the list to connect to", 
   await expect(shown).toBeVisible();
   expect(await shown.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
 });
+
+for (const thing of ["node", "connection"] as const) {
+  test.describe(`clearing the type of a ${thing} by keyboard`, () => {
+    /** Opens the panel on a thing typed "old", with "other" also in use, and empties the field. */
+    async function empty(page: Page, seed: Parameters<Parameters<typeof test>[2]>[0]["seed"]) {
+      const { id } = await seed.model("Home");
+      const [a, b, edge] = [randomUUID(), randomUUID(), randomUUID()];
+      const connect = (id: string, sourceId: string, targetId: string, type: string): Operation => ({
+        op: "addEdge",
+        edge: { id, sourceId, targetId, type, name: "", properties: {} },
+      });
+      await seed.change(id, [
+        addNode(a, "A", "old", 0),
+        addNode(b, "B", "other", 160),
+        connect(edge, a, b, "old"),
+        connect(randomUUID(), b, a, "other"),
+      ]);
+      await page.goto(`/models/${id}`);
+      if (thing === "node") await node(page, "A, old").click();
+      else {
+        await page.getByRole("group", { name: "Connection from A to B" }).focus();
+        await page.keyboard.press("Space");
+      }
+      await typeField(page).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Backspace");
+      await expect(typeField(page)).toHaveValue("");
+      return async () => {
+        const model = await seed.read(id);
+        return thing === "node" ? model.nodes.find((n) => n.id === a)!.type : model.edges.find((e) => e.id === edge)!.type;
+      };
+    }
+
+    test("Enter saves no type", async ({ page, seed }) => {
+      const stored = await empty(page, seed);
+      await expect(options(page)).toHaveText(["old", "other"]);
+      await expect(page.locator("[role=option][data-highlighted]")).toHaveCount(0);
+
+      await page.keyboard.press("Enter");
+
+      await expect.poll(stored).toBe("");
+      await expect(typeField(page)).toHaveValue("");
+    });
+
+    test("the arrows and Enter still take the highlighted type", async ({ page, seed }) => {
+      const stored = await empty(page, seed);
+
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByRole("option", { name: "other" })).toHaveAttribute("data-highlighted");
+      await page.keyboard.press("Enter");
+
+      await expect.poll(stored).toBe("other");
+      await expect(typeField(page)).toHaveValue("other");
+    });
+
+    test("Escape closes the list, and then leaves the field, which saves no type", async ({ page, seed }) => {
+      const stored = await empty(page, seed);
+
+      await page.keyboard.press("Escape");
+
+      await expect(options(page)).toHaveCount(0);
+      await expect(typeField(page)).toBeFocused();
+      await expect(typeField(page)).toHaveValue("");
+      expect(await stored()).toBe("old");
+      await page.keyboard.press("Escape");
+      await expect(typeField(page)).not.toBeFocused();
+      await expect.poll(stored).toBe("");
+    });
+  });
+}

@@ -43,7 +43,8 @@ export function TypeField({ value, what, parse, types }: Props & { types: string
         className={types.length === 0 ? "[&_button]:hidden" : undefined}
         items={types}
         itemToString={(type) => type}
-        value={value || null}
+        // An emptied field has no choice made, or its list would highlight the old type for Enter to take back.
+        value={draft.text.trim() ? value || null : null}
         inputValue={draft.text}
         onValueChange={(type) => type !== null && draft.pick(type)}
         // Typing only: the component also rewrites its input on its own account, which must not count.
