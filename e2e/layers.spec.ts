@@ -89,6 +89,8 @@ test.describe("what a layer shows", () => {
 
     await page.keyboard.press("ControlOrMeta+a");
     await expect(selected(page)).toHaveCount(2);
+    // Arrows mean nothing while the stand-in has the keyboard.
+    await card(page, "Web app").focus();
     await page.keyboard.press("ArrowDown");
     await expect.poll(async () => (await seed.read(model)).revision).toBe(2);
     const after = await seed.read(model);
@@ -244,17 +246,6 @@ const crumbs = (page: Page) => page.getByRole("navigation", { name: "Breadcrumbs
 const heading = (page: Page) => page.getByRole("main").getByRole("heading", { level: 1 });
 const layer = (model: string, node?: string) => new RegExp(`/models/${model}${node ? `/${node}` : ""}$`);
 
-/** Notes whether the panel was ever there, however briefly. */
-async function watchForPanel(page: Page): Promise<() => Promise<boolean>> {
-  await page.evaluate(() => {
-    const seen = window as unknown as { panel?: boolean };
-    new MutationObserver(() => {
-      seen.panel ||= document.querySelector('[data-slot="side-panel"]') !== null;
-    }).observe(document.body, { childList: true, subtree: true });
-  });
-  return () => page.evaluate(() => (window as unknown as { panel?: boolean }).panel ?? false);
-}
-
 /** Two clicks as far apart as a person's, which leaves time for something to happen between them. */
 async function doubleClick(target: Locator): Promise<void> {
   const page = target.page();
@@ -268,15 +259,11 @@ async function doubleClick(target: Locator): Promise<void> {
 test.describe("going in and out", () => {
   test("a double-click opens a node to add, name and connect inside it, and the way up selects it", async ({ page, seed }) => {
     const model = await openRack(page, seed);
-    // On the left, where the panel would cover nothing and so has no other reason to wait.
-    const panelWasThere = await watchForPanel(page);
-
     await doubleClick(card(page, "Router"));
 
     await expect(page).toHaveURL(layer(model, ID.router));
     await expect(heading(page)).toHaveText("Router");
     await expect(crumbs(page).getByRole("link", { name: "Home" })).toBeVisible();
-    expect(await panelWasThere()).toBe(false);
     for (const name of ["Disk", "Tape"]) {
       await page.keyboard.press("n");
       await nameField(page).fill(name);

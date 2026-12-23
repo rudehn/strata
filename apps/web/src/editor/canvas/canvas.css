@@ -98,9 +98,10 @@
     outline-offset: 2px;
   }
 
-  /* Faded, but its outline still has to be seen for what it is. */
+  /* Faded, but its outline still has to be seen for what it is, and no line is to run through its name. */
   .strata-stand-in {
     border-color: var(--gray-8);
+    background: var(--background);
   }
 
   /* The dots a connection is dragged from: there when pointed at, focused or selected. */
@@ -190,5 +191,20 @@
     border-color: transparent;
     background: transparent;
     box-shadow: none;
+  }
+}
+
+/* The panel fades in beside the canvas, which takes its new size at once. */
+@layer components {
+  @media (prefers-reduced-motion: no-preference) {
+    .strata-panel {
+      animation: strata-panel-in 200ms var(--ease-out);
+    }
+  }
+}
+
+@keyframes strata-panel-in {
+  from {
+    opacity: 0;
   }
 }
