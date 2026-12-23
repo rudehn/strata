@@ -1,0 +1,197 @@
+// What can be done on the canvas, from the keyboard, the toolbar or a menu.
+import { useToast } from "@rudehn/ui";
+import { DEFAULT_NODE_SIZE } from "@strata/core";
+import type { Conflict } from "@strata/core";
+import { useReactFlow } from "@xyflow/react";
+import { useMemo } from "react";
+import { addNode, connect, deletionOf, moveNodes } from "../actions.ts";
+import type { Deletion, Point } from "../actions.ts";
+import { focusAfter, focusNode } from "./focus.ts";
+import { freeSpot } from "./freeSpot.ts";
+import { linesOf, shown, SNAP } from "./elements.ts";
+import { useEditor } from "./ui.ts";
+
+const BLOCKED = "Nothing was undone, because newer changes are in the way.";
+const BLOCKED_REDO = "Nothing was redone, because newer changes are in the way.";
+
+export const FIT = { maxZoom: 1, padding: "10%" } as const;
+// Far enough out to see all of a model at the size limit.
+export const MIN_ZOOM = 0.02;
+
+export function useCommands() {
+  const { store, ui } = useEditor();
+  const flow = useReactFlow();
+  const toast = useToast();
+
+  return useMemo(() => {
+    const canvas = () => document.querySelector<HTMLElement>(".react-flow");
+
+    /** Makes the move in hand part of the model. */
+    function settle(): void {
+      const { moving, dragging } = ui.getState();
+      // A drag is one change, made when it ends.
+      if (dragging || moving.size === 0) return;
+      moveNodes(store, moving);
+      ui.setState({ moving: new Map() });
+    }
+
+    const snap = (value: number) => Math.round(value / SNAP) * SNAP;
+    const cornerFor = ({ x, y }: Point) => ({
+      x: snap(x - DEFAULT_NODE_SIZE.width / 2),
+      y: snap(y - DEFAULT_NODE_SIZE.height / 2),
+    });
+
+    /** Adds a node with its corner there and starts naming it. */
+    function add(corner: Point): string | undefined {
+      const id = addNode(store, corner);
+      if (!id) return undefined;
+      store.getState().select({ nodes: new Set([id]), edges: new Set() });
+      ui.setState({ naming: id });
+      return id;
+    }
+
+    /** Adds a node centred on the point, as near as the grid allows: where someone pointed. */
+    function addAt(point: Point): void {
+      settle();
+      add(cornerFor(point));
+    }
+
+    /** Adds a node in the free space nearest the middle of what is in view, and brings it into view. */
+    function addAtCentre(): void {
+      settle();
+      const box = canvas()?.getBoundingClientRect();
+      if (!box) return;
+      const middle = flow.screenToFlowPosition(
+        { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+        { snapToGrid: false },
+      );
+      const taken = flow.getNodes().map(({ position, width = 0, height = 0 }) => ({ ...position, width, height }));
+      const corner = freeSpot(cornerFor(middle), DEFAULT_NODE_SIZE, taken);
+      if (!add(corner)) return;
+      const from = flow.flowToScreenPosition(corner);
+      const to = flow.flowToScreenPosition({
+        x: corner.x + DEFAULT_NODE_SIZE.width,
+        y: corner.y + DEFAULT_NODE_SIZE.height,
+      });
+      if (from.x < box.left || to.x > box.right || from.y < box.top || to.y > box.bottom) {
+        void flow.setCenter(corner.x + DEFAULT_NODE_SIZE.width / 2, corner.y + DEFAULT_NODE_SIZE.height / 2, {
+          zoom: flow.getZoom(),
+        });
+      }
+    }
+
+    function rename(id: string): void {
+      const node = flow.getInternalNode(id);
+      const box = canvas()?.getBoundingClientRect();
+      if (!node || !box) return;
+      // A node out of sight is not drawn, so bring it into sight to name it.
+      const { x, y } = node.internals.positionAbsolute;
+      const middle = { x: x + (node.measured.width ?? 0) / 2, y: y + (node.measured.height ?? 0) / 2 };
+      const on = flow.flowToScreenPosition(middle);
+      if (on.x < box.left || on.x > box.right || on.y < box.top || on.y > box.bottom) {
+        void flow.setCenter(middle.x, middle.y, { zoom: flow.getZoom() });
+      }
+      ui.setState({ naming: id });
+    }
+
+    async function reverse(change: () => Promise<Conflict[]>, blocked: string): Promise<void> {
+      // Mid-drag there is nothing whole to take back yet.
+      if (ui.getState().dragging) return;
+      settle();
+      const conflicts = await change();
+      if (conflicts.length > 0) toast.show({ title: blocked, variant: "destructive" });
+    }
+
+    const undo = () => reverse(store.getState().undo, BLOCKED);
+
+    /** Deletes, and says so with a way back. The focus goes to a node near what went. */
+    function remove({ what, operations }: Deletion): void {
+      const { graph, edit } = store.getState();
+      const gone = operations.flatMap((operation) => (operation.op === "removeNode" ? [operation.id] : []));
+      const next = focusAfter(graph, gone, flow.getNodes());
+      if (edit(`Delete ${what}`, operations)) return;
+      focusNode(next);
+      const deleted = store.getState().latest;
+      const said = toast.show({
+        title: `Deleted ${what}`,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            void undo();
+            focusNode(gone[0] ?? next);
+          },
+        },
+      });
+      // Undo takes back the last change: once that is another one, the offer would not be true.
+      const stop = store.subscribe(({ latest }) => {
+        if (latest === deleted) return;
+        stop();
+        said.close();
+      });
+    }
+
+    /** Goes into the panel to name a connection, which has no field of its own on the canvas. */
+    function nameConnection(id: string): void {
+      settle();
+      store.getState().select({ nodes: new Set(), edges: new Set([id]) });
+      ui.setState({ entering: true });
+    }
+
+    return {
+      nameConnection,
+      /** Starts naming what a double click or double tap was on. @returns whether it was on a node or connection. */
+      nameOfTarget: (target: Element): boolean => {
+        const node = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+        const edge =
+          target.closest<HTMLElement>(".react-flow__edge")?.dataset.id ??
+          target.closest<HTMLElement>("[data-edge]")?.dataset.edge;
+        if (node) rename(node);
+        else if (edge) nameConnection(edge);
+        return Boolean(node || edge);
+      },
+      settle,
+      addAt,
+      addAtCentre,
+      rename,
+      startConnecting(id: string) {
+        settle();
+        ui.setState({ connecting: id });
+      },
+      connect(sourceId: string, targetId: string) {
+        settle();
+        connect(store, sourceId, targetId);
+      },
+      /** Deletes the selection, asking first if that would take more than what is selected. */
+      deleteSelected: () => {
+        if (ui.getState().dragging) return;
+        settle();
+        const { graph, selection, refresh } = store.getState();
+        const deletion = deletionOf(graph, selection);
+        if (!deletion) return;
+        if (!deletion.question) return remove(deletion);
+        ui.setState({ asking: true });
+        // Others may have changed the model since it was last read, and the question is to be true.
+        void refresh();
+      },
+      remove,
+      selectAll: () => {
+        const { graph, selection, select } = store.getState();
+        select({
+          nodes: new Set(shown(graph).map(({ id }) => id)),
+          edges: new Set(linesOf(graph, selection).map(({ id }) => id)),
+        });
+      },
+      /** Goes into the panel, which with nothing selected shows the model. */
+      editDetails() {
+        settle();
+        const { nodes, edges } = store.getState().selection;
+        ui.setState({ entering: true, ...(nodes.size + edges.size === 0 && { details: true }) });
+      },
+      undo,
+      redo: () => reverse(store.getState().redo, BLOCKED_REDO),
+      fit: () => void flow.fitView({ ...FIT, duration: 200 }),
+    };
+  }, [store, ui, flow, toast]);
+}
+
+export type Commands = ReturnType<typeof useCommands>;

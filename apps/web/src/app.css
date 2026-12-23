@@ -1,0 +1,20 @@
+/* React Flow's rules are in a layer of their own, which has to come before anything that overrides them. */
+@layer theme, base, xyflow, components, utilities;
+
+@import "tailwindcss";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@rudehn/tokens/theme.css";
+@import "@rudehn/ui/styles.css";
+@import "@xyflow/react/base.css";
+@import "./editor/canvas/canvas.css";
+
+/* What Base UI otherwise adds in a <style> element, which the content security policy forbids. */
+@layer components {
+  .base-ui-disable-scrollbar {
+    scrollbar-width: none;
+  }
+  .base-ui-disable-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

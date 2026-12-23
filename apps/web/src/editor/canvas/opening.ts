@@ -1,0 +1,38 @@
+// How a model is first shown.
+import { getNodesBounds, getViewportForBounds } from "@xyflow/react";
+import type { Viewport } from "@xyflow/react";
+import { FIT, MIN_ZOOM } from "./commands.ts";
+import type { CardNode } from "./elements.ts";
+
+export interface Size {
+  width: number;
+  height: number;
+}
+
+// A phone would have to shrink most models past reading to get all of one in.
+const PHONE = "(max-width: 40rem)";
+const PHONE_PADDING = "5%";
+/** The smallest zoom at which names can still be read. */
+export const READABLE = 0.35;
+// The zoom to start at when all will not fit a phone.
+const CLOSE = 0.6;
+const MARGIN = 16;
+
+/**
+ * All of the model. On a phone, where that would make it unreadable, its top left at a size that can be read, so that
+ * nothing is cut off on both sides. It is worked out before the model is drawn, so that it is drawn once.
+ */
+export function openingViewport(nodes: CardNode[], { width, height }: Size): Viewport {
+  if (nodes.length === 0 || width === 0) return { x: 0, y: 0, zoom: 1 };
+  const bounds = getNodesBounds(nodes);
+  const phone = window.matchMedia?.(PHONE).matches;
+  const padding = phone ? PHONE_PADDING : FIT.padding;
+  const whole = getViewportForBounds(bounds, width, height, MIN_ZOOM, FIT.maxZoom, padding);
+  if (!phone || whole.zoom >= READABLE) return whole;
+  const tall = bounds.height * CLOSE;
+  return {
+    zoom: CLOSE,
+    x: MARGIN - bounds.x * CLOSE,
+    y: (tall < height - MARGIN * 2 ? (height - tall) / 2 : MARGIN) - bounds.y * CLOSE,
+  };
+}

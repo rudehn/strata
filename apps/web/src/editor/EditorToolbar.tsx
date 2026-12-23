@@ -1,0 +1,101 @@
+import { Button, cn, Toolbar, Tooltip, TooltipProvider } from "@rudehn/ui";
+import { Check, CloudAlert, CloudOff, LoaderCircle, Maximize, PanelRight, Plus, Redo2, Undo2 } from "lucide-react";
+import { Link } from "react-router";
+import { useStore } from "zustand";
+import { Mark } from "../shell/Mark.tsx";
+import type { Commands } from "./canvas/commands.ts";
+import { useEditor } from "./canvas/ui.ts";
+import type { SaveState } from "./store.ts";
+
+const SAVE_STATES: Record<SaveState, { text: string; rest?: string; icon: typeof Check }> = {
+  saved: { text: "Saved", icon: Check },
+  saving: { text: "Saving", icon: LoaderCircle },
+  offline: { text: "Offline", rest: " - changes will be saved when you reconnect", icon: CloudOff },
+  blocked: {
+    text: "Not saved",
+    rest: " - the server is refusing changes. Keep this tab open so that they are not lost",
+    icon: CloudAlert,
+  },
+};
+
+const COMMAND = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
+
+/** The model's name, whether it is saved, and what can be done to it. */
+export function EditorToolbar({ commands }: { commands: Commands }) {
+  const { store, ui } = useEditor();
+  const details = useStore(ui, (state) => state.details);
+  const name = useStore(store, (state) => state.graph.name);
+  const saveState = useStore(store, (state) => state.saveState);
+  const canUndo = useStore(store, (state) => state.canUndo);
+  const canRedo = useStore(store, (state) => state.canRedo);
+  const { text, rest, icon: Icon } = SAVE_STATES[saveState];
+
+  /** Goes into the panel, or puts away the model's details if they are all it shows. */
+  function toggleDetails() {
+    const { nodes, edges } = store.getState().selection;
+    if (details && nodes.size + edges.size === 0) ui.setState({ details: false });
+    else commands.editDetails();
+  }
+
+  return (
+    <div className="flex items-center gap-x-4 border-b border-border bg-card px-4 py-2 max-sm:gap-x-2 max-sm:px-3 sm:flex-wrap sm:px-6">
+      {/* On a phone this bar is the only one, so the way home is here. */}
+      <Link
+        to="/"
+        aria-label="Strata, home"
+        className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:hidden"
+      >
+        <Mark />
+      </Link>
+      <div className="flex min-w-0 flex-1 items-center gap-x-3 max-sm:flex-col max-sm:items-start sm:flex-wrap">
+        <h1 title={name} className="max-w-full truncate text-base font-semibold tracking-tight">
+          {name}
+        </h1>
+        <p
+          role="status"
+          className={cn(
+            "flex max-w-full items-center gap-1 text-xs text-muted-foreground",
+            (saveState === "offline" || saveState === "blocked") && "text-warning-text",
+          )}
+        >
+          <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", saveState === "saving" && "animate-spin motion-reduce:animate-none")} />
+          <span>
+            {text}
+            {/* No room to say it on a phone, where it is still read out. */}
+            {rest && <span className="max-sm:sr-only">{rest}</span>}
+          </span>
+        </p>
+      </div>
+      <TooltipProvider>
+        <Toolbar label="Editing" className="shrink-0 gap-1 max-sm:gap-0">
+          <Tooltip content="Add node" shortcut="N" side="bottom">
+            <Button variant="outline" size="sm" onClick={commands.addAtCentre} className="max-sm:aspect-square max-sm:px-0">
+              <Plus aria-hidden="true" />
+              <span className="max-sm:sr-only">Add node</span>
+            </Button>
+          </Tooltip>
+          <Tooltip content="Undo" shortcut={`${COMMAND}Z`} side="bottom">
+            <Button variant="ghost" size="icon" aria-label="Undo" aria-disabled={!canUndo} onClick={() => canUndo && void commands.undo()}>
+              <Undo2 aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Redo" shortcut={`Shift+${COMMAND}Z`} side="bottom">
+            <Button variant="ghost" size="icon" aria-label="Redo" aria-disabled={!canRedo} onClick={() => canRedo && void commands.redo()}>
+              <Redo2 aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Zoom to fit" shortcut="Shift+1" side="bottom">
+            <Button variant="ghost" size="icon" aria-label="Zoom to fit" onClick={commands.fit}>
+              <Maximize aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Edit details" shortcut="E" side="bottom">
+            <Button variant="ghost" size="icon" aria-label="Details" onClick={toggleDetails}>
+              <PanelRight aria-hidden="true" />
+            </Button>
+          </Tooltip>
+        </Toolbar>
+      </TooltipProvider>
+    </div>
+  );
+}

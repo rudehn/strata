@@ -1,0 +1,189 @@
+/* React Flow drawn with the design system's tokens. */
+@layer components {
+  .react-flow {
+    --xy-background-color: var(--background);
+    --xy-background-pattern-color: var(--gray-7);
+    --xy-edge-stroke: var(--gray-9);
+    --xy-edge-stroke-selected: var(--ring);
+    --xy-connectionline-stroke: var(--ring);
+    --xy-connectionline-stroke-width: 1.5;
+    --xy-selection-background-color: color-mix(in oklab, var(--primary) 8%, transparent);
+    --xy-selection-border: 1px solid color-mix(in oklab, var(--primary) 55%, transparent);
+    --xy-attribution-background-color: transparent;
+    /* A long press opens the menu, which the browser's own selection would get in the way of. */
+    -webkit-touch-callout: none;
+  }
+
+  .react-flow__edge-path {
+    fill: none;
+    stroke: var(--xy-edge-stroke);
+    stroke-width: 1.25;
+  }
+  .react-flow__edge:hover .react-flow__edge-path {
+    stroke: var(--gray-11);
+  }
+  .react-flow__edge.selected .react-flow__edge-path,
+  .react-flow__edge:focus-visible .react-flow__edge-path {
+    stroke: var(--ring);
+    stroke-width: 2;
+  }
+  .react-flow__edge:focus-visible {
+    outline: none;
+  }
+
+  .strata-arrow path {
+    fill: var(--gray-9);
+  }
+  .strata-arrow-selected path {
+    fill: var(--ring);
+  }
+
+  /* Its own background, so that no line runs through it. Clicks reach the edge it names. */
+  .strata-edge-name {
+    position: absolute;
+    overflow: hidden;
+    padding: 0 0.375rem;
+    border-radius: var(--radius-sm);
+    background: var(--background);
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    text-overflow: ellipsis;
+    text-align: center;
+    white-space: nowrap;
+    width: max-content;
+    cursor: pointer;
+    pointer-events: all;
+  }
+  /* A name a little too long for its line takes a second. */
+  .strata-edge-name.two-lines {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* Selected or in focus, all of it, on top of whatever is there. */
+  .strata-edge-name.whole {
+    display: block;
+    -webkit-line-clamp: none;
+    z-index: 2000;
+    padding-block: 0.125rem;
+    border: 1px solid var(--ring);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .strata-edge-name:hover {
+    color: var(--foreground);
+  }
+  .strata-edge-name.selected {
+    color: var(--primary-text);
+  }
+
+  .react-flow__node {
+    cursor: grab;
+    border-radius: var(--radius-lg);
+  }
+  .react-flow__node.dragging {
+    cursor: grabbing;
+  }
+  .react-flow__node.dragging .strata-card:not(:has(input)) {
+    box-shadow: var(--shadow-md);
+  }
+  .react-flow__node:hover .strata-card:not(.border-ring) {
+    border-color: var(--gray-8);
+  }
+  .react-flow__node:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* The dots a connection is dragged from: there when pointed at, focused or selected. */
+  .react-flow__handle {
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--card);
+    border-radius: var(--radius-full);
+    background: var(--ring);
+    opacity: 0;
+    transition: opacity var(--duration-fast) var(--ease-out);
+  }
+  /* Easier to take hold of than it looks. */
+  .react-flow__handle::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    border-radius: var(--radius-full);
+  }
+  .react-flow__node:hover .react-flow__handle,
+  .react-flow__node:focus-within .react-flow__handle,
+  .react-flow__node.selected .react-flow__handle,
+  .react-flow__handle.connectingfrom,
+  .react-flow__handle.connectingto {
+    opacity: 1;
+  }
+
+  /* Several selected cannot be connected from, and their dots would be everywhere. */
+  [data-several] .react-flow__node.selected:not(:hover, :focus-within) .react-flow__handle {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Unseen, the dots must not catch a finger that is panning. */
+  @media (pointer: coarse) {
+    .react-flow__node:not(.selected) .react-flow__handle {
+      pointer-events: none;
+    }
+  }
+
+  /* The box round a selection of several stays for dragging them, but their own borders show what is in it. */
+  .react-flow__nodesselection-rect {
+    border: 1px dashed var(--border);
+    background: transparent;
+  }
+
+  .react-flow__attribution {
+    margin: 0 var(--space-1) var(--space-0\.5) 0;
+    font-size: 0.625rem;
+  }
+  .react-flow__attribution a {
+    color: var(--muted-foreground);
+  }
+  .react-flow__attribution a:hover {
+    text-decoration: underline;
+  }
+}
+
+/* In the utilities' layer, to win over the card's own: in focus, the soft ring of a selected card gives way to the
+   solid one around it. */
+@layer utilities {
+  .react-flow__node:focus-visible .strata-card {
+    box-shadow: none;
+  }
+}
+
+/* A textarea of one line as tall as the inputs beside and between it, its text in the middle. The design system's
+   textarea is as tall as its padding and line make it, which is not the height of its other controls. */
+@layer utilities {
+  textarea.strata-field,
+  textarea.strata-small {
+    --pad: calc((var(--fit) - var(--control-line-height) - 2 * var(--control-border-width)) / 2);
+    --textarea-chrome: calc(2 * var(--pad) + 2 * var(--control-border-width));
+    padding-block: var(--pad);
+  }
+  textarea.strata-field {
+    --fit: var(--control-height);
+  }
+  textarea.strata-small {
+    --fit: var(--control-height-compact);
+  }
+}
+
+/* A property's name reads as a label until it is pointed at or typed in. */
+@layer utilities {
+  .strata-quiet:not(:hover, :focus, [aria-invalid="true"]) {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+}

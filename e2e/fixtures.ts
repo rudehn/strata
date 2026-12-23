@@ -1,0 +1,87 @@
+import { randomUUID } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
+import { test as base, expect } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import type { ModelDocument, ModelSummary, Operation } from "@strata/core";
+import { startStack } from "./harness.ts";
+import type { Stack } from "./harness.ts";
+
+interface Problems {
+  /** Lets through errors that a test causes on purpose. */
+  allow(pattern: RegExp): void;
+}
+
+/** Makes models through the API, to set a test up. */
+class Seed {
+  readonly #request: APIRequestContext;
+
+  constructor(request: APIRequestContext) {
+    this.#request = request;
+  }
+
+  async model(name: string, description = ""): Promise<ModelSummary> {
+    const response = await this.#request.post("/api/models", { data: { name, description } });
+    expect(response.status()).toBe(201);
+    return (await response.json()) as ModelSummary;
+  }
+
+  async change(id: string, operations: Operation[]): Promise<void> {
+    const data = { batchId: randomUUID(), sessionId: randomUUID(), summary: "Set up", operations };
+    const response = await this.#request.post(`/api/models/${id}/changes`, { data });
+    expect(response.status()).toBe(200);
+  }
+
+  async read(id: string): Promise<ModelDocument> {
+    return (await (await this.#request.get(`/api/models/${id}`)).json()) as ModelDocument;
+  }
+
+  async trash(id: string): Promise<void> {
+    expect((await this.#request.delete(`/api/models/${id}`)).status()).toBe(204);
+  }
+
+  async models(): Promise<ModelSummary[]> {
+    return (await (await this.#request.get("/api/models")).json()) as ModelSummary[];
+  }
+}
+
+/** Every test starts with an empty database, and fails on any console error, page error or policy violation. */
+export const test = base.extend<{ problems: Problems; seed: Seed }, { stack: Stack }>({
+  stack: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright reads the fixtures a fixture needs from this pattern.
+    async ({}, use) => {
+      const stack = await startStack();
+      await use(stack);
+      await stack.stop();
+    },
+    { scope: "worker", timeout: 180_000 },
+  ],
+  baseURL: async ({ stack }, use) => {
+    await stack.reset();
+    await use(stack.url);
+  },
+  seed: async ({ request }, use) => use(new Seed(request)),
+  problems: [
+    async ({ page }, use) => {
+      const found: string[] = [];
+      const allowed: RegExp[] = [];
+      // Chromium reports a policy violation as a console error, and a warning is just as much a fault.
+      page.on("console", (message) => {
+        if (message.type() === "error" || message.type() === "warning") found.push(message.text());
+      });
+      page.on("pageerror", (error) => found.push(String(error)));
+      await use({ allow: (pattern) => allowed.push(pattern) });
+      expect(found.filter((text) => !allowed.some((pattern) => pattern.test(text)))).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+/** @param off Rules that do not fit what is on screen. */
+export async function expectAccessible(page: Page, off: string[] = []): Promise<void> {
+  // A popup that is still fading in has less contrast than it will have.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+  const { violations } = await new AxeBuilder({ page }).disableRules(off).analyze();
+  expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) }))).toEqual([]);
+}
+
+export { expect };

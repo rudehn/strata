@@ -1,0 +1,30 @@
+{
+  "name": "strata",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "e2e"
+  ],
+  "engines": {
+    "node": "^24 || >=26"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "e2e": "npm run build && npm run e2e --workspace @strata/e2e",
+    "perf": "npm run build && npm run perf --workspace @strata/e2e"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@rudehn/eslint-plugin": "^0.1.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0"
+  }
+}

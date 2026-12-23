@@ -1,0 +1,21 @@
+{
+  "name": "@strata/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testFixtures": "./src/testFixtures.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.src.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "fast-check": "^5.0.1",
+    "vitest": "^5.1.2"
+  }
+}

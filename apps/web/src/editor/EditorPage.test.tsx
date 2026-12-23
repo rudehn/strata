@@ -1,0 +1,135 @@
+import { ToastProvider } from "@rudehn/ui";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findEditor } from "./store.ts";
+import { fakeServer, later, summary } from "../fakeServer.ts";
+import { App } from "../App.tsx";
+import { EditorPage } from "./EditorPage.tsx";
+
+const MODEL = "10000000-0000-4000-8000-000000000000";
+const PATH = `/api/models/${MODEL}`;
+
+const notFound = { status: 404, body: { error: { code: "not-found", message: "There is no such model." } } };
+const inTrash = summary({ id: MODEL, deletedAt: "2026-12-20T12:00:00.000Z" });
+
+const show = (path: string) => {
+  document.title = "Previous - Strata";
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+};
+
+const model = { id: MODEL, name: "Shop", description: "", revision: 0, nodes: [], edges: [] };
+
+// jsdom lays nothing out, and has none of what measures it.
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("DOMMatrixReadOnly", class { m22 = 1; });
+});
+afterEach(() => findEditor(MODEL)?.dispose());
+
+describe("EditorPage", () => {
+  it("saves an edit once, in strict mode, though the page is left before the answer", async () => {
+    const user = userEvent.setup();
+    const answer = later();
+    const sent = fakeServer({ [`GET ${PATH}`]: { body: model }, [`POST ${PATH}/changes`]: answer.answer });
+    render(
+      <StrictMode>
+        <ToastProvider>
+          <MemoryRouter initialEntries={[`/models/${MODEL}`]}>
+            <Link to="/">Away</Link>
+            <Link to={`/models/${MODEL}`}>Back</Link>
+            <Routes>
+              <Route path="/" element={<p>Elsewhere</p>} />
+              <Route path="/models/:id" element={<EditorPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </StrictMode>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Add node" }));
+    await user.click(screen.getByRole("link", { name: "Away" }));
+
+    expect(screen.getByText("Elsewhere")).toBeVisible();
+    expect(findEditor(MODEL)?.getState().saveState).toBe("saving");
+    await user.click(screen.getByRole("link", { name: "Back" }));
+    expect(await screen.findByRole("group", { name: "New node, service" })).toBeInTheDocument();
+    expect(screen.getByText("Saving")).toBeVisible();
+    answer.give({ body: { revision: 1, effects: [] } });
+    expect(await screen.findByText("Saved")).toBeVisible();
+    expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1);
+  });
+
+  it("keeps an edit that the server forbids, and says so", async () => {
+    const user = userEvent.setup();
+    const error = { code: "forbidden-host", message: "This server is not set up to answer under that host name." };
+    fakeServer({ [`GET ${PATH}`]: { body: model }, [`POST ${PATH}/changes`]: { status: 403, body: { error } } });
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={[`/models/${MODEL}`]}>
+          <Routes>
+            <Route path="/models/:id" element={<EditorPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Add node" }));
+
+    expect(await screen.findByText("Not saved")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Not saved - the server is refusing changes. Keep this tab open so that they are not lost",
+    );
+    expect(screen.getByRole("group", { name: "New node, service" })).toBeInTheDocument();
+  });
+
+  it("says that there is no such model, under a title of its own", async () => {
+    fakeServer({ [`GET ${PATH}`]: notFound, "GET /api/trash": { body: [] } });
+    show(`/models/${MODEL}`);
+
+    expect(await screen.findByRole("heading", { name: "There is no such model" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Open the trash" })).not.toBeInTheDocument();
+    expect(document.title).toBe("Strata");
+  });
+
+  it("says that a model in the trash can be restored from there", async () => {
+    fakeServer({ [`GET ${PATH}`]: notFound, "GET /api/trash": { body: [inTrash] } });
+    show(`/models/${MODEL}`);
+
+    expect(await screen.findByRole("heading", { name: "This model is in the trash" })).toBeVisible();
+    expect(screen.getByText(/A deleted model can be restored for 30 days/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open the trash" })).toHaveAttribute("href", "/trash");
+  });
+
+  it("says the same of a model deleted while it is open, and gives up its title", async () => {
+    fakeServer({ [`GET ${PATH}`]: [{ body: model }, notFound], "GET /api/trash": { body: [inTrash] } });
+    show(`/models/${MODEL}`);
+    await screen.findByRole("button", { name: "Add node" });
+    expect(document.title).toBe("Shop - Strata");
+
+    window.dispatchEvent(new Event("focus"));
+
+    expect(await screen.findByRole("heading", { name: "This model is in the trash" })).toBeVisible();
+    expect(document.title).toBe("Strata");
+  });
+
+  it("gives a page that does not exist a title of its own", async () => {
+    show("/nowhere");
+
+    expect(await screen.findByRole("heading", { name: "There is no such page" })).toBeVisible();
+    expect(document.title).toBe("Strata");
+  });
+});

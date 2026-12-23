@@ -1,6 +1,231 @@
 # Strata
 
-A self-hosted tool for architecture models: a property graph you can draw, drill into and query, with AI agent access planned after the core editor.
+Strata is a self-hosted editor for architecture models.
+A model is a property graph: nodes such as people, services and data stores, the connections between them, and typed properties on both.
+You draw it on a canvas, and it saves as you work.
 
-**Status:** design stage, nothing to run yet.
-See the [design](docs/superpowers/specs/2026-12-21-strata-design.md).
+![A made-up model of a web shop in the editor, in the light theme.](docs/images/editor-light.png)
+
+![The same model in the dark theme.](docs/images/editor-dark.png)
+
+## What it does
+
+- Create, rename, duplicate and delete models.
+  A deleted model stays in the trash for 30 days, where it can be restored.
+- Add, connect, move, rename and delete on a canvas, with autosave and undo.
+- Edit names, types, descriptions and properties in a side panel.
+  A property is text, a number, yes or no, a date or a link.
+- The types person, system, service, data store, queue and external have their own icon and color.
+  Any other text works as a type and looks neutral.
+- Light and dark themes, keyboard control, and reading and simple edits on a phone.
+
+## State of the project
+
+The core editor is what exists.
+
+Layers, meaning nodes inside other nodes that you drill into, are not built, and neither are search and a history panel.
+The data already gives each node a parent, so adding them needs no change to stored models.
+
+Agent access is not built either: there is no MCP server, automatic layout or live updating between windows.
+The REST API that the web app uses is the only programmatic way in.
+
+The [design](docs/superpowers/specs/2026-12-21-strata-design.md) describes all of it.
+
+## Security
+
+**Strata has no login.**
+Anyone who can reach it can read, change and delete every model.
+Run it on a private network, such as a VPN, and never expose it to the internet.
+
+The server answers only to the host names in `ALLOWED_HOSTS` and refuses changes sent from other websites.
+That stops a web page open in your browser from driving it, and is not a substitute for the private network.
+
+## Run it with Docker Compose
+
+The image is `ghcr.io/rudehn/strata`, for amd64 and arm64.
+If pulling it is refused, run `docker login ghcr.io` with a token that can read packages.
+
+Save this as `compose.yaml`:
+
+```yaml
+name: strata
+services:
+  app:
+    image: ghcr.io/rudehn/strata:latest
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://strata:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/strata
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost:8080}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  db:
+    image: postgres:16.15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: strata
+      POSTGRES_DB: strata
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP, which the database does not answer while it is still setting itself up.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=strata", "--dbname=strata"]
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+volumes:
+  data:
+```
+
+Then make a database password and start it:
+
+```sh
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
+docker compose up -d
+```
+
+Open <http://localhost:8080>.
+To reach it from other machines, put a proxy on your private network in front of it, or change the published address under `ports`, and add the name people use to `ALLOWED_HOSTS` in `.env`.
+The image checks its own health, and the database is reachable only by the app.
+
+## Settings
+
+The server reads these from the environment.
+
+| Setting | Needed | Meaning |
+|---|---|---|
+| `DATABASE_URL` | yes | The Postgres connection string. |
+| `ALLOWED_HOSTS` | yes | Every host name people use to reach the server, comma-separated, with the port where the address has one, such as `strata.example:8080,localhost:8080`. |
+| `PORT` | no | The port to listen on, 8080 unless set. |
+
+A request under any other host name is refused, except the health check at `/api/health`.
+
+## Keyboard shortcuts
+
+`⌘` is for macOS; use `Ctrl` elsewhere.
+
+| Keys | Action |
+|---|---|
+| `N` | Add a node in the middle of the view |
+| `C` | Connect the selected node to another |
+| `E` | Edit details of the selection, or of the model |
+| `Enter` | Name the selected node or connection |
+| `Space` | Select the node or connection that has the focus |
+| `Tab`, `Shift+Tab` | Move the focus between nodes and connections |
+| Arrow keys | Move the selected nodes; with `Shift`, further |
+| `Delete` or `Backspace` | Delete the selection |
+| `⌘Z`, `Shift+⌘Z` | Undo, redo |
+| `⌘A` | Select everything |
+| `Shift+1` | Zoom to fit |
+| `Shift+F10` | Open the menu of actions |
+| `Escape` | Cancel a drag or what is being typed, then clear the selection |
+
+With a mouse, double-click empty space to add a node, or a node or connection to name it.
+Right-click opens the menu of actions, as a long press does on a touch screen.
+`Shift`, `⌘` or `Ctrl` with a click adds to the selection, and `Shift` with a drag selects an area.
+
+## How data is stored
+
+Everything is in Postgres, in four tables: `models`, `nodes`, `edges` and `changes`.
+The app keeps nothing on its own disk.
+
+Every edit is recorded in `changes` with what it did and when, which is what undo works from.
+There are no accounts, so every change is recorded as "You".
+Models in the trash for over 30 days are removed for good, with their history, when the server starts and once a day after that.
+The server brings the database's tables up to date by itself when it starts.
+
+## Backup and restore
+
+With the Compose file above, this writes the whole database to one file, while Strata keeps running:
+
+```sh
+docker compose exec -T db pg_dump --username=strata --format=custom strata > strata.dump
+```
+
+Keep copies somewhere other than the machine that runs Strata.
+
+A dump can be restored by the version of Strata that made it or a newer one, not by an older one.
+Everything changed since the dump was made is lost.
+
+To restore, put `strata.dump` next to `compose.yaml`.
+On a new machine, make `.env` first, as above; the password need not be the old one.
+Then run these as one command.
+The dump is read into a second database, which takes the place of the first only once all of it has been read.
+
+```sh
+docker compose up -d --wait db &&
+docker compose stop app &&
+docker compose exec -T db dropdb --username=strata --if-exists --force strata_restore &&
+docker compose exec -T db createdb --username=strata strata_restore &&
+docker compose exec -T db pg_restore --username=strata --dbname=strata_restore --single-transaction < strata.dump &&
+docker compose exec -T db dropdb --username=strata --if-exists --force strata_old &&
+docker compose exec -T db psql --username=strata --dbname=postgres --set=ON_ERROR_STOP=1 \
+  --command='ALTER DATABASE strata RENAME TO strata_old; ALTER DATABASE strata_restore RENAME TO strata' &&
+docker compose up -d --wait app
+```
+
+If a step fails, the ones after it do not run.
+A failure before the last command leaves your data as it was, with Strata stopped until you run `docker compose up -d`.
+
+**If Strata does not start after the last command, do not run the restore again.**
+Your data from before is now only in `strata_old`, which the next restore removes.
+Put it back with this, which keeps what was restored in `strata_failed`:
+
+```sh
+docker compose stop app &&
+docker compose exec -T db psql --username=strata --dbname=postgres --set=ON_ERROR_STOP=1 \
+  --command='ALTER DATABASE strata RENAME TO strata_failed; ALTER DATABASE strata_old RENAME TO strata' &&
+docker compose up -d --wait app
+```
+
+The data from before a restore stays in the database `strata_old` until the next restore.
+Once you are happy with the result, this removes it:
+
+```sh
+docker compose exec -T db dropdb --username=strata strata_old
+```
+
+**After a restore, restart the server and reload every open tab.**
+The commands above restart the server, which holds recently used models in memory.
+A tab left open still holds the models as they were before the restore, so reload it before editing.
+
+## Development
+
+You need Node 24, or 26 or later, and Docker.
+The `@rudehn/*` design system packages come from GitHub Packages and are private, so installing needs a `GITHUB_TOKEN` that can read them.
+
+```sh
+GITHUB_TOKEN=$(gh auth token) npm ci
+cp .env.example .env
+docker compose -f compose.dev.yaml up -d
+npm run dev --workspace @strata/server
+```
+
+In a second terminal:
+
+```sh
+npm run dev --workspace @strata/web
+```
+
+Open <http://localhost:5173>.
+
+| Command | What it does |
+|---|---|
+| `npm run check` | Lint, type checks, tests and the build |
+| `npm run e2e` | Browser tests; first run `npx playwright install chromium webkit` |
+| `npm run perf` | Speed measurement, as [performance](docs/performance.md) describes |
+
+To build the image and run the browser tests against it, locked down as it is deployed:
+
+```sh
+GITHUB_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GITHUB_TOKEN -t strata:local .
+STRATA_IMAGE=strata:local npm run e2e --workspace @strata/e2e
+```
+
+The code is in `packages/core` (the model and the operations that change it, used by both sides), `apps/server` (the REST API, which also serves the web app) and `apps/web` (the editor).

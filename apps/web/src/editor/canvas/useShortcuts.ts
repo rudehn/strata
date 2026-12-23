@@ -1,0 +1,118 @@
+import { useEffect, useRef } from "react";
+import { positionOf } from "./elements.ts";
+import type { Commands } from "./commands.ts";
+import { useEditor } from "./ui.ts";
+import type { Point } from "../actions.ts";
+
+// Where typing belongs to something else: a field, or a dialog or menu over the canvas.
+const ELSEWHERE = "input, textarea, select, [contenteditable], [role=dialog], [role=menu], [role=listbox]";
+// What Enter and Space press.
+const PRESSABLE = "a, button, [role=button], [role=radio], [role=tab]";
+const ARROWS: Record<string, Point | undefined> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
+const STEP = 8;
+const BIG_STEP = 32;
+// A held key repeats far more often than this, so a pause this long is the end of the move.
+const PAUSE = 600;
+
+export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Point>): void {
+  const { store, ui } = useEditor();
+  const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => {
+    let nudging = false;
+
+    function stop() {
+      if (!nudging) return;
+      nudging = false;
+      clearTimeout(pause.current);
+      commands.settle();
+    }
+
+    function nudge(step: Point, by: number): boolean {
+      const { graph, selection } = store.getState();
+      // The pointer has the nodes while it drags them.
+      if (selection.nodes.size === 0 || ui.getState().dragging) return false;
+      const moving = new Map(ui.getState().moving);
+      for (const id of selection.nodes) {
+        const node = graph.nodes.get(id);
+        if (!node) continue;
+        const { x, y } = moving.get(id) ?? positionOf(node, places);
+        moving.set(id, { x: x + step.x * by, y: y + step.y * by });
+      }
+      ui.setState({ moving });
+      nudging = true;
+      clearTimeout(pause.current);
+      pause.current = setTimeout(stop, PAUSE);
+      return true;
+    }
+
+    /** What Enter or Space does with the node or edge in focus, or with the one node selected. */
+    function open(key: string, target: Element): boolean {
+      const { selection, select } = store.getState();
+      const node = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+      const edge = target.closest<HTMLElement>(".react-flow__edge")?.dataset.id;
+      if (node && !selection.nodes.has(node)) select({ nodes: new Set([node]), edges: new Set() });
+      else if (edge && key === "Enter" && selection.edges.has(edge)) commands.nameConnection(edge);
+      else if (edge) select({ nodes: new Set(), edges: new Set([edge]) });
+      else if (key === "Enter" && selection.nodes.size === 1) commands.rename([...selection.nodes][0]!);
+      else return false;
+      return true;
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target instanceof Element ? event.target : document.body;
+      if (event.defaultPrevented || target.closest(ELSEWHERE)) return;
+      const onCanvas = target === document.body || target.closest("[data-canvas]") !== null;
+      const key = event.key;
+      const command = event.metaKey || event.ctrlKey;
+      const undoing = command && !event.altKey && key.toLowerCase() === "z";
+      // In the panel, or where a field was taken away, letters mean nothing: only undo and redo are asked for.
+      if (!undoing && target.closest("[data-no-letters]")) return;
+      let done = true;
+
+      if (undoing) {
+        stop();
+        void (event.shiftKey ? commands.redo() : commands.undo());
+      } else if (command && !event.altKey && key.toLowerCase() === "a") commands.selectAll();
+      else if (command || event.altKey) return;
+      else if (event.shiftKey && event.code === "Digit1") commands.fit();
+      else if (key.toLowerCase() === "n" && !event.repeat) commands.addAtCentre();
+      else if (key.toLowerCase() === "e" && !event.repeat) commands.editDetails();
+      else if (key.toLowerCase() === "c" && !event.repeat) {
+        const { selection } = store.getState();
+        const [only] = selection.nodes;
+        if (only && selection.nodes.size === 1) commands.startConnecting(only);
+        else done = false;
+      } else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
+      else if (key === "Escape" && ui.getState().dragging) ui.setState({ dragging: false, moving: new Map() });
+      else if (key === "Escape") {
+        ui.setState({ details: false });
+        store.getState().select({ nodes: new Set(), edges: new Set() });
+      }
+      else if (onCanvas && ARROWS[key]) done = nudge(ARROWS[key], event.shiftKey ? BIG_STEP : STEP);
+      else if (onCanvas && (key === "Enter" || key === " ") && !target.closest(PRESSABLE)) done = open(key, target);
+      else return;
+
+      if (done) event.preventDefault();
+    }
+
+    function onKeyUp(event: KeyboardEvent) {
+      if (ARROWS[event.key]) stop();
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", stop);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", stop);
+      stop();
+    };
+  }, [commands, places, store, ui]);
+}

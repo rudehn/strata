@@ -1,0 +1,65 @@
+// The name, type and description fields.
+import type { BaseUIEvent } from "@base-ui/react/types";
+import { Combobox, Field, Textarea } from "@rudehn/ui";
+import { GROWS } from "./PropertyValueInput.tsx";
+import { useDraft } from "./useDraft.ts";
+import type { Parsed } from "./useDraft.ts";
+
+interface Props {
+  /** What the model holds. */
+  value: string;
+  /** For a message: "The name of API". */
+  what: string;
+  parse: (text: string) => Parsed;
+}
+
+export function NameField({ value, what, parse }: Props) {
+  const draft = useDraft({ stored: value, what, parse, oneLine: true });
+  return (
+    <Field label="Name" error={draft.error ?? undefined} className="max-w-none">
+      <Textarea {...draft.props} autoGrow rows={1} maxRows={GROWS} className="strata-field font-medium wrap-anywhere" />
+    </Field>
+  );
+}
+
+export function DescriptionField({ value, what, parse }: Props) {
+  const draft = useDraft({ stored: value, what, parse, lines: true });
+  return (
+    <Field label="Description" error={draft.error ?? undefined} className="max-w-none">
+      <Textarea {...draft.props} autoGrow rows={1} maxRows={GROWS} className="strata-field wrap-anywhere" />
+    </Field>
+  );
+}
+
+/** Free text, with the types in use to choose from. */
+export function TypeField({ value, what, parse, types }: Props & { types: string[] }) {
+  // A type is a choice, so it is saved when made, not at every rest in typing it.
+  const draft = useDraft({ stored: value, what, parse, pause: false, oneLine: true });
+  const { onChange, onFocus, onBlur, onKeyDown } = draft.props;
+  return (
+    <Field label="Type" error={draft.error ?? undefined} className="max-w-none">
+      <Combobox<string>
+        items={types}
+        itemToString={(type) => type}
+        value={value || null}
+        inputValue={draft.text}
+        onValueChange={(type) => type !== null && draft.pick(type)}
+        // Typing only: the component also rewrites its input on its own account, which must not count.
+        onInput={onChange}
+        onFocus={onFocus}
+        onBlur={onBlur}
+        onKeyDown={(event) => {
+          // With the list closed, the component would take Escape to empty the field. It is for leaving the panel.
+          if (event.key === "Escape" && event.currentTarget.getAttribute("aria-expanded") !== "true") {
+            (event as BaseUIEvent<typeof event>).preventBaseUIHandler();
+          }
+          // With an entry of the list highlighted, Enter takes that instead.
+          if (!event.currentTarget.getAttribute("aria-activedescendant")) onKeyDown(event);
+        }}
+        emptyMessage={null}
+        placeholder="No type"
+        autoComplete="off"
+      />
+    </Field>
+  );
+}

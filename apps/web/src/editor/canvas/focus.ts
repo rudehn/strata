@@ -1,0 +1,68 @@
+// Where the keyboard is left when what had it goes away.
+import type { Graph } from "@strata/core";
+import type { Node } from "@xyflow/react";
+import { useLayoutEffect } from "react";
+import type { RefObject } from "react";
+
+const element = (id: string | undefined) =>
+  id === undefined ? null : document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`);
+
+/** The node's element, or else the canvas. */
+export const focusTarget = (id: string | undefined) =>
+  element(id) ?? document.querySelector<HTMLElement>("[data-canvas]");
+
+/**
+ * For what may be taken away while it has the focus, as when someone else deletes the thing being typed about: what is
+ * typed next was meant for the field, so the focus goes where keys mean no commands.
+ */
+export function useKeptKeys(ref: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const it = ref.current;
+    return () => {
+      if (!it?.contains(document.activeElement)) return;
+      // Once it is gone, and unless the focus has been put somewhere.
+      queueMicrotask(() => {
+        if (it.isConnected || document.activeElement !== document.body) return;
+        document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
+      });
+    };
+  }, [ref]);
+}
+
+/**
+ * For a dialog's final focus. A dialog gives the focus back only once it has faded out, by which time the person may be
+ * elsewhere, and then it stays with them. It is moved here rather than by the dialog, which would take an element that
+ * Tab skips, such as the canvas, to mean the first thing inside it.
+ * @returns whether the dialog is to choose, there being nowhere to put it.
+ */
+export function returnFocus(element: HTMLElement | null): boolean {
+  const now = document.activeElement;
+  if (now && now !== document.body && !now.closest('[data-slot="dialog-popup"]')) return false;
+  element?.focus({ preventScroll: true });
+  return !element;
+}
+
+/** Once it has been drawn, and whatever was closing has given the focus back. */
+export function focusNode(id: string | undefined): void {
+  requestAnimationFrame(() => requestAnimationFrame(() => focusTarget(id)?.focus({ preventScroll: true })));
+}
+
+/**
+ * The node to go to when `gone` are deleted: the nearest to the first of them among those connected to any, or else
+ * among the rest.
+ */
+export function focusAfter(graph: Graph, gone: readonly string[], drawn: readonly Node[]): string | undefined {
+  const going = new Set(gone);
+  const from = drawn.find(({ id }) => going.has(id))?.position;
+  if (!from) return undefined;
+  const connected = new Set(
+    [...graph.edges.values()].flatMap(({ sourceId, targetId }) => {
+      if (going.has(sourceId)) return [targetId];
+      return going.has(targetId) ? [sourceId] : [];
+    }),
+  );
+  const left = drawn.filter(({ id }) => !going.has(id));
+  const near = left.filter(({ id }) => connected.has(id));
+  const distance = ({ position }: Node) => Math.hypot(position.x - from.x, position.y - from.y);
+  return (near.length > 0 ? near : left).toSorted((a, b) => distance(a) - distance(b))[0]?.id;
+}

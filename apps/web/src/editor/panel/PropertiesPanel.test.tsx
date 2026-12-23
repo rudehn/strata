@@ -1,0 +1,609 @@
+import { ToastProvider } from "@rudehn/ui";
+import type { GraphEdge, GraphNode, Operation, Properties } from "@strata/core";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ReactFlowProvider } from "@xyflow/react";
+import { StrictMode } from "react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { randomId } from "../../lib/randomId.ts";
+import { createUi, EditorContext } from "../canvas/ui.ts";
+import { modelServer } from "../fakeModelServer.ts";
+import { createEditorStore } from "../store.ts";
+import type { EditorStore } from "../store.ts";
+import { PropertiesPanel } from "./PropertiesPanel.tsx";
+
+const WEB = "00000000-0000-4000-8000-000000000001";
+const API = "00000000-0000-4000-8000-000000000002";
+const LEDGER = "00000000-0000-4000-8000-000000000003";
+const CALLS = "00000000-0000-4000-8000-000000000004";
+
+const node = (id: string, name: string, properties: Properties = {}): Operation => ({
+  op: "addNode",
+  node: {
+    id, parentId: null, type: "service", name, description: "", properties, x: 0, y: 0, width: 184, height: 64,
+  } satisfies GraphNode,
+});
+const edge = (id: string, sourceId: string, targetId: string, name: string): Operation => ({
+  op: "addEdge",
+  edge: { id, sourceId, targetId, type: "", name, properties: {} } satisfies GraphEdge,
+});
+
+let server: ReturnType<typeof modelServer>;
+let tab: ReturnType<ReturnType<typeof modelServer>["client"]>;
+let store: EditorStore;
+
+const change = (...operations: Operation[]) =>
+  server.change({ batchId: randomId(), sessionId: randomId(), summary: "Elsewhere", operations });
+
+/** Opens the panel on the model, with the node or edge selected. */
+function show(select: { nodes?: string[]; edges?: string[] } = { nodes: [API] }, strict = false) {
+  store = createEditorStore(server.document(), tab.api, () => {});
+  store.getState().select({ nodes: new Set(select.nodes), edges: new Set(select.edges) });
+  const ui = createUi();
+  const Mode = strict ? StrictMode : "div";
+  render(
+    <Mode>
+      <ToastProvider>
+        <ReactFlowProvider>
+          <EditorContext value={{ store, ui }}>
+            <PropertiesPanel store={store} />
+          </EditorContext>
+        </ReactFlowProvider>
+      </ToastProvider>
+    </Mode>,
+  );
+  return { user: userEvent.setup(), ui };
+}
+
+const pick = (...nodes: string[]) => act(() => store.getState().select({ nodes: new Set(nodes), edges: new Set() }));
+const name = () => screen.getByRole("textbox", { name: "Name" });
+const field = (label: string) => screen.getByRole("textbox", { name: label });
+const stored = (id = API) => server.graph.nodes.get(id)!;
+const sent = () => server.log.filter(({ summary }) => summary !== "Elsewhere");
+/** Reads the model again, as on return to the tab. */
+const refresh = () => act(() => store.getState().refresh());
+
+beforeEach(() => {
+  server = modelServer();
+  change(node(WEB, "Web"), node(API, "API"), node(LEDGER, "Ledger"), edge(CALLS, WEB, API, "calls"));
+  tab = server.client();
+});
+
+afterEach(() => store.dispose());
+
+describe("a node", () => {
+  it("shows its name, type, description and connections, with parallel ones each listed", () => {
+    change(edge(randomId(), API, LEDGER, "writes"), edge(randomId(), API, LEDGER, "reads"));
+    show();
+
+    expect(screen.getByRole("complementary", { name: "Node" })).toBeInTheDocument();
+    expect(name()).toHaveValue("API");
+    expect(screen.getByRole("combobox", { name: "Type" })).toHaveValue("service");
+    expect(field("Description")).toHaveValue("");
+    const list = screen.getByRole("list", { name: "Connections" });
+    expect(within(list).getAllByRole("button").map((item) => item.getAttribute("aria-label"))).toEqual([
+      "From Web: calls",
+      "To Ledger: reads",
+      "To Ledger: writes",
+    ]);
+  });
+
+  it("selects the other end of a connection that is chosen", async () => {
+    const { user } = show();
+
+    await user.click(screen.getByRole("button", { name: "From Web: calls" }));
+
+    expect([...store.getState().selection.nodes]).toEqual([WEB]);
+    expect(name()).toHaveValue("Web");
+  });
+
+  it("saves a name on Enter, and on leaving the field", async () => {
+    const { user } = show();
+
+    await user.clear(name());
+    await user.type(name(), "Gateway{Enter}");
+    await waitFor(() => expect(stored().name).toBe("Gateway"));
+    await user.type(name(), " 2");
+    await user.tab();
+    await waitFor(() => expect(stored().name).toBe("Gateway 2"));
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("saves after a pause without moving the cursor, and undoes the whole visit in one step", async () => {
+    const { user } = show();
+    const description = field("Description") as HTMLTextAreaElement;
+
+    await user.type(description, "Public");
+    description.setSelectionRange(2, 2);
+    await waitFor(() => expect(stored().description).toBe("Public"), { timeout: 2000 });
+    expect(description).toHaveFocus();
+    expect(description.selectionStart).toBe(2);
+    await user.type(description, " API", { initialSelectionStart: 6, initialSelectionEnd: 6 });
+    await user.tab();
+    await waitFor(() => expect(stored().description).toBe("Public API"));
+
+    await act(() => store.getState().undo());
+    expect(stored().description).toBe("");
+    expect(description).toHaveValue("");
+  });
+
+  it("saves to the node the text was typed for when another is selected", async () => {
+    const { user } = show({ nodes: [API] }, true);
+
+    await user.type(name(), " 1");
+    pick(LEDGER);
+
+    await waitFor(() => expect(stored().name).toBe("API 1"));
+    expect(stored(LEDGER).name).toBe("Ledger");
+    expect(name()).toHaveValue("Ledger");
+  });
+
+  it("keeps what is being typed when the same thing is changed elsewhere", async () => {
+    const { user } = show();
+
+    await user.type(name(), " two");
+    change({ op: "updateNode", id: API, set: { name: "Theirs" } });
+    await refresh();
+
+    expect(name()).toHaveValue("API two");
+  });
+
+  it("takes a value changed elsewhere once its field is not being edited", async () => {
+    const { user } = show();
+
+    await user.type(name(), "!{Enter}");
+    await waitFor(() => expect(stored().name).toBe("API!"));
+    change({ op: "updateNode", id: API, set: { name: "Theirs" } });
+    await refresh();
+    expect(name()).toHaveValue("API!");
+    await user.tab();
+
+    expect(name()).toHaveValue("Theirs");
+    expect(stored().name).toBe("Theirs");
+  });
+
+  it("does not put back an old value on leaving a field nothing was typed in", async () => {
+    const { user } = show();
+
+    await user.click(name());
+    change({ op: "updateNode", id: API, set: { name: "Theirs" } });
+    await refresh();
+    await user.tab();
+
+    expect(name()).toHaveValue("Theirs");
+    expect(sent()).toHaveLength(0);
+  });
+
+  it("says so when what was being typed in has been deleted elsewhere", async () => {
+    const { user } = show();
+
+    await user.type(name(), " two");
+    change({ op: "removeNode", id: API });
+    await refresh();
+
+    expect(await screen.findByText(/has been deleted/)).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  });
+
+  it("commits what is typed before the page is let go", async () => {
+    const { user } = show();
+    // An edit on its way, so that the store's own flush is already listening.
+    await user.type(field("Description"), "First");
+    tab.offline = true;
+    await user.tab();
+    await user.type(name(), " closing");
+    tab.offline = false;
+    tab.keepaliveInOrder = true;
+
+    fireEvent(window, new Event("pagehide"));
+
+    expect(stored().name).toBe("API closing");
+  });
+
+  it("commits what is typed before the page is let go, though nothing else was unsaved", async () => {
+    const { user } = show();
+    await user.type(name(), " closing");
+    tab.keepaliveInOrder = true;
+
+    fireEvent(window, new Event("pagehide"));
+
+    expect(tab.sent.some(({ keepalive }) => keepalive)).toBe(true);
+    expect(stored().name).toBe("API closing");
+  });
+
+  it("takes a new type that was typed", async () => {
+    const { user } = show();
+    const type = screen.getByRole("combobox", { name: "Type" });
+
+    await user.clear(type);
+    await user.type(type, "cache{Enter}");
+
+    await waitFor(() => expect(stored().type).toBe("cache"));
+  });
+});
+
+describe("properties", () => {
+  const valueOf = (key: string) => stored().properties[key];
+
+  async function add(user: ReturnType<typeof userEvent.setup>, key: string) {
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await user.type(screen.getByRole("combobox", { name: "New property name" }), `${key}{Enter}`);
+  }
+
+  async function kindOf(user: ReturnType<typeof userEvent.setup>, key: string, from: string, to: string) {
+    await user.click(screen.getByRole("button", { name: `Kind of ${key}: ${from}` }));
+    await user.click(await screen.findByRole("menuitemradio", { name: to }));
+  }
+
+  it("adds one as text, ready for its value", async () => {
+    const { user } = show();
+
+    await add(user, "owner");
+
+    expect(field("owner")).toHaveFocus();
+    await user.type(field("owner"), "payments team{Enter}");
+    await waitFor(() => expect(valueOf("owner")).toEqual({ kind: "text", value: "payments team" }));
+  });
+
+  it.each([
+    ["number", "3", 3],
+    ["date", "2026-05-01", "2026-05-01"],
+    ["link", "https://example.com/run", "https://example.com/run"],
+  ])("adds and edits a %s", async (kind, text, value) => {
+    const { user } = show();
+    await add(user, "thing");
+
+    await kindOf(user, "thing", "text", kind);
+    await user.type(field("thing"), `${text}{Enter}`);
+
+    await waitFor(() => expect(valueOf("thing")).toEqual({ kind, value }));
+  });
+
+  it("adds and edits a yes or no", async () => {
+    const { user } = show();
+    await add(user, "public");
+
+    await kindOf(user, "public", "text", "yes/no");
+    const choice = screen.getByRole("group", { name: "public" });
+    await user.click(within(choice).getByRole("button", { name: "No" }));
+    await waitFor(() => expect(valueOf("public")).toEqual({ kind: "boolean", value: false }));
+    await user.click(within(choice).getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(valueOf("public")).toEqual({ kind: "boolean", value: true }));
+  });
+
+  it("lists them by name, renames one as one change, and removes it", async () => {
+    change({
+      op: "updateNode",
+      id: API,
+      properties: { team: { kind: "text", value: "core" }, engine: { kind: "text", value: "go" } },
+    });
+    const { user } = show();
+    const keys = () => screen.getAllByRole("textbox", { name: /^Name of property / }).map((key) => (key as HTMLTextAreaElement).value);
+    expect(keys()).toEqual(["engine", "team"]);
+
+    await user.clear(field("Name of property engine"));
+    await user.type(field("Name of property engine"), "zz language");
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(sent()).toHaveLength(0);
+    await user.tab();
+
+    await waitFor(() => expect(valueOf("zz language")).toEqual({ kind: "text", value: "go" }));
+    expect(valueOf("engine")).toBeUndefined();
+    expect(sent()).toHaveLength(1);
+    // It stays where it was while the list is being worked in.
+    expect(keys()).toEqual(["zz language", "team"]);
+    await user.click(field("Description"));
+    expect(keys()).toEqual(["team", "zz language"]);
+
+    await user.click(screen.getByRole("button", { name: "Remove team" }));
+    await waitFor(() => expect(valueOf("team")).toBeUndefined());
+    expect(keys()).toEqual(["zz language"]);
+  });
+
+  it("refuses a name already in use, beside the field", async () => {
+    change({
+      op: "updateNode",
+      id: API,
+      properties: { team: { kind: "text", value: "core" }, engine: { kind: "text", value: "go" } },
+    });
+    const { user } = show();
+
+    await user.clear(field("Name of property engine"));
+    await user.type(field("Name of property engine"), "team{Enter}");
+
+    expect(screen.getByRole("alert")).toHaveTextContent("already has a property called team");
+    expect(sent()).toHaveLength(0);
+  });
+
+  const many = (n: number): Properties =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, { kind: "text", value: "" }]));
+
+  it("opens no field for a 101st name when the 100th is taken up by Add property", async () => {
+    change({ op: "updateNode", id: API, properties: many(99) });
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await user.type(screen.getByRole("combobox", { name: "New property name" }), "last");
+
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+
+    await waitFor(() => expect(Object.keys(stored().properties)).toHaveLength(100));
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: "New property name" })).toBeNull());
+    expect(screen.getByText("A thing can hold 100 properties.")).toBeInTheDocument();
+  });
+
+  it("says plainly that there is no room, when the last one was taken while a name was typed", async () => {
+    change({ op: "updateNode", id: API, properties: many(99) });
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    change({ op: "updateNode", id: API, properties: { theirs: { kind: "text", value: "" } } });
+    await refresh();
+
+    await user.type(screen.getByRole("combobox", { name: "New property name" }), "mine{Enter}");
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/^A thing can hold 100 properties\.$/);
+  });
+
+  const newName = () => screen.getByRole("combobox", { name: "New property name" });
+  const complaint = (input: HTMLElement) =>
+    document.getElementById(input.getAttribute("aria-describedby") ?? "none")?.textContent;
+
+  it.each([
+    ["team", "already has a property called team"],
+    ["x".repeat(101), "at most 100"],
+    ["__proto__", "cannot be named"],
+  ])("keeps a refused new name %s with its reason, on Enter and on leaving", async (typed, reason) => {
+    change({ op: "updateNode", id: API, properties: { team: { kind: "text", value: "core" } } });
+    const { user } = show();
+
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await user.type(newName(), `${typed}{Enter}`);
+
+    expect(newName()).toHaveValue(typed);
+    expect(complaint(newName())).toContain(reason);
+    await user.click(field("Description"));
+    expect(newName()).toHaveValue(typed);
+    expect(complaint(newName())).toContain(reason);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it.each(["value", "name"])("leaves the focus where it was clicked when a new name is left for a %s", async (target) => {
+    change({ op: "updateNode", id: API, properties: { z: { kind: "text", value: "" } } });
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await user.type(newName(), "owner");
+    const clicked = target === "value" ? field("z") : name();
+
+    await user.click(clicked);
+    expect(clicked).toHaveFocus();
+    await user.keyboard("hello{Enter}");
+
+    await waitFor(() => expect(target === "value" ? valueOf("z")?.value : stored().name).toContain("hello"));
+    expect(valueOf("owner")).toEqual({ kind: "text", value: "" });
+  });
+
+  it("converts what is in the field, not what was last saved", async () => {
+    change({ op: "updateNode", id: API, properties: { replicas: { kind: "number", value: 2 } } });
+    const { user } = show();
+    await user.clear(field("replicas"));
+    await user.type(field("replicas"), "12 apples");
+
+    await kindOf(user, "replicas", "number", "text");
+
+    await waitFor(() => expect(valueOf("replicas")).toEqual({ kind: "text", value: "12 apples" }));
+    expect(field("replicas")).toHaveValue("12 apples");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each(["02134", "1.10"])("asks rather than drop characters from %s in making it a number", async (text) => {
+    change({ op: "updateNode", id: API, properties: { code: { kind: "text", value: text } } });
+    const { user } = show();
+
+    await kindOf(user, "code", "text", "number");
+
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(field("code")).toHaveValue(text);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it.each(["number", "date", "link", "yes/no"])("shows no error for a new property made a %s", async (kind) => {
+    const { user } = show();
+    await add(user, "thing");
+
+    await kindOf(user, "thing", "text", kind);
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("removes a property with invalid text in it without a word", async () => {
+    change({ op: "updateNode", id: API, properties: { replicas: { kind: "number", value: 2 } } });
+    const { user } = show();
+    await user.type(field("replicas"), "x");
+
+    await user.click(screen.getByRole("button", { name: "Remove replicas" }));
+
+    await waitFor(() => expect(valueOf("replicas")).toBeUndefined());
+    expect(screen.queryByText(/was not saved/)).not.toBeInTheDocument();
+  });
+
+  it("trims a new name in renaming, as in adding", async () => {
+    change({ op: "updateNode", id: API, properties: { team: { kind: "text", value: "core" } } });
+    const { user } = show();
+
+    await user.clear(field("Name of property team"));
+    await user.type(field("Name of property team"), "  squad  {Enter}");
+
+    await waitFor(() => expect(Object.keys(stored().properties)).toEqual(["squad"]));
+  });
+
+  it("adds a name still being typed when the page is let go", async () => {
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await user.type(newName(), "owner");
+    tab.keepaliveInOrder = true;
+    const leaving = new Event("beforeunload", { cancelable: true });
+
+    fireEvent(window, leaving);
+    expect(leaving.defaultPrevented).toBe(true);
+    fireEvent(window, new Event("pagehide"));
+
+    expect(valueOf("owner")).toEqual({ kind: "text", value: "" });
+  });
+
+  const warnsOnClosing = () => {
+    const leaving = new Event("beforeunload", { cancelable: true });
+    fireEvent(window, leaving);
+    return leaving.defaultPrevented;
+  };
+
+  it("does not warn about a new name typed and taken out again", async () => {
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+
+    await user.type(newName(), "o{Backspace}");
+
+    expect(warnsOnClosing()).toBe(false);
+  });
+
+  it("does not warn about a type changed and changed back", async () => {
+    const { user } = show();
+
+    await user.type(screen.getByRole("combobox", { name: "Type" }), "s{Backspace}");
+
+    expect(warnsOnClosing()).toBe(false);
+  });
+
+  it("starts another name field when Add property is clicked with one still open", async () => {
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await user.type(newName(), "one");
+
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(newName()).toHaveFocus();
+    expect(newName()).toHaveValue("");
+    await user.keyboard("two{Enter}");
+    await waitFor(() => expect(Object.keys(stored().properties).sort()).toEqual(["one", "two"]));
+  });
+
+  it("warns before the page closes on anything typed and not saved", async () => {
+    const { user } = show();
+    await user.type(name(), "!");
+    const leaving = new Event("beforeunload", { cancelable: true });
+
+    fireEvent(window, leaving);
+
+    expect(leaving.defaultPrevented).toBe(true);
+  });
+
+  it("shows why an invalid value is not saved", async () => {
+    change({ op: "updateNode", id: API, properties: { runbook: { kind: "link", value: "https://example.com/" } } });
+    const { user } = show();
+
+    await user.clear(field("runbook"));
+    await user.type(field("runbook"), "javascript:alert(1)");
+    await user.tab();
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/http/);
+    expect(field("runbook")).toHaveValue("javascript:alert(1)");
+    expect(valueOf("runbook")).toEqual({ kind: "link", value: "https://example.com/" });
+    expect(sent()).toHaveLength(0);
+  });
+
+  it("says what was lost when an invalid value is left for another node", async () => {
+    change({ op: "updateNode", id: API, properties: { replicas: { kind: "number", value: 2 } } });
+    const { user } = show();
+
+    await user.type(field("replicas"), "x");
+    pick(WEB);
+
+    expect(await screen.findByText(/replicas of API was not saved/i)).toBeInTheDocument();
+    expect(valueOf("replicas")).toEqual({ kind: "number", value: 2 });
+  });
+
+  it("opens a saved link in a new tab that cannot reach this one", () => {
+    change({ op: "updateNode", id: API, properties: { runbook: { kind: "link", value: "https://example.com/" } } });
+    show();
+
+    const link = screen.getByRole("link", { name: "Open runbook" });
+    expect(link).toHaveAttribute("href", "https://example.com/");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("converts a number to text", async () => {
+    change({ op: "updateNode", id: API, properties: { replicas: { kind: "number", value: 2 } } });
+    const { user } = show();
+
+    await kindOf(user, "replicas", "number", "text");
+
+    await waitFor(() => expect(valueOf("replicas")).toEqual({ kind: "text", value: "2" }));
+  });
+
+  it("asks for a new value when text is not a number, instead of guessing", async () => {
+    change({ op: "updateNode", id: API, properties: { replicas: { kind: "text", value: "a few" } } });
+    const { user } = show();
+
+    await kindOf(user, "replicas", "text", "number");
+
+    expect(screen.getByRole("alert")).toHaveTextContent("not a number");
+    expect(field("replicas")).toHaveValue("a few");
+    expect(sent()).toHaveLength(0);
+    await user.clear(field("replicas"));
+    await user.type(field("replicas"), "3{Enter}");
+    await waitFor(() => expect(valueOf("replicas")).toEqual({ kind: "number", value: 3 }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("offers the names used on things of the same type, with their kind", async () => {
+    change({ op: "updateNode", id: WEB, properties: { replicas: { kind: "number", value: 2 } } });
+    const { user } = show();
+
+    await user.click(screen.getByRole("button", { name: "Add property" }));
+    await user.click(await screen.findByRole("option", { name: /^replicas/ }));
+
+    expect(screen.getByRole("button", { name: "Kind of replicas: number" })).toBeInTheDocument();
+    expect(sent()).toHaveLength(0);
+    await user.type(field("replicas"), "4{Enter}");
+    await waitFor(() => expect(valueOf("replicas")).toEqual({ kind: "number", value: 4 }));
+  });
+});
+
+describe("a connection", () => {
+  it("shows its name, type, ends and properties, and saves a name", async () => {
+    const { user } = show({ edges: [CALLS] });
+
+    expect(screen.getByRole("complementary", { name: "Connection" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "From: Web" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "To: API" })).toBeInTheDocument();
+    await user.type(name(), " often{Enter}");
+    await waitFor(() => expect(server.graph.edges.get(CALLS)?.name).toBe("calls often"));
+  });
+});
+
+describe("several things", () => {
+  it("says how many, and offers to delete them", () => {
+    show({ nodes: [WEB, API], edges: [CALLS] });
+
+    expect(screen.getByText("2 nodes and 1 connection")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+});
+
+describe("nothing selected", () => {
+  it("shows the model's name and description only when asked for", async () => {
+    const { user, ui } = show({});
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+
+    act(() => ui.setState({ details: true }));
+    await user.clear(name());
+    await user.tab();
+    expect(screen.getByRole("alert")).toHaveTextContent("Give the model a name.");
+    await user.type(name(), "Store");
+    await user.type(field("Description"), "All of it");
+    await user.tab();
+
+    await waitFor(() => expect(server.graph.description).toBe("All of it"));
+    expect(server.graph.name).toBe("Store");
+  });
+});

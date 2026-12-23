@@ -1,0 +1,50 @@
+// What the canvas is in the middle of, which is no part of the model.
+import { createContext, useContext } from "react";
+import { createStore } from "zustand/vanilla";
+import type { Point } from "../actions.ts";
+import type { EditorStore } from "../store.ts";
+
+export interface CanvasUi {
+  /** The node whose name is being typed. */
+  naming: string | null;
+  /** The node being connected from, while its picker is open. */
+  connecting: string | null;
+  /** Whether a deletion of the selection is waiting to be agreed to. */
+  asking: boolean;
+  /** Where nodes are while a drag or a held arrow key moves them: not yet part of the model. */
+  moving: ReadonlyMap<string, Point>;
+  /** Whether the pointer is moving nodes. */
+  dragging: boolean;
+  /** Whether the model's name and description were asked for, which shows them while nothing is selected. */
+  details: boolean;
+  /** Set to have the panel take the keyboard, as soon as it is there. */
+  entering: boolean;
+  /** The edge that has the keyboard's focus. */
+  focusedEdge: string | null;
+  /** The node a connection being drawn would end on. */
+  target: string | null;
+}
+
+export function createUi() {
+  return createStore<CanvasUi>()(() => ({
+    naming: null,
+    connecting: null,
+    asking: false,
+    moving: new Map(),
+    dragging: false,
+    details: false,
+    entering: false,
+    focusedEdge: null,
+    target: null,
+  }));
+}
+
+export type UiStore = ReturnType<typeof createUi>;
+
+export const EditorContext = createContext<{ store: EditorStore; ui: UiStore } | null>(null);
+
+export function useEditor() {
+  const editor = useContext(EditorContext);
+  if (!editor) throw new Error("There is no editor here.");
+  return editor;
+}
