@@ -162,3 +162,22 @@ test("Enter saves a type and puts its list away, a new type or one in use", asyn
     await expect(typeField(page)).toBeFocused();
   }
 });
+
+test("an Enter that saves nothing leaves the type list open", async ({ page, seed }) => {
+  const { id } = await seed.model("Home");
+  await seed.change(id, [addNode(randomUUID(), "Router", "gateway", 0), addNode(randomUUID(), "Printer", "", 160)]);
+  await page.goto(`/models/${id}`);
+  await node(page, "Printer").click();
+  await typeField(page).click();
+  await page.keyboard.type("gate");
+  // With nothing in it highlighted, so that Enter is about what was typed.
+  await expect(typeField(page)).toHaveAttribute("aria-expanded", "true");
+
+  await page.keyboard.press("Shift+Enter");
+  await expect(typeField(page)).toHaveAttribute("aria-expanded", "true");
+  // The Enter that only accepts a composed character.
+  await typeField(page).dispatchEvent("keydown", { key: "Enter", isComposing: true });
+
+  await expect(typeField(page)).toHaveAttribute("aria-expanded", "true");
+  expect((await seed.read(id)).nodes.map(({ type }) => type).sort()).toEqual(["", "gateway"]);
+});

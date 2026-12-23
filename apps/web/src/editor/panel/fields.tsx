@@ -1,8 +1,8 @@
 // The name, type and description fields.
 import type { BaseUIEvent } from "@base-ui/react/types";
 import { Combobox, Field, Textarea } from "@rudehn/ui";
-import { GROWS } from "./PropertyValueInput.tsx";
 import { useState } from "react";
+import { GROWS } from "./PropertyValueInput.tsx";
 import { useDraft } from "./useDraft.ts";
 import type { Parsed } from "./useDraft.ts";
 
@@ -64,7 +64,8 @@ export function TypeField({ value, what, parse, types }: Props & { types: string
           if (event.currentTarget.getAttribute("aria-activedescendant")) return;
           onKeyDown(event);
           // The type is saved, so the list has done its work, and would otherwise lie over the next field.
-          if (event.key === "Enter") setOpen(false);
+          // Not one that saved nothing: it only accepted a composed character, or came with Shift.
+          if (event.key === "Enter" && !event.nativeEvent.isComposing && !event.shiftKey) setOpen(false);
         }}
         emptyMessage={null}
         placeholder="No type"
