@@ -74,10 +74,10 @@ export function useArrivalFocus(ref: RefObject<Element | null>, is: (target: Tar
   const { ui, memory } = useEditor();
   useLayoutEffect(() => {
     if (!ref.current || !memory.claimFocus(is)) return;
-    const { naming, connecting, movingInto, asking } = ui.getState();
+    const { naming, connecting, movingInto, asking, searching } = ui.getState();
     const now = document.activeElement;
     const free = !now || now === document.body || now.matches("[data-canvas]");
-    if (free && naming === null && connecting === null && movingInto === null && !asking) {
+    if (free && naming === null && connecting === null && movingInto === null && searching === null && !asking) {
       ref.current.closest<HTMLElement>(WRAPPERS)?.focus({ preventScroll: true });
     }
   });

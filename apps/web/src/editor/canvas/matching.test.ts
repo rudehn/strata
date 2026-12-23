@@ -34,6 +34,14 @@ describe("the nodes to choose from", () => {
     ]);
   });
 
+  it("are found whatever the accents, as search finds them", () => {
+    const accented = graph(addNode(1, { name: "Café" }), addNode(2, { name: "Straße", parentId: id(1) }));
+    const names = (text: string) => matching(choicesOf(accented), text, undefined, 50).found.map(({ name }) => name);
+
+    expect(names("cafe")).toEqual(["Café", "Straße"]);
+    expect(names("STRASSE")).toEqual(["Straße"]);
+  });
+
   it("are found by name, and then by the way to them, whatever the case", () => {
     expect(listed("DISK")).toEqual(["Disk at the top", "Disk in Rack / Server", "Old disk at the top"]);
     expect(listed("rack")).toEqual(["Rack at the top", "Disk in Rack / Server", "Server in Rack"]);

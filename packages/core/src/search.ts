@@ -47,7 +47,7 @@ function foldLetter(letter: string): string {
 }
 
 /** The text without case or accents, the same for everyone whatever their language. */
-function fold(text: string): string {
+export function fold(text: string): string {
   return text.replace(BEYOND, foldLetter).toLowerCase();
 }
 

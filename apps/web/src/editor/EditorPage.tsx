@@ -144,9 +144,9 @@ function useArrival(): void {
     // Not from a field, nor when the layer was taken away: what is being typed there must go nowhere.
     // The sink has the keyboard when what was being typed in has gone, and keeps it.
     const typing = document.activeElement?.matches("input, textarea, [data-key-sink]");
-    const { connecting, movingInto } = ui.getState();
-    if (connecting !== null || movingInto !== null) {
-      // A node was being chosen, and what is typed on was meant for that.
+    const { connecting, movingInto, searching } = ui.getState();
+    if (connecting !== null || movingInto !== null || searching !== null) {
+      // Something was being chosen, and what is typed on was meant for that.
       document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
     } else if (!typing && (from === null || graph.nodes.has(from))) {
       document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });

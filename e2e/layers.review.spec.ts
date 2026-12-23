@@ -81,8 +81,7 @@ for (const width of [360, 390, 1440]) {
       await expect(heading(page)).toHaveText(name);
 
       const title = await box(heading(page));
-      const next = width < 640 ? page.getByRole("button", { name: "Add node" }) : page.getByText("Saved", { exact: true });
-      const room = (await box(next)).x - (title.x + title.width);
+      const room = (await box(page.getByText("Saved", { exact: true }))).x - (title.x + title.width);
       expect(room).toBeGreaterThanOrEqual(0);
       // Nothing is held open after a short name.
       if (width >= 640) expect(room).toBeLessThanOrEqual(32);

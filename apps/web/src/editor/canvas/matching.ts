@@ -1,4 +1,5 @@
 // The nodes to choose one from, by name or by the way to it.
+import { fold } from "@strata/core";
 import type { Graph, GraphNode } from "@strata/core";
 import { nameOf } from "../actions.ts";
 import { wayTo } from "../layer.ts";
@@ -11,7 +12,7 @@ export interface Choice {
 }
 
 interface Searched extends Choice {
-  // In lower case, ready to be looked in.
+  // Without case or accents, ready to be looked in.
   key: string;
   path: string;
 }
@@ -25,7 +26,7 @@ export function choicesOf(graph: Graph): readonly Searched[] {
     .map((node) => {
       const [name, containers] = [nameOf(node), way(node.parentId)];
       const place = containers ? `in ${containers}` : "at the top";
-      return { node, name, place, key: name.toLowerCase(), path: (containers ? `${containers} / ${name}` : name).toLowerCase() };
+      return { node, name, place, key: fold(name), path: fold(containers ? `${containers} / ${name}` : name) };
     })
     .sort((a, b) => collator.compare(a.name, b.name) || collator.compare(a.place, b.place));
 }
@@ -37,7 +38,7 @@ export function matching(
   exclude: ((node: GraphNode) => boolean) | undefined,
   limit: number,
 ): { found: Choice[]; total: number } {
-  const sought = text.trim().toLowerCase();
+  const sought = fold(text.trim());
   const ranked: [Choice[], Choice[], Choice[]] = [[], [], []];
   let total = 0;
   for (const choice of choices) {

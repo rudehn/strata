@@ -62,7 +62,7 @@ export function Breadcrumbs({ commands }: { commands: Commands }) {
                 className={cn(
                   "max-w-48 min-w-6 truncate rounded-sm text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring",
                   folded && "px-1 text-center",
-                  up && "max-sm:flex max-sm:-my-1.5 max-sm:-mr-1 max-sm:-ml-2 max-sm:size-11 max-sm:shrink-0 max-sm:items-center max-sm:justify-center max-sm:text-foreground",
+                  up && "max-sm:flex max-sm:-mt-0.5 max-sm:-mb-2.5 max-sm:pb-2 max-sm:-mr-1 max-sm:-ml-2 max-sm:size-11 max-sm:shrink-0 max-sm:items-center max-sm:justify-center max-sm:text-foreground",
                 )}
               >
                 {up && <ChevronLeft aria-hidden="true" className="size-5 sm:hidden" />}

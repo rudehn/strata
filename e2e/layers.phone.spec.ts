@@ -63,9 +63,9 @@ test("on a phone, five levels of long names fit the bar", async ({ page, seed })
     expect(x + wide).toBeLessThanOrEqual(width);
   }
   const name = (await heading(page).boundingBox())!;
-  // What the buttons leave, and none of it under them.
-  expect(name.width).toBeGreaterThan(64);
-  expect(name.x + name.width).toBeLessThanOrEqual((await page.getByRole("button", { name: "Add node" }).boundingBox())!.x);
+  // What the save state leaves on the name's row, and none of it under that.
+  expect(name.width).toBeGreaterThan(150);
+  expect(name.x + name.width).toBeLessThanOrEqual((await page.getByText("Saved", { exact: true }).boundingBox())!.x);
   await expectCrumbsApart(page);
   await expectAccessible(page);
 });

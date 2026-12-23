@@ -114,6 +114,7 @@ A request under any other host name is refused, except the health check at `/api
 
 | Keys | Action |
 |---|---|
+| `⌘K` or `/` | Search the whole model; `⌘K` also while typing |
 | `N` | Add a node in the middle of the view |
 | `C` | Connect the selected node to any other |
 | `M` | Move the selected nodes into another node, or to the top |

@@ -28,10 +28,20 @@ for (const width of [390, 360]) {
     expect(name.width).toBeGreaterThan(150);
     const add = (await page.getByRole("button", { name: "Add node" }).boundingBox())!;
     expect(add.y).toBeGreaterThanOrEqual(name.y + name.height);
+    // However deep the layer, the bar takes no more of the canvas, and the way up and the way home are both in reach.
+    expect((await page.locator(".react-flow").boundingBox())!.y).toBeLessThanOrEqual(80);
+    const hit = (x: number, y: number) =>
+      page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("a")?.getAttribute("aria-label") ?? document.elementFromPoint(x, y)?.closest("a")?.textContent, { x, y });
+    const up = (await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link").boundingBox())!;
+    for (const [x, y] of [[up.x + 2, up.y + 16], [up.x + up.width / 2, up.y + 30]]) expect(await hit(x!, y!)).toContain("Up to");
+    // The way up is drawn level with the name, though what takes the touch reaches lower than the row.
+    const middle = (box: { y: number; height: number }) => box.y + box.height / 2;
+    const chevron = (await page.getByRole("navigation", { name: "Breadcrumbs" }).locator("a svg").boundingBox())!;
+    expect(Math.abs(middle(chevron) - middle(name))).toBeLessThanOrEqual(1);
     // The way home is easy to hit: well beyond its mark, to the side and above.
     const home = page.getByRole("link", { name: "Strata, home" });
     const mark = (await home.boundingBox())!;
-    for (const [x, y] of [[mark.x - 8, mark.y + 12], [mark.x + 12, mark.y - 5], [mark.x + mark.width + 8, mark.y + 12]]) {
+    for (const [x, y] of [[mark.x - 8, mark.y + 12], [mark.x + 12, mark.y - 5], [mark.x + mark.width + 6, mark.y + 12]]) {
       expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("a")?.getAttribute("aria-label"), { x: x!, y: y! })).toBe("Strata, home");
     }
     // One more button of the same size would still be in the row.

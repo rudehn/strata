@@ -244,6 +244,8 @@ test.describe("moving", () => {
     ["m", "the browser goes back"],
     ["c", "another tab deletes the layer"],
     ["c", "the browser goes back"],
+    ["ControlOrMeta+k", "another tab deletes the layer"],
+    ["ControlOrMeta+k", "the browser goes back"],
   ];
   for (const [key, how] of taken) {
     test(`what is typed in the picker of ${key} means nothing once ${how}`, async ({ page, seed }) => {
