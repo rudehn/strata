@@ -200,3 +200,47 @@ describe("what a person's changes show again", () => {
     store.dispose();
   });
 });
+
+describe("a choice that another tab also writes to", () => {
+  const elsewhere = (model: string, types: string[]) => localStorage.setItem(key(model), JSON.stringify(types));
+
+  it("alters what is stored by the one type changed, and what is shown here by that one only", () => {
+    const model = fresh();
+    hiddenTypes(model).getState().hide("data");
+    elsewhere(model, ["data", "cabling"]);
+
+    hiddenTypes(model).getState().hide("power");
+    expect(stored(model).sort()).toEqual(["cabling", "data", "power"]);
+    expect(typesOf(model)).toEqual(["data", "power"]);
+
+    hiddenTypes(model).getState().show("data");
+    expect(stored(model).sort()).toEqual(["cabling", "power"]);
+    expect(typesOf(model)).toEqual(["power"]);
+  });
+
+  it("shows for good what is made or chosen here, hidden elsewhere or not", () => {
+    const model = fresh();
+    expect(typesOf(model)).toEqual([]);
+    elsewhere(model, ["cabling", "power"]);
+
+    hiddenTypes(model).getState().show("cabling");
+
+    expect(stored(model)).toEqual(["power"]);
+    expect(typesOf(model)).toEqual([]);
+  });
+
+  it("forgets only what the model has no connection of, leaving the rest of what is stored", () => {
+    const model = fresh();
+    hiddenTypes(model).getState().hide("gone");
+    elsewhere(model, ["gone", "cabling"]);
+
+    hiddenTypes(model).getState().keep(new Set(["cabling"]));
+
+    expect(stored(model)).toEqual(["cabling"]);
+    expect(typesOf(model)).toEqual([]);
+  });
+
+  it("is one choice however the model's id is written", () => {
+    expect(hiddenTypes("ABC-1")).toBe(hiddenTypes("abc-1"));
+  });
+});

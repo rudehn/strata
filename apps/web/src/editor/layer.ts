@@ -166,7 +166,8 @@ function fresh(nodes: readonly GraphNode[], graph: Graph): readonly GraphNode[] 
 
 /**
  * What the layer shows. It is worked out anew only when a node changes its container, comes or goes, a connection
- * changes, or a type of connection is hidden or shown: renaming and moving nodes, which happens far more often, only swaps in their new selves.
+ * changes, or a type of connection is hidden or shown: renaming and moving nodes, which happens far more often, only
+ * swaps in their new selves.
  */
 export function viewOf(graph: Graph, layer: LayerId, hidden: ReadonlySet<string>): LayerView {
   const same = kept?.layer === layer && kept.edges === graph.edges && kept.hidden === hidden;

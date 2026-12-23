@@ -17,11 +17,16 @@ function countsOf(edges: ReadonlyMap<string, GraphEdge>): Map<string, number> {
   return counts;
 }
 
-/** What a type is listed as. One that would read as having none, or as nothing at all, is marked as a type. */
+/**
+ * What a type is listed as. One with spaces at its ends is quoted, or it would look like its twin without them. One
+ * that would read as having none, or as nothing at all, is also marked as a type.
+ */
 function labelOf(type: string): string {
   if (type === "") return NONE;
   const text = type.trim();
-  return text === "" || text.toLowerCase() === NONE.toLowerCase() ? `“${text}” (a type)` : type;
+  const quoted = `“${type}”`;
+  if (text === "" || text.toLowerCase() === NONE.toLowerCase()) return `${quoted} (a type)`;
+  return text === type ? type : quoted;
 }
 
 function Type({ type, count }: { type: string; count: number }) {
@@ -36,7 +41,7 @@ function Type({ type, count }: { type: string; count: number }) {
         checked={shown}
         aria-describedby={counted}
         onCheckedChange={(checked) => (checked ? hidden.getState().show(type) : hidden.getState().hide(type))}
-        className="min-w-0 flex-1 py-1 wrap-anywhere pointer-coarse:min-h-11"
+        className="min-w-0 flex-1 py-1 wrap-anywhere whitespace-pre-wrap pointer-coarse:min-h-11"
       />
       <span id={counted} className="shrink-0 text-xs text-muted-foreground tabular-nums">
         {count}
@@ -70,7 +75,11 @@ function Trigger({ counts, ...props }: TriggerProps) {
         <p className="text-sm text-muted-foreground">There are no connections yet.</p>
       ) : (
         <>
-          <ul aria-label="Types shown" className="-mx-1 max-h-[min(18rem,50dvh)] overflow-y-auto px-1">
+          {/*
+            Each checkbox has a hidden input, fixed in place, which would otherwise stretch the page: the list contains
+            them. A scroll that reaches its end stops there.
+          */}
+          <ul aria-label="Types shown" className="-mx-1 max-h-[min(18rem,50dvh)] overflow-y-auto overscroll-contain px-1 contain-paint">
             {types.map((type) => (
               <Type key={type} type={type} count={counts.get(type)!} />
             ))}

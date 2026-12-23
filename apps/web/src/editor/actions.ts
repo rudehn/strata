@@ -85,6 +85,50 @@ function connectionsGoing(total: number, hidden: number): string {
   return `${count(total, "connection")}, ${hidden} of them hidden,`;
 }
 
+interface Going {
+  /** How many of the selected nodes go, not counting those inside another of them. */
+  nodes: number;
+  /** The selected connections. */
+  edges: readonly string[];
+  containedNodes: number;
+  /** Connections that go beyond what is seen to be selected, and how many of those are hidden. */
+  others: number;
+  unseen: number;
+  selection: Selection;
+  going: ReadonlySet<string>;
+  lines: readonly LayerLine[];
+}
+
+/** What is to be said before agreeing to a deletion, if it takes more than what is selected. */
+function askedAbout({ nodes, edges, containedNodes, others, unseen, selection, going, lines }: Going): string | undefined {
+  // Connections alone take nothing with them: only hidden ones among those selected are news.
+  if (nodes === 0 && unseen > 0) {
+    if (edges.length === 1) return "It is hidden.";
+    return `${unseen} of them ${unseen === 1 ? "is" : "are"} hidden.`;
+  }
+  const extra = [
+    ...(containedNodes > 0 ? [count(containedNodes, "node") + " inside"] : []),
+    ...(others > 0 ? [connectionsGoing(others, unseen)] : []),
+  ];
+  if (extra.length > 0) {
+    const verb = containedNodes + others === 1 ? "goes" : "go";
+    return `${extra.join(" and ")} ${verb} with ${nodes === 1 ? "it" : "them"}.`;
+  }
+  // Those that go with a node anyway have been counted, or are between what was selected.
+  const combined = lines.some(
+    (line) =>
+      line.edges.length > 1 &&
+      line.edges.every(({ id, sourceId, targetId }) => {
+        return selection.edges.has(id) && !going.has(sourceId) && !going.has(targetId);
+      }),
+  );
+  if (!combined) return undefined;
+  const whole = lines.filter((line) => line.edges.every(({ id }) => selection.edges.has(id)));
+  return nodes === 0 && whole.length === 1
+    ? "They are drawn as one line here."
+    : "Some of the connections are drawn as one line here.";
+}
+
 /**
  * What deleting the selection would do, or undefined if nothing is selected.
  * @param lines The lines on screen: one that stands for several connections is asked about before they go.
@@ -126,32 +170,7 @@ export function deletionOf(
     others += 1;
     if (hidden.has(type)) unseen += 1;
   }
-  const extra = [
-    ...(containedNodes > 0 ? [count(containedNodes, "node") + " inside"] : []),
-    ...(others > 0 ? [connectionsGoing(others, unseen)] : []),
-  ];
-  const verb = containedNodes + others === 1 ? "goes" : "go";
-  const them = nodes.length === 1 ? "it" : "them";
-  // Those that go with a node anyway have been counted, or are between what was selected.
-  const combined = lines.some(
-    (line) =>
-      line.edges.length > 1 &&
-      line.edges.every(({ id, sourceId, targetId }) => {
-        return selection.edges.has(id) && !going.has(sourceId) && !going.has(targetId);
-      }),
-  );
-  const asked =
-    nodes.length === 0 && unseen > 0
-      ? edges.length === 1
-        ? "It is hidden."
-        : `${unseen} of them ${unseen === 1 ? "is" : "are"} hidden.`
-      : extra.length > 0
-        ? `${extra.join(" and ")} ${verb} with ${them}.`
-        : combined
-        ? nodes.length === 0 && lines.filter((line) => line.edges.every(({ id }) => selection.edges.has(id))).length === 1
-          ? "They are drawn as one line here."
-          : "Some of the connections are drawn as one line here."
-        : undefined;
+  const asked = askedAbout({ nodes: nodes.length, edges, containedNodes, others, unseen, selection, going, lines });
 
   return {
     what,

@@ -374,3 +374,115 @@ test("a model without connections says so", async ({ page, seed }) => {
   await expect(popover(page)).toContainText("There are no connections yet.");
   await expect(popover(page).getByRole("button", { name: "Show all" })).toHaveCount(0);
 });
+
+/** A model with this many types of connection, far more than the list has room for. */
+const manyTypes = (count: number): Operation[] => [
+  node(ID.laptop, "Laptop", 0, 0),
+  node(ID.router, "Router", 0, 240),
+  ...Array.from({ length: count }, (_, n) => typed(ID.router, ID.laptop, `type ${n + 1}`)),
+];
+
+/** How far the page has scrolled and could, and where its toolbar is. */
+const pageAt = (page: Page) =>
+  page.evaluate(() => ({
+    scrolled: window.scrollY,
+    height: document.scrollingElement!.scrollHeight,
+    toolbar: Math.round(document.querySelector('[aria-label="Editing"]')!.getBoundingClientRect().top),
+  }));
+
+const list = (page: Page) => popover(page).getByRole("list", { name: "Types shown" });
+const scrolledToItsEnd = (page: Page) =>
+  list(page).evaluate((it) => it.scrollTop + it.clientHeight >= it.scrollHeight - 1);
+
+test("a long list of types scrolls by itself, and the page neither grows nor moves", async ({ page, seed }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openRack(page, seed, undefined, manyTypes(60));
+  const before = await pageAt(page);
+
+  await button(page).click();
+  await expect(box(page, "type 60")).toBeAttached();
+  expect(await pageAt(page)).toEqual(before);
+
+  await list(page).hover();
+  for (let turn = 0; turn < 6; turn += 1) await page.mouse.wheel(0, 2000);
+  await expect.poll(() => scrolledToItsEnd(page)).toBe(true);
+  await page.mouse.wheel(0, 2000);
+
+  await expect(box(page, "type 60")).toBeInViewport();
+  expect(await pageAt(page)).toEqual(before);
+});
+
+test.describe("by touch", () => {
+  test.use({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
+
+  test("a swipe past the end of the list of types moves nothing else", async ({ page, seed }) => {
+    await openRack(page, seed, undefined, manyTypes(18));
+    const before = await pageAt(page);
+    await button(page).tap();
+    await expect(box(page, "type 18")).toBeAttached();
+    const { x, y, width, height } = (await list(page).boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    // A finger going up the list, well past its end.
+    const swipe = () =>
+      cdp.send("Input.synthesizeScrollGesture", {
+        x: x + width / 2,
+        y: y + height - 20,
+        yDistance: -500,
+        gestureSourceType: "touch",
+        speed: 2000,
+      });
+
+    for (let time = 0; time < 3; time += 1) await swipe();
+
+    await expect.poll(() => scrolledToItsEnd(page)).toBe(true);
+    await expect(box(page, "type 18")).toBeInViewport();
+    expect(await pageAt(page)).toEqual(before);
+  });
+});
+
+test("two tabs of one model each keep their own view, and neither undoes what the other has stored", async ({ page, context, seed }) => {
+  const model = await openRack(page, seed, undefined, MODEL);
+  const other = await context.newPage();
+  await other.goto(`/models/${model}`);
+  await expect(lines(other)).toHaveCount(5);
+  const stored = async () => (JSON.parse((await page.evaluate((key) => localStorage.getItem(key), `strata:hidden-types:${model}`)) ?? "[]") as string[]).sort();
+
+  await toggle(page, "power");
+  await toggle(other, "cabling");
+
+  expect(await stored()).toEqual(["cabling", "power"]);
+  // Open tabs do not follow one another.
+  await expect(connection(page, "Router to Laptop: patch")).toHaveCount(1);
+  await expect(connection(other, "Backup to Router: feeds")).toHaveCount(1);
+
+  // Showing one in a tab takes that one from storage, and no other.
+  await toggle(page, "power");
+  expect(await stored()).toEqual(["cabling"]);
+
+  await page.reload();
+  await expect(connection(page, "Backup to Router: feeds")).toHaveCount(1);
+  await expect(connection(page, "Router to Laptop: patch")).toHaveCount(0);
+  await other.close();
+});
+
+test("types that differ only by spaces at their ends are told apart", async ({ page, seed }) => {
+  await openRack(page, seed, undefined, [...RACK, typed(ID.router, ID.laptop, "power"), typed(ID.router, ID.backup, " power"), typed(ID.backup, ID.router, "power "), typed(ID.laptop, ID.backup, " No type ")]);
+  await button(page).click();
+
+  const names = await popover(page).locator("li label").allInnerTexts();
+
+  expect(names).toEqual(expect.arrayContaining(["power", "“ power”", "“power ”", "“ No type ” (a type)", "No type"]));
+});
+
+test("the choice is let go of once its model is gone", async ({ page, seed, problems }) => {
+  problems.allow(/status of 404/);
+  const model = await openRack(page, seed, undefined, MODEL);
+  await toggle(page, "power");
+  const stored = () => page.evaluate((key) => localStorage.getItem(key), `strata:hidden-types:${model}`);
+  expect(await stored()).not.toBeNull();
+
+  await seed.trash(model);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+  await expect.poll(stored).toBeNull();
+});

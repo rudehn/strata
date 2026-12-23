@@ -18,10 +18,17 @@ export interface HiddenTypes {
 
 const keyOf = (modelId: string) => `strata:hidden-types:${modelId}`;
 
-// A browser may refuse storage, and what is in it may be anything. The choice then holds while the page is open.
-function read(modelId: string): Set<string> {
+// A browser may refuse storage, and what is in it may be anything.
+/** What is stored, or undefined if storage cannot be read. */
+function read(modelId: string): Set<string> | undefined {
+  let text: string | null;
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(keyOf(modelId)) ?? "[]");
+    text = localStorage.getItem(keyOf(modelId));
+  } catch {
+    return undefined;
+  }
+  try {
+    const stored: unknown = JSON.parse(text ?? "[]");
     return new Set(Array.isArray(stored) ? stored.filter((type) => typeof type === "string") : []);
   } catch {
     return new Set();
@@ -37,26 +44,42 @@ function write(modelId: string, types: ReadonlySet<string>): void {
   }
 }
 
+/** One addition or removal, to be made to a set of types. @returns the set given if it changes nothing. */
+type Change = (types: ReadonlySet<string>) => ReadonlySet<string>;
+
+const adding =
+  (type: string): Change =>
+  (types) =>
+    types.has(type) ? types : new Set([...types, type]);
+
+const keeping =
+  (passes: (type: string) => boolean): Change =>
+  (types) => {
+    const left = [...types].filter(passes);
+    return left.length < types.size ? new Set(left) : types;
+  };
+
 function create(modelId: string): StoreApi<HiddenTypes> {
   return createStore<HiddenTypes>()((set, get) => {
-    function change(types: Set<string>): void {
-      write(modelId, types);
-      set({ types });
-    }
-    /** Keeps those that pass, and changes nothing if all do. */
-    function filter(passes: (type: string) => boolean): void {
-      const { types } = get();
-      const left = [...types].filter(passes);
-      if (left.length < types.size) change(new Set(left));
+    /**
+     * Makes the change to what is on screen, and the same change to what is stored, as read just now: another tab may
+     * have written there since, whose choice is not this tab's to undo. Open tabs do not follow one another.
+     */
+    function change(apply: Change): void {
+      const stored = read(modelId);
+      if (stored) {
+        const next = apply(stored);
+        if (next !== stored) write(modelId, next);
+      }
+      const types = apply(get().types);
+      if (types !== get().types) set({ types });
     }
     return {
-      types: read(modelId),
-      hide: (type) => {
-        if (!get().types.has(type)) change(new Set([...get().types, type]));
-      },
-      show: (...types) => filter((type) => !types.includes(type)),
-      showAll: () => filter(() => false),
-      keep: (present) => filter((type) => present.has(type)),
+      types: read(modelId) ?? new Set(),
+      hide: (type) => change(adding(type)),
+      show: (...types) => change(keeping((type) => !types.includes(type))),
+      showAll: () => change(keeping(() => false)),
+      keep: (present) => change(keeping((type) => present.has(type))),
     };
   });
 }
@@ -64,8 +87,10 @@ function create(modelId: string): StoreApi<HiddenTypes> {
 const stores = new Map<string, StoreApi<HiddenTypes>>();
 
 export function hiddenTypes(modelId: string): StoreApi<HiddenTypes> {
-  let store = stores.get(modelId);
-  if (!store) stores.set(modelId, (store = create(modelId)));
+  // As the server writes it: an address may have it in capitals.
+  const id = modelId.toLowerCase();
+  let store = stores.get(id);
+  if (!store) stores.set(id, (store = create(id)));
   return store;
 }
 
