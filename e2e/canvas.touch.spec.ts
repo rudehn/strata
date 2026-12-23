@@ -20,6 +20,9 @@ for (const after of [150, 250]) {
   test(`a card dragged ${after} ms after it was tapped stays under the finger`, async ({ page, seed }) => {
     const { id } = await seed.model("Shop");
     await seed.change(id, [nodeAt("Web", 0), nodeAt("API", 900)]);
+    // The page's time is the test's to move on: a busy machine can take longer between two touches than the panel
+    // waits for the second one, and it would then be the panel that the finger came down on.
+    await page.clock.install();
     await page.goto(`/models/${id}`);
     const api = page.getByRole("group", { name: "API, service" });
     const sheet = page.getByRole("complementary", { name: "Node" });
@@ -35,18 +38,22 @@ for (const after of [150, 250]) {
       return Math.hypot(x + width / 2 - to.x, y + height / 2 - to.y);
     };
 
+    await page.clock.pauseAt(Date.now() + 60_000);
     await touch.tap(from);
-    await page.waitForTimeout(after);
+    // Only a card that is picked can be dragged by a finger.
+    await expect(api).toHaveClass(/selected/);
+    await page.clock.runFor(after);
     await touch.down(from);
     await touch.move(from, to);
     // Held for well past the time the panel would have opened.
-    await page.waitForTimeout(800);
+    await page.clock.runFor(800);
 
     // A drag starts only once the finger has gone a little way, so the card trails it by that much.
     expect(await offFinger()).toBeLessThan(32);
     await expect(sheet).toHaveCount(0);
 
     await touch.up();
+    await page.clock.resume();
 
     await expect(sheet).toBeVisible();
     await expect.poll(async () => (await seed.read(id)).revision).toBe(2);
