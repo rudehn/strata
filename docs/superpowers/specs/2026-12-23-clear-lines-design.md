@@ -1,6 +1,6 @@
 # Clear lines: a canvas that says what is true, and can be read
 
-**Status:** draft, waiting for the owner's approval.
+**Status:** approved by the owner on 2026-12-23, after clickable mockups.
 It extends [layers](2026-12-22-layers-design.md) and changes [the agent chat](2026-12-23-agent-chat-design.md) in one point, and wins where they differ.
 
 ## Why
@@ -29,7 +29,8 @@ A review by a first-time user then found the same kind of fault throughout: line
 ## Not now
 
 - Dropping a card on another to put it inside, tidying a layer, and scrolling to pan. They change how things are handled rather than what is shown, and come next.
-- Choosing a type's color, and dragging the cards for what is outside. Both would have to be saved in the model.
+- Dragging the cards for what is outside, which would have to be saved in the model.
+- Choosing a look for a whole type. A look is chosen for connections, one or many at once.
 - Icons for types, and properties on cards.
 
 ## Approaches
@@ -51,7 +52,8 @@ For a line with a card in its way:
 
 - **One connection:** its name, or its type when it has no name. With neither, nothing.
 - **An end that is deeper than its card** is named under that, in smaller text: "to Hue Bridge", "from proxy", or "proxy to web" when both are. An end without a name is left out.
-- **Several connections drawn as one line** are counted by type, the most first: "6 wi-fi, 1 cable". After two types it says "and 4 others", so that the numbers add up. Those without a type count as "no type", and when none has a type it says "7 connections". An end that all of them share is named as for one.
+- **Several connections drawn as one line** are counted by type, the most first: "wi-fi ×6, cable". A number stands only where there is more than one. After two types it says "and 4 others", so that the numbers add up. The types in the count are in order of their number, then by name. Those without a type count as "no type", and when none has a type it says "7 connections". An end that all of them share is named as for one.
+- The deeper end is named on every line, also where many lines share it: the owner chose this over naming it only when pointed at.
 - Where there is little room, the second row goes first, then a type that stands in for a name, and then the text is cut, each end on its own. Names get their places before types do.
 - Pointing at the line, focusing it or selecting it shows all of it, with the type, and with where a deeper end is, such as "Rack / Switch / Port 1". A screen reader is told the same.
 - Selecting a line lists what it stands for in the panel, as today.
@@ -59,7 +61,7 @@ For a line with a card in its way:
 ## Lines that do not come along
 
 - A connection of the open node itself to something outside it is not drawn inside it, as today: it belongs to the layer above.
-- The canvas then says so in a quiet line at its top left: "3 connections of Tailscale itself are not shown here". Pressing it shows them in the panel, each of which can be gone to.
+- The canvas then says so in a quiet line at its top left: "3 connections of Tailscale itself are not shown here". Pressing it lists them in the panel, each of which can be gone to.
 - Hidden types are not counted in it.
 
 ## Lines and cards
@@ -74,17 +76,32 @@ For a line with a card in its way:
 ## Cards for what is outside
 
 - One stands on the left when more of its connections lead into the layer than out of it, and otherwise on the right. Today a single connection the other way moves it across.
-- More than 12 on one side stand in several columns, so that a node with many neighbors does not become a strip that nobody can read.
+- When there are more than 12 on one side, the 11 with the most connections into the layer are shown, and one last card stands for the rest: "17 more".
+  Ties go by name, and the open node itself is never among the rest.
+- Its lines count what they stand for as any other does. Selecting it lists the connections in the panel, each of which can be gone to, and it cannot be opened.
+- Several columns were tried in the mockups. Lines to the outer ones passed under the inner ones, and the gaps left only scraps of them.
 - It has no grabbing hand under the pointer, as it cannot be moved.
 
 ## Kinds of connection
 
-- When a model has more than one type of connection, the five most used ones each get a look: a color, and a pattern of dashes or dots of its own for those who cannot tell the colors apart. More than five are not told apart at a glance.
-- Every other line is thin and gray. One that stands for connections of several types is a double line.
-- Types are ranked by their number in the whole model, hidden ones too. Each takes the look its text points to, or the next free one. The looks are thus the same in every browser, but can change when a type becomes more or less used than another.
-- Blue stays for what is selected.
-- The "Connections" list shows each type's look beside it, and so is the key to the picture.
+- Every connection has a color and a pattern, which are saved with it and can be changed at any time.
+- Both are automatic until someone chooses, and can be made automatic again. Color and pattern are chosen apart from each other.
+- **Automatic** goes by type. When a model has more than one type of connection, the five most used each get a look, in this order: teal and solid, orange and dashed, violet and dotted, pink and dash-dot, amber and long-dashed. More than five are not told apart at a glance.
+- Every other connection is gray, thin and solid.
+- Types are ranked by their number in the whole model, hidden ones too, and then by name. The looks are thus the same in every browser, but can change when a type becomes more or less used than another. A chosen look never does.
+- **To choose from:** the colors gray, teal, orange, violet, pink, amber, green and red, and the patterns solid, dashed, dotted, dash-dot and long-dashed. They are saved by name, so that each theme has its own shade. Blue is not among them, as it stays for what is selected.
+- The panel has "Color" and "Pattern" for one connection, and for all the connections selected at once, which is one undo. Where they differ it says "Mixed".
+- A line that stands for several connections has their look when they are all of one type and look the same, and otherwise is a gray double line.
+- The "Connections" list shows each type's automatic look beside it, and so is the key to the picture.
 - Colors have a contrast of at least 3 to 1 with the canvas in both themes.
+
+### Saving it
+
+- A connection gets two fields beside its name and type: `color` and `pattern`, each null for automatic. They are not among its properties, where they could clash with one a person made.
+- They are changed with the operation that changes the name, so undo, copies, duplicating a model and the chat's proposals work as for any field.
+- Two columns that can be empty are added to the table when the server starts, if they are missing, and not as a numbered migration.
+  The server before this one refuses to start on a database with a migration it does not know, but does not mind columns it does not know. It also leaves them as they are when it saves, so going back a version loses nothing.
+- A request without them is taken as automatic, so that a tab opened before the update can still save.
 
 This takes dashes away as the sign of a proposed connection in the agent chat.
 A proposed line gets a soft band along it and a plus sign instead.
@@ -117,7 +134,8 @@ A proposed line gets a soft band along it and a plus sign instead.
 
 These were decided while writing, and the owner can change them.
 
-- Types get their looks by themselves and they cannot be chosen yet, because that would change the database.
+- The owner asked for looks to be "edge metadata" that can be changed for each connection. Automatic looks by type stay as the starting point, so that nobody has to color a model by hand.
+- The most used type is solid, so that a layer of mostly one type stays calm.
 - Connections of the open node itself are counted and listed, not drawn, because a busy node would bring all its neighbors along.
 - A line that cannot be bent clear passes under with a gap, rather than in front, where it would cover the card's text.
 - Five looks, not more, so that each can have a pattern of its own.
