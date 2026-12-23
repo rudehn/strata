@@ -39,7 +39,11 @@ const change = (...operations: Operation[]) =>
   server.change({ batchId: randomId(), sessionId: randomId(), summary: "Elsewhere", operations });
 
 /** Opens the panel on the model, with the node or edge selected. */
-function show(select: { nodes?: string[]; edges?: string[] } = { nodes: [API] }, strict = false) {
+function show(
+  select: { nodes?: string[]; edges?: string[] } = { nodes: [API] },
+  strict = false,
+  layer: string | null = null,
+) {
   store = createEditorStore(server.document(), tab.api, () => {});
   store.getState().select({ nodes: new Set(select.nodes), edges: new Set(select.edges) });
   const ui = createUi();
@@ -49,7 +53,7 @@ function show(select: { nodes?: string[]; edges?: string[] } = { nodes: [API] },
       <ToastProvider>
         <MemoryRouter>
           <ReactFlowProvider>
-            <EditorContext value={{ store, ui, modelId: server.document().id, layer: null, memory: createMemory(), hidden: hiddenTypes(server.document().id) }}>
+            <EditorContext value={{ store, ui, modelId: server.document().id, layer, memory: createMemory(), hidden: hiddenTypes(server.document().id) }}>
               <PropertiesPanel store={store} />
             </EditorContext>
           </ReactFlowProvider>
@@ -284,6 +288,132 @@ describe("a node", () => {
     await user.type(type, "cache{Enter}");
 
     await waitFor(() => expect(stored().type).toBe("cache"));
+  });
+});
+
+describe("connections from inside", () => {
+  const list = () => screen.getByRole("list", { name: "From inside" });
+  const labels = () => within(list()).getAllByRole("button").map((row) => row.getAttribute("aria-label"));
+  const put = (id: string, name: string, parentId: string): Operation => ({
+    op: "addNode",
+    node: { id, parentId, type: "", name, description: "", properties: {}, x: 0, y: 0, width: 184, height: 64 },
+  });
+  const [DOCK, APP, STORE] = [randomId(), randomId(), randomId()];
+
+  /** In API an App, and a Dock that has a Store. */
+  beforeEach(() => change(put(DOCK, "Dock", API), put(APP, "App", API), put(STORE, "Store", DOCK)));
+
+  it("lists those of what is inside, below the node's own, incoming first and then by name", () => {
+    change(
+      edge(randomId(), STORE, LEDGER, "port 10"),
+      edge(randomId(), STORE, LEDGER, "port 2"),
+      edge(randomId(), APP, WEB, ""),
+      edge(randomId(), LEDGER, STORE, "dumps"),
+      edge(randomId(), WEB, APP, "browses"),
+      edge(randomId(), APP, STORE, "kept within"),
+    );
+    show();
+
+    expect(labels()).toEqual([
+      "From Web to App: browses",
+      "From Ledger to Store, in Dock: dumps",
+      "From App to Web",
+      "From Store, in Dock to Ledger: port 2",
+      "From Store, in Dock to Ledger: port 10",
+    ]);
+    const lists = screen.getAllByRole("list").map((each) => each.getAttribute("aria-label"));
+    expect(lists.indexOf("From inside")).toBe(lists.indexOf("Connections") + 1);
+    expect(screen.getByRole("heading", { name: "From inside" })).toBeInTheDocument();
+  });
+
+  it("says where a deep end is below the node listed, not from the top", () => {
+    const deeper = randomId();
+    change(put(deeper, "Table", STORE), edge(randomId(), deeper, WEB, "rows"));
+    show();
+
+    const row = within(list()).getByRole("button", { name: "From Table, in Dock / Store to Web: rows" });
+    expect(row).toHaveTextContent("Table to Web in Dock / Store rows");
+  });
+
+  it("says nothing of where for what is directly inside", () => {
+    change(edge(randomId(), APP, WEB, ""));
+    show();
+
+    expect(within(list()).getByRole("button")).toHaveTextContent(/^App to Web$/);
+  });
+
+  it("is not there with nothing to list", () => {
+    show();
+
+    expect(screen.queryByRole("list", { name: "From inside" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "From inside" })).not.toBeInTheDocument();
+  });
+
+  it("is kept up to date", async () => {
+    show();
+
+    change(edge(randomId(), APP, WEB, "late"));
+    await refresh();
+
+    expect(labels()).toEqual(["From App to Web: late"]);
+  });
+
+  it("goes to the connection chosen, showing its type again", async () => {
+    const id = randomId();
+    change(edge(id, APP, WEB, "browses"), { op: "updateEdge", id, set: { type: "cable" } });
+    hiddenTypes(server.document().id).getState().hide("cable");
+    const { user } = show();
+
+    await user.click(within(list()).getByRole("button", { name: "From App to Web: browses" }));
+
+    expect(hiddenTypes(server.document().id).getState().types.has("cable")).toBe(false);
+  });
+
+  /** As many connections from App to Web as asked for, named so that they are listed in order. */
+  const many = (count: number) =>
+    change(...Array.from({ length: count }, (_, i) => edge(randomId(), APP, WEB, `link ${i + 1}`)));
+
+  it("lists 50 with no button", () => {
+    many(50);
+    show();
+
+    expect(labels()).toHaveLength(50);
+    expect(screen.queryByRole("button", { name: /^Show all/ })).not.toBeInTheDocument();
+  });
+
+  it("lists 50 of more until asked for all, and then goes to the first of the others", async () => {
+    many(53);
+    const { user } = show();
+    expect(labels()).toHaveLength(50);
+
+    await user.click(screen.getByRole("button", { name: "Show all 53" }));
+
+    expect(labels()).toHaveLength(53);
+    expect(screen.getByRole("button", { name: "From App to Web: link 51" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /^Show all/ })).not.toBeInTheDocument();
+  });
+
+  it("starts at 50 again for another node", async () => {
+    many(51);
+    change(put(randomId(), "Disk", LEDGER));
+    const disk = [...server.graph.nodes.values()].find((each) => each.name === "Disk")!;
+    change(...Array.from({ length: 51 }, () => edge(randomId(), disk.id, WEB, "")));
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Show all 51" }));
+
+    pick(LEDGER);
+
+    expect(labels()).toHaveLength(50);
+    expect(screen.getByRole("button", { name: "Show all 51" })).toBeInTheDocument();
+  });
+
+  it("is shown for the open node too", () => {
+    change(edge(randomId(), APP, WEB, ""));
+    const { ui } = show({}, false, API);
+
+    act(() => ui.setState({ details: true }));
+
+    expect(labels()).toEqual(["From App to Web"]);
   });
 });
 

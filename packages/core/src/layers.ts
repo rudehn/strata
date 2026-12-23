@@ -79,7 +79,7 @@ export interface FromInside {
  * The connections that are drawn on a node's card and are not its own: one end inside it, at any depth, and the other
  * outside. In the model's order.
  */
-export function connectionsFromInside(graph: Graph, id: string): FromInside[] {
+export function connectionsFromInside(graph: Pick<Graph, "nodes" | "edges">, id: string): FromInside[] {
   // Whether each node is inside, worked out once, climbing in a loop as cards() does.
   const known = new Map([[id, false]]);
   const isInside = (start: string): boolean => {

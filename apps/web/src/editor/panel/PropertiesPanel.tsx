@@ -1,12 +1,13 @@
 // What is selected, to read and edit: a node, a connection, a number of things, or the model itself.
 import { Button, SidePanel } from "@rudehn/ui";
-import { modelSchema, operationSchema } from "@strata/core";
+import { connectionsFromInside, modelSchema, operationSchema } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { ArrowLeft, ArrowRight, Copy, CornerLeftUp, FolderInput, RefreshCw, SquareArrowOutDownRight, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 import { compareNames } from "../../lib/order.ts";
@@ -14,7 +15,7 @@ import { nameOf } from "../actions.ts";
 import { useCommands } from "../canvas/commands.ts";
 import { focusNode, useKeptKeys } from "../canvas/focus.ts";
 import { useEditor } from "../canvas/ui.ts";
-import { whereIs } from "../layer.ts";
+import { wayTo, whereIs } from "../layer.ts";
 import type { EditorState, Selection } from "../store.ts";
 import { DescriptionField, NameField, TypeField } from "./fields.tsx";
 import { PropertyList } from "./PropertyList.tsx";
@@ -183,6 +184,95 @@ function Connections({ graph, node }: { graph: Graph; node: GraphNode }) {
   );
 }
 
+interface ConnectionRowProps {
+  edge: GraphEdge;
+  source: GraphNode;
+  target: GraphNode;
+  icon: LucideIcon;
+  /** Where one of the ends is, such as "in Rack", if that is to be said. */
+  where?: { id: string; text: string };
+}
+
+/** A connection, named by both its ends, which choosing goes to. */
+function ConnectionRow({ edge, source, target, icon, where }: ConnectionRowProps) {
+  const commands = useCommands();
+  const end = (node: GraphNode) => (where?.id === node.id ? `${nameOf(node)}, ${where.text}` : nameOf(node));
+  const ends = `From ${end(source)} to ${end(target)}`;
+  return (
+    <Go icon={icon} label={edge.name ? `${ends}: ${edge.name}` : ends} onClick={() => commands.showEdge(edge.id)}>
+      <span>
+        {nameOf(source)} to {nameOf(target)}{" "}
+      </span>
+      {where && <span className="text-xs text-muted-foreground">{where.text} </span>}
+      {edge.name && <span className="text-xs text-muted-foreground">{edge.name}</span>}
+    </Go>
+  );
+}
+
+/** How many of those from inside are listed before all are asked for. */
+const LISTED = 50;
+
+/** The connections drawn on a node's card that are not its own but belong to something inside it. */
+function FromInside({ store, id }: { store: StoreApi<EditorState>; id: string }) {
+  const nodes = useStore(store, (state) => state.graph.nodes);
+  const edges = useStore(store, (state) => state.graph.edges);
+  const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  const found = useMemo(
+    () =>
+      connectionsFromInside({ nodes, edges }, id)
+        .map(({ edge, insideId, outsideId }) => {
+          const inside = nodes.get(insideId)!;
+          const outside = nodes.get(outsideId)!;
+          return { edge, inside, outside, out: edge.sourceId === insideId };
+        })
+        // Incoming first, as in the node's own, then by the end inside, the other, and the connection's name.
+        .sort(
+          (a, b) =>
+            Number(a.out) - Number(b.out) ||
+            compareNames(nameOf(a.inside), nameOf(b.inside)) ||
+            compareNames(nameOf(a.outside), nameOf(b.outside)) ||
+            compareNames(a.edge.name, b.edge.name),
+        ),
+    [nodes, edges, id],
+  );
+  if (found.length === 0) return null;
+  const way = wayTo({ nodes }, id);
+
+  function showAll(): void {
+    // The button goes, so the keyboard goes on to the first of what it brought.
+    flushSync(() => setAll(true));
+    list.current?.querySelectorAll("button")[LISTED]?.focus();
+  }
+
+  return (
+    <section className="mt-2 flex flex-col gap-1">
+      <Heading>From inside</Heading>
+      <ul ref={list} aria-label="From inside">
+        {(all ? found : found.slice(0, LISTED)).map(({ edge, inside, outside, out }) => {
+          const below = way(inside.parentId);
+          return (
+            <li key={edge.id}>
+              <ConnectionRow
+                edge={edge}
+                source={out ? inside : outside}
+                target={out ? outside : inside}
+                icon={out ? ArrowRight : ArrowLeft}
+                where={below ? { id: inside.id, text: `in ${below}` } : undefined}
+              />
+            </li>
+          );
+        })}
+      </ul>
+      {!all && found.length > LISTED && (
+        <Button variant="outline" className="self-start" onClick={showAll}>
+          Show all {found.length}
+        </Button>
+      )}
+    </section>
+  );
+}
+
 /** What can be done with the selected nodes. */
 function NodeActions() {
   const { layer } = useEditor();
@@ -247,6 +337,7 @@ function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
         </div>
       )}
       <Connections graph={graph} node={node} />
+      <FromInside store={store} id={id} />
     </>
   );
 }
@@ -311,7 +402,6 @@ function ModelDetails({ store }: { store: StoreApi<EditorState> }) {
 function Selected({ store }: { store: StoreApi<EditorState> }) {
   const graph = useStore(store, (state) => state.graph);
   const picked = useStore(store, (state) => state.selection.edges);
-  const commands = useCommands();
   return (
     <ul aria-label="Selected connections">
       {[...graph.edges.values()]
@@ -319,19 +409,14 @@ function Selected({ store }: { store: StoreApi<EditorState> }) {
         .map((edge) => {
           const source = graph.nodes.get(edge.sourceId)!;
           const target = graph.nodes.get(edge.targetId)!;
-          const ends = `From ${nameOf(source)} to ${nameOf(target)}`;
           return (
             <li key={edge.id}>
-              <Go
+              <ConnectionRow
+                edge={edge}
+                source={source}
+                target={target}
                 icon={source === target ? RefreshCw : ArrowRight}
-                label={edge.name ? `${ends}: ${edge.name}` : ends}
-                onClick={() => commands.showEdge(edge.id)}
-              >
-                <span>
-                  {nameOf(source)} to {nameOf(target)}{" "}
-                </span>
-                {edge.name && <span className="text-xs text-muted-foreground">{edge.name}</span>}
-              </Go>
+              />
             </li>
           );
         })}
