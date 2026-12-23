@@ -1,5 +1,5 @@
 // A drag of nodes, from its start to whatever ends it.
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { Commands } from "./commands.ts";
 import { useEditor } from "./ui.ts";
 
@@ -10,6 +10,8 @@ import { useEditor } from "./ui.ts";
  */
 export function useDrag(commands: Commands) {
   const { store, ui } = useEditor();
+  // The look taken after a lift, while it has yet to be taken.
+  const look = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     /** Puts the nodes back. Whatever React Flow still says about this drag is ignored. */
@@ -20,7 +22,10 @@ export function useDrag(commands: Commands) {
       if (event.touches.length > 1) abandon();
     };
     // By the time this runs, React Flow has said so if it is going to. If the drag is still on, it was not.
-    const released = () => setTimeout(abandon);
+    const released = () => {
+      clearTimeout(look.current);
+      look.current = setTimeout(abandon);
+    };
     const lifted = (event: TouchEvent) => {
       if (event.touches.length === 0) released();
     };
@@ -43,7 +48,11 @@ export function useDrag(commands: Commands) {
   }, [store, ui]);
 
   return {
-    onStart: useCallback(() => ui.setState({ dragging: true }), [ui]),
+    onStart: useCallback(() => {
+      // A look still to be taken is for the drag before, and would end this one. What it would have put back goes now.
+      clearTimeout(look.current);
+      ui.setState({ dragging: true, moving: new Map() });
+    }, [ui]),
     /** One change, when the drag ends where it was meant to. */
     onStop: useCallback(() => {
       if (!ui.getState().dragging) return;

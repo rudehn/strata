@@ -190,6 +190,58 @@ test.describe("adding and naming", () => {
   });
 });
 
+test("a drag begun the moment another was let go is kept", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  const ledger = async () => (await seed.read(id)).nodes.find(({ name }) => name === "Ledger")!;
+  const at = (await ledger()) as { x: number; y: number };
+  const { x, y, width, height } = await box(node(page, "Ledger"));
+
+  // Sent from inside the page, with the timers the first lift sets held back until the second drag has begun: the
+  // order in which a quick hand can have them, with nothing left to chance.
+  await node(page, "Ledger").evaluate(
+    async (card, { x, y }) => {
+      const send = (target: EventTarget, type: string, clientX: number, clientY: number) =>
+        target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX, clientY }));
+      const drawn = async () => {
+        for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+      };
+      /** A drag begins with its first move, and what moves is what comes after. */
+      const begin = (atX: number, atY: number) => {
+        send(card, "mousedown", atX, atY);
+        send(window, "mousemove", atX + 8, atY);
+      };
+
+      begin(x, y);
+      send(window, "mousemove", x + 104, y);
+      await drawn();
+      const { setTimeout: set, clearTimeout: clear } = window;
+      const held = new Map<number, () => void>();
+      let last = 0;
+      window.setTimeout = ((run: () => void) => {
+        held.set(--last, run);
+        return last;
+      }) as typeof window.setTimeout;
+      window.clearTimeout = (timer) => {
+        if (!held.delete(timer!)) clear(timer);
+      };
+      send(window, "mouseup", x + 104, y);
+      window.setTimeout = set;
+      await drawn();
+      begin(x + 96, y);
+      window.clearTimeout = clear;
+      for (const run of held.values()) run();
+      send(window, "mousemove", x + 104, y + 96);
+      await drawn();
+      send(window, "mouseup", x + 104, y + 96);
+    },
+    { x: x + width / 2, y: y + height / 2 },
+  );
+
+  // Both drags were saved, not only drawn.
+  await expect(status(page)).toHaveText("Saved");
+  expect(await ledger()).toMatchObject({ x: at.x + 96, y: at.y + 96 });
+});
+
 test.describe("connecting", () => {
   test("a drag from a node's edge to another node connects them", async ({ page, seed }) => {
     await open(page, seed);
