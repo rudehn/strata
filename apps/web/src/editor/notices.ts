@@ -1,19 +1,20 @@
-// What an editor last had to say about each model. It may say it after its page has been left.
+// What an editor has to say about each model. It may say it after its page has been left.
 import { useToast } from "@rudehn/ui";
 import { useCallback, useEffect } from "react";
 import { createStore } from "zustand/vanilla";
 
-interface Notice {
-  message: string;
-  /** Only about what was just asked for. */
-  ofATry: boolean;
-}
+// Why what was last asked for was not done. Each in an object of its own, so that the same words are news again.
+export const notices = createStore<Partial<Record<string, { message: string }>>>()(() => ({}));
 
-// Each in an object of its own, so that the same words said again are news again.
-export const notices = createStore<Partial<Record<string, Notice>>>()(() => ({}));
+export const say = (modelId: string, message: string) => notices.setState({ [modelId]: { message } });
 
-export const say = (modelId: string, message: string, ofATry = false) =>
-  notices.setState({ [modelId]: { message, ofATry } });
+// What has been lost in each model: the only record of it, so it stays until it is dismissed.
+export const losses = createStore<Partial<Record<string, readonly string[]>>>()(() => ({}));
+
+export const reportLoss = (modelId: string, message: string) =>
+  losses.setState((all) => ({ [modelId]: [...(all[modelId] ?? []), message] }));
+
+export const dismissLosses = (modelId: string) => losses.setState({ [modelId]: undefined });
 
 // The refusal on screen, of which there is one at most.
 let refusal: { close: () => void } | undefined;
@@ -36,21 +37,17 @@ export function useRefuse() {
   );
 }
 
-/** Shows each notice as a toast, on whichever page it arrives. */
+/** Shows each refusal as a toast, on whichever page it arrives. */
 export function Notices() {
-  const toast = useToast();
   const refuse = useRefuse();
   useEffect(
     () =>
       notices.subscribe((next, last) => {
         for (const [id, notice] of Object.entries(next)) {
-          if (!notice || notice === last[id]) continue;
-          // What was lost stays until it has been read.
-          if (notice.ofATry) refuse(notice.message);
-          else toast.show({ title: notice.message, variant: "destructive" });
+          if (notice && notice !== last[id]) refuse(notice.message);
         }
       }),
-    [toast, refuse],
+    [refuse],
   );
   return null;
 }

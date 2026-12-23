@@ -2,7 +2,7 @@
 import type { Operation } from "@strata/core";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client.ts";
-import { addNode, id, open, rename, seed, server, settle } from "./storeTesting.ts";
+import { addNode, describeAs, id, open, rename, seed, server, settle } from "./storeTesting.ts";
 
 const remove = (n: number): Operation => ({ op: "removeNode", id: id(n) });
 const tooLarge = () => new ApiError(413, "too-large", "Too large.");
@@ -279,7 +279,7 @@ describe("the history after a refused edit", () => {
     const a = open();
     a.state.edit("Add one", [addNode(1)]);
     await settle();
-    a.tab.condemn = tooLarge();
+    a.tab.condemn = new ApiError(400, "malformed", "No.");
     const undone = a.state.undo();
     a.state.edit("Add two", [addNode(2)]);
     await settle();
@@ -297,7 +297,7 @@ describe("the history after a refused edit", () => {
     const a = open();
     a.state.edit("Add one", [addNode(1)]);
     await settle();
-    a.tab.condemn = tooLarge();
+    a.tab.condemn = new ApiError(400, "malformed", "No.");
     const undone = a.state.undo();
     const redone = a.state.redo();
     await settle();
@@ -306,6 +306,28 @@ describe("the history after a refused edit", () => {
     expect(a.state.undoLabel).toBe("Add one");
     expect(a.state.canRedo).toBe(false);
     expect(a.notices).toHaveLength(1);
+    expectSame(a);
+  });
+
+  it.each(["undo", "redo"] as const)("gives up a step whose %s is too large, so that older ones can be had", async (which) => {
+    const a = open();
+    a.state.edit("Add one", [addNode(1)]);
+    a.state.edit("Add two", [addNode(2)]);
+    await settle();
+    if (which === "redo") {
+      void a.state.undo();
+      void a.state.undo();
+      await settle();
+    }
+    a.tab.condemn = tooLarge();
+    const refused = a.state[which]();
+    await settle();
+
+    expect(await refused).toBeNull();
+    const [undoLabel, redoLabel] = [a.state.undoLabel, a.state.redoLabel];
+    expect(which === "undo" ? undoLabel : redoLabel).toBe(which === "undo" ? "Add one" : "Add two");
+    void a.state[which]();
+    await settle();
     expectSame(a);
   });
 });
@@ -342,6 +364,26 @@ describe("an edit the server may already have", () => {
     expect(logged()).toEqual(["Add one"]);
     expect(a.notices).toEqual(["A change was too large to save. This change was not saved: “Add two”."]);
     expectSame(a);
+  });
+});
+
+describe("the message about lost changes", () => {
+  it("names a change once however often it was saved, and counts ten names after that", async () => {
+    seed(addNode(1));
+    const a = open();
+    a.tab.offline = true;
+    for (let n = 1; n <= 12; n += 1) a.state.edit("Edit the description", [describeAs(1, "a".repeat(n))]);
+    for (let n = 2; n <= 11; n += 1) a.state.edit(`Name it ${n}`, [rename(1, `${n}`)]);
+    await settle();
+    seed(remove(1));
+
+    await reconnect(a);
+
+    const names = ["Edit the description", ...[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `Name it ${n}`)];
+    expect(a.notices).toEqual([
+      "Something a change was about has been deleted. These changes were not saved: " +
+        `${names.map((name) => `“${name}”`).join(", ")}, and 1 more.`,
+    ]);
   });
 });
 

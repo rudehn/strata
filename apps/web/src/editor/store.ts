@@ -8,6 +8,8 @@ import { randomId } from "../lib/randomId.ts";
 import { fits } from "./batchSize.ts";
 import { showChanged } from "./hiddenTypes.ts";
 import { graphOf, keepIdentity, pruned } from "./graph.ts";
+import { isDeleted, lostMessage } from "./lostMessage.ts";
+import type { Refused } from "./lostMessage.ts";
 import { createSaver, retryDelay } from "./saver.ts";
 import type { SaveState } from "./saver.ts";
 
@@ -81,8 +83,6 @@ const tooMuchTo = (verb: string) => `That is too much to ${verb.toLowerCase()} a
 const SUMMARY_LIMIT = 200;
 // How many editors that nothing shows are kept, for their history.
 const KEPT = 3;
-// How many lost changes a message names.
-const NAMED = 10;
 
 /** What one batch did. */
 interface Part {
@@ -154,8 +154,8 @@ interface Batch {
   tooLarge?: boolean;
   /** For an edit, what could be redone until it was made. */
   cleared?: Entry[];
-  /** Puts the history back as it was before this batch, which is never going to be saved. */
-  revert(): void;
+  /** Puts the history back as it was before this batch, which the server refused and is never going to have. */
+  revert(error: ApiError): void;
   answer(conflicts: Conflict[] | null): void;
   /** Tells whoever waits for the answer that none is coming. */
   abandon(error: Error): void;
@@ -169,84 +169,12 @@ const PLAINLY: Record<ErrorCode, string> = {
   "too-many-properties": `A thing can hold ${LIMITS.properties} properties.`,
 };
 
-/** Why the server's core refused a change. */
-const REFUSED: Record<ErrorCode, string> = {
-  "duplicate-id": "Something a change was to add is there already.",
-  "not-found": "Something a change was about has been deleted.",
-  "parent-loop": "A change would have put something inside itself.",
-  "too-many-properties": `A change would have given something more than ${LIMITS.properties} properties.`,
-};
-
 const clip = (summary: string) =>
   summary.toWellFormed().replaceAll("\0", "").slice(0, SUMMARY_LIMIT).replace(/[\uD800-\uDBFF]$/, "");
 
 const isSent = ({ sentAfter }: Batch) => sentAfter !== undefined;
 
 const closed = () => new Error("This editor has been closed.");
-
-const isDeleted = (error: unknown) => error instanceof ApiError && error.status === 404 && error.code === "not-found";
-
-/** The batches the server refused in one go, and what it said. */
-interface Refused {
-  error: ApiError;
-  batches: Batch[];
-}
-
-/** Why, for a person. */
-function reasonFor(error: ApiError): string {
-  if (error.status === 413) return "A change was too large to save.";
-  if (error.status === 400) return "The server could not read a change.";
-  if (error.status === 422 && Object.hasOwn(REFUSED, error.code)) return REFUSED[error.code as ErrorCode];
-  return "The server refused a change.";
-}
-
-/** The ids an operation cannot do without, apart from any it adds. */
-function needs(operation: Operation): (string | null | undefined)[] {
-  switch (operation.op) {
-    case "addNode":
-      return [operation.node.parentId];
-    case "addEdge":
-      return [operation.edge.sourceId, operation.edge.targetId];
-    case "updateNode":
-      return [operation.id, operation.set?.parentId];
-    case "updateEdge":
-      return [operation.id, operation.set?.sourceId, operation.set?.targetId];
-    case "updateModel":
-      return [];
-    default:
-      return [operation.id];
-  }
-}
-
-/**
- * One message for everything lost: each true reason once, then what was not saved.
- * @param never The ids of what the changes lost so far were to add, to which those of these are added.
- */
-function lostMessage(refused: Refused[], never: Set<string>): string {
-  const lost = refused.flatMap(({ batches }) => batches);
-  const names = lost.slice(0, NAMED).map(({ summary }) => `“${summary}”`);
-  if (lost.length > NAMED) names.push(`and ${lost.length - NAMED} more`);
-  const which = lost.length === 1 ? "This change was not saved" : "These changes were not saved";
-  const list = lost.length === 0 ? "" : ` ${which}: ${names.join(", ")}.`;
-  if (refused.some(({ error }) => isDeleted(error))) return `This model has been deleted.${list}`;
-
-  const reasons = new Set<string>();
-  for (const { error, batches } of refused) {
-    const operations = batches.flatMap((batch) => batch.operations);
-    // One that only lacks what an earlier lost change was to add is lost for that one's reason.
-    const follows = error.code === "not-found" && operations.flatMap(needs).some((id) => id && never.has(id));
-    if (!follows) reasons.add(reasonFor(error));
-    for (const operation of operations) {
-      if (operation.op === "addNode") never.add(operation.node.id);
-      else if (operation.op === "addEdge") never.add(operation.edge.id);
-    }
-  }
-  // Each of them follows one that an earlier message told of.
-  if (reasons.size === 0) {
-    reasons.add(lost.length === 1 ? "It needed a change that was not saved." : "They needed changes that were not saved.");
-  }
-  return `${[...reasons].join(" ")}${list}`;
-}
 
 /** The state of one open model: what is on screen, what is still to be saved and what can be undone. */
 export function createEditorStore(
@@ -379,7 +307,7 @@ export function createEditorStore(
   function lose(error: ApiError, lost: Batch[]): void {
     const news = !gone || lost.length > 0;
     if (isDeleted(error)) gone = true;
-    for (const batch of lost.toReversed()) batch.revert();
+    for (const batch of lost.toReversed()) batch.revert(error);
     if (news) {
       if (untold.length === 0) awaited = new Set(saver.batches());
       untold.push({ error, batches: lost });
@@ -580,11 +508,12 @@ export function createEditorStore(
     const part: Part = { effects: result.effects };
     const entry: Entry = { label: reversed.label, parts: [part], order: steps++ };
     history[to].push(entry);
-    const revert = () => {
+    const revert = (error: ApiError) => {
       entry.parts = [];
       forget(to, entry);
-      // One whose own change has been lost is not to be had again.
-      if (reversed.parts.length === 0) return;
+      // One whose own change has been lost is not to be had again. Nor is one too large to take back, which would be
+      // refused each time and stand in the way of all before it.
+      if (reversed.parts.length === 0 || error.status === 413) return;
       if (from === "redo") redoable([reversed]);
       else history.undo = inOrder([...history.undo, reversed]);
     };

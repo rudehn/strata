@@ -23,7 +23,8 @@ import { hiddenTypes } from "./hiddenTypes.ts";
 import { nameOf } from "./actions.ts";
 import { createMemory, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
 import type { Memory } from "./layer.ts";
-import { closeRefusal, notices, say } from "./notices.ts";
+import { LostAlert } from "./LostAlert.tsx";
+import { closeRefusal, losses, reportLoss, say } from "./notices.ts";
 import { PropertiesPanel } from "./panel/PropertiesPanel.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
 import { findEditor, openEditor } from "./store.ts";
@@ -39,7 +40,7 @@ export function EditorPage() {
         const [model] = await Promise.all([api.getModel(id), loadLabelFont().catch(() => {})]);
         // A new history: nothing can bring back a type that the model has no connection of, so it is not one to hide.
         hiddenTypes(model.id).getState().keep(new Set(model.edges.map(({ type }) => type)));
-        return openEditor(model, api, (message, ofATry) => say(id, message, ofATry));
+        return openEditor(model, api, (message, ofATry) => (ofATry ? say : reportLoss)(id, message));
       }
       void open.getState().refresh();
       return open;
@@ -82,7 +83,7 @@ function NoModel({ id, notice }: { id: string; notice?: string }) {
 function Editor({ id, asked, store }: { id: string; asked: LayerId; store: EditorStore }) {
   const name = useStore(store, (state) => state.graph.name);
   const gone = useStore(store, (state) => state.gone);
-  const notice = useStore(notices, (all) => all[id]);
+  const lost = useStore(losses, (all) => all[id]);
   const [ui] = useState(createUi);
   const [memory] = useState(createMemory);
   const layer = useStandingLayer(id, asked, store, memory);
@@ -91,7 +92,7 @@ function Editor({ id, asked, store }: { id: string; asked: LayerId; store: Edito
   useEffect(() => store.watch(), [store]);
   useEffect(() => store.onTry(closeRefusal), [store]);
 
-  if (gone) return <NoModel id={id} notice={notice?.message} />;
+  if (gone) return <NoModel id={id} notice={lost?.join(" ")} />;
 
   return (
     <EditorContext value={{ store, ui, modelId: id, layer, memory, hidden: hiddenTypes(id) }}>
@@ -166,12 +167,13 @@ function useArrival(): void {
 }
 
 function Workspace({ store }: { store: EditorStore }) {
-  const { layer } = useEditor();
+  const { layer, modelId } = useEditor();
   useArrival();
   const commands = useCommands();
   return (
     <>
       <EditorToolbar commands={commands} />
+      <LostAlert modelId={modelId} />
       <div className="flex min-h-0 flex-1">
         {/* Each layer has a canvas of its own. */}
         <Canvas key={layer ?? ""} />
