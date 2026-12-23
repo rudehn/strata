@@ -68,7 +68,8 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
         </p>
       </div>
       <TooltipProvider>
-        <Toolbar label="Editing" className="shrink-0 gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0">
+        {/* On a phone the bar's border is right under the buttons, so their focus ring is drawn inside them. */}
+        <Toolbar label="Editing" className="shrink-0 gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-sm:*:focus-visible:-outline-offset-2">
           <Tooltip content="Add node" shortcut="N" side="bottom">
             <Button variant="outline" size="sm" onClick={commands.addAtCentre} className="max-sm:aspect-square max-sm:px-0">
               <Plus aria-hidden="true" />

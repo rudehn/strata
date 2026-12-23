@@ -486,3 +486,26 @@ test("the choice is let go of once its model is gone", async ({ page, seed, prob
 
   await expect.poll(stored).toBeNull();
 });
+
+for (const width of [390, 360]) {
+  test(`at ${width} px, the ring of a focused toolbar button keeps off the bar's border`, async ({ page, seed }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await openRack(page, seed, undefined, MODEL);
+    await page.getByRole("button", { name: "Add node" }).focus();
+    const buttons = await page.getByRole("group", { name: "Editing" }).getByRole("button").count();
+
+    for (let at = 0; at < buttons; at += 1) {
+      const over = await page.evaluate(() => {
+        const button = document.activeElement!;
+        const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(button);
+        const ring = outlineStyle === "none" ? Number.NaN : parseFloat(outlineWidth) + parseFloat(outlineOffset);
+        const bar = button.closest('[role="group"]')!.parentElement!.getBoundingClientRect();
+        // How far the ring reaches into the border, which is the bar's last pixel.
+        return button.getBoundingClientRect().bottom + ring - (bar.bottom - 1);
+      });
+      expect(over, `button ${at + 1}`).toBeLessThanOrEqual(0);
+      await page.keyboard.press("Tab");
+    }
+    expect((await page.locator(".react-flow").boundingBox())!.y).toBeLessThanOrEqual(80);
+  });
+}
