@@ -1,4 +1,5 @@
-// Where the cards for what is outside a layer stand: in a column on each side of what is inside it.
+// Where the cards for what is outside a layer stand: in a column on each side of what is inside it, which bows out
+// where its lines would be steep.
 import { DEFAULT_NODE_SIZE } from "@strata/core";
 import type { LayerView } from "@strata/core";
 import { nameOf } from "../actions.ts";
@@ -12,6 +13,22 @@ export const STAND_IN = DEFAULT_NODE_SIZE;
 const BESIDE = 160;
 const BETWEEN = 24;
 const STEP = STAND_IN.height + BETWEEN;
+// From the middle of a column to the middle of a card at the edge of the contents beside it.
+const REACH = BESIDE + (STAND_IN.width + DEFAULT_NODE_SIZE.width) / 2;
+// The furthest a line can rise from a card in a straight column and pass the next one, and the same where two lines
+// join the card to the same place, which bows both to the side.
+const STEEPEST = 2 * STEP + SNAP;
+const STEEPEST_PAIRED = 1.5 * STEP + SNAP;
+
+/**
+ * How far further out than its column each card of a run stands, from the top down, when the lines from a straight one
+ * would run over its cards. It bows out in an arc about a point level with its middle, as far from its end cards as the
+ * contents are: the lines to there run along the arc's radii, so they pass between the cards instead of over them.
+ */
+function bow(count: number): number[] {
+  const half = ((count - 1) * STEP) / 2;
+  return Array.from({ length: count }, (_, at) => Math.sqrt(REACH ** 2 + half ** 2 - (at * STEP - half) ** 2) - REACH);
+}
 
 /**
  * Where the runs of a column start. Each card would stand at its own `wanted` top; those that would overlap stand
@@ -35,12 +52,12 @@ function stacked(wanted: readonly number[]): { top: number; count: number }[] {
 /**
  * A stand-in whose connections all lead into the layer goes on the left, any other on the right. Each column is ordered
  * by the middle height of what its connections reach, and each card is level with that where there is room, those that
- * would overlap being centred together on it.
+ * would overlap being centred together on it. Where lines would be steep, the middle of a run bows further out.
  * @param boxes Where the nodes of the layer are.
  */
 export function placeStandIns(view: LayerView, boxes: ReadonlyMap<string, Rect>): ReadonlyMap<string, Point> {
-  const reached = new Map<string, { heights: number; lines: number; leadsIn: boolean }>(
-    view.standIns.map(({ id }) => [id, { heights: 0, lines: 0, leadsIn: true }]),
+  const reached = new Map<string, { heights: number; lines: number; leadsIn: boolean; to: Set<string> }>(
+    view.standIns.map(({ id }) => [id, { heights: 0, lines: 0, leadsIn: true, to: new Set<string>() }]),
   );
   for (const { sourceId, targetId } of view.lines) {
     for (const [standIn, other] of [[sourceId, targetId], [targetId, sourceId]] as const) {
@@ -50,6 +67,7 @@ export function placeStandIns(view: LayerView, boxes: ReadonlyMap<string, Rect>)
       found.heights += box.y + box.height / 2;
       found.lines += 1;
       found.leadsIn &&= standIn === sourceId;
+      found.to.add(other);
     }
   }
 
@@ -61,19 +79,25 @@ export function placeStandIns(view: LayerView, boxes: ReadonlyMap<string, Rect>)
   }
   const snap = (value: number) => Math.round(value / SNAP) * SNAP;
   const columns = [
-    { leadsIn: true, x: Math.floor((left - BESIDE - STAND_IN.width) / SNAP) * SNAP },
-    { leadsIn: false, x: Math.ceil((right + BESIDE) / SNAP) * SNAP },
+    { leadsIn: true, x: Math.floor((left - BESIDE - STAND_IN.width) / SNAP) * SNAP, out: -1 },
+    { leadsIn: false, x: Math.ceil((right + BESIDE) / SNAP) * SNAP, out: 1 },
   ];
   const names = new Map(view.standIns.map((node) => [node.id, nameOf(node)]));
   const places = new Map<string, Point>();
-  for (const { leadsIn, x } of columns) {
+  for (const { leadsIn, x, out } of columns) {
     const column = [...reached]
       .filter(([, found]) => found.lines > 0 && found.leadsIn === leadsIn)
-      .map(([id, { heights, lines }]) => ({ id, name: names.get(id)!, middle: heights / lines }))
+      .map(([id, { heights, lines, to }]) => ({ id, name: names.get(id)!, middle: heights / lines, paired: lines > to.size }))
       .sort((a, b) => a.middle - b.middle || compareNames(a.name, b.name) || (a.id < b.id ? -1 : 1));
     let next = 0;
     for (const { top, count } of stacked(column.map(({ middle }) => middle - STAND_IN.height / 2))) {
-      for (let at = 0; at < count; at++) places.set(column[next++]!.id, { x, y: snap(top) + at * STEP });
+      const run = column.slice(next, (next += count));
+      const y = (at: number) => snap(top) + at * STEP;
+      const steep = run.some(
+        ({ middle, paired }, at) => Math.abs(y(at) + STAND_IN.height / 2 - middle) > (paired ? STEEPEST_PAIRED : STEEPEST),
+      );
+      const further = steep ? bow(count) : [];
+      for (const [at, { id }] of run.entries()) places.set(id, { x: x + out * snap(further[at] ?? 0), y: y(at) });
     }
   }
   return places;

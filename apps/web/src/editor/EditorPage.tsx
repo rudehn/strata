@@ -27,7 +27,7 @@ import { LostAlert } from "./LostAlert.tsx";
 import { closeRefusal, losses, reportLoss, say } from "./notices.ts";
 import { PropertiesPanel } from "./panel/PropertiesPanel.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
-import { findEditor, openEditor } from "./store.ts";
+import { findEditor, openEditor } from "./editors.ts";
 import type { EditorStore } from "./store.ts";
 
 export function EditorPage() {

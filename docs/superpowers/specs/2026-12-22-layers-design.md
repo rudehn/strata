@@ -60,7 +60,11 @@ A layer is what is directly inside one node, or the top of the model.
 - The open node, or a node that contains it, stands in for itself.
 - A stand-in cannot be selected, moved, renamed or deleted. A connection can be drawn to or from it, and goes to the node it stands for.
 - Opening one goes to the layer the node is in, with that node selected.
-- Stand-ins stand in a column left of the contents if all their edges lead into the layer, and otherwise in a column on the right. Each column is ordered by the middle height of what its edges reach. They hold still while a node is dragged.
+- Stand-ins stand in a column left of the contents if all their edges lead into the layer, and otherwise in a column on the right. Each column is ordered by the middle height of what its edges reach.
+  Where many reach the same place, the column bows out in an arc about it, which keeps their lines clear of the other stand-ins.
+  Lines can still cross a neighbour where three or more separate connections join the same two cards.
+  They can also cross one where a stand-in is joined to two nodes far apart.
+  They hold still while a node is dragged.
 
 **Combined edges**
 

@@ -1,6 +1,7 @@
 import { layerView } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode } from "@strata/core";
 import { describe, expect, it } from "vitest";
+import { edgePath, fanOut } from "./edgePaths.ts";
 import type { Rect } from "./edgePaths.ts";
 import { overlaps } from "./grid.ts";
 import { placeStandIns, STAND_IN } from "./standIns.ts";
@@ -102,5 +103,112 @@ describe("stand-ins that reach the same height", () => {
 
     const down = [...named].sort((a, b) => places.get(a.id)!.y - places.get(b.id)!.y).map(({ name }) => name);
     expect(down).toEqual(["Disk 1", "Disk 2", "Disk 10"]);
+  });
+});
+
+/** Each line that runs over a stand-in it does not end at, as "line over card", taking the paths as they are drawn. */
+function crossings(at: ReadonlyMap<string, Rect>, edges: GraphEdge[]): string[] {
+  const nodes = [...at.keys()].map((id) => node(id, "open"));
+  const outside = [...new Set(edges.flatMap((one) => [one.sourceId, one.targetId]))].filter((id) => !at.has(id));
+  const view = layerView(graphOf([node("open"), ...nodes, ...outside.map((id) => node(id))], edges), "open");
+  const standIns = new Map(
+    [...placeStandIns(view, at)].map(([id, place]) => [id, { ...place, ...STAND_IN }] as const),
+  );
+  expect(standIns.size).toBe(outside.length);
+  const boxOf = (id: string) => at.get(id) ?? standIns.get(id)!;
+  const offsets = fanOut(view.lines);
+  const found: string[] = [];
+  for (const { id, sourceId, targetId } of view.lines) {
+    const line = edgePath(boxOf(sourceId), boxOf(targetId), offsets.get(id)!);
+    const points = Array.from({ length: 2001 }, (_, n) => line.at(n / 2000));
+    for (const [standIn, { x, y, width, height }] of standIns) {
+      if (standIn === sourceId || standIn === targetId) continue;
+      if (points.some((p) => p.x > x && p.x < x + width && p.y > y && p.y < y + height)) {
+        found.push(`${sourceId} to ${targetId} over ${standIn}`);
+      }
+    }
+  }
+  return found;
+}
+
+const names = (count: number, stem = "out") => Array.from({ length: count }, (_, n) => `${stem}${String(n).padStart(2, "0")}`);
+
+const SIDES: [string, (outside: string, hub: string) => GraphEdge[]][] = [
+  ["on the left", (outside, hub) => [edge(outside, hub)]],
+  ["on the right", (outside, hub) => [edge(hub, outside)]],
+  ["joined both ways", (outside, hub) => [edge(hub, outside), edge(outside, hub)]],
+];
+
+describe("lines and stand-ins", () => {
+  // The hub alone, and with something further off on each side of it, so that a column is not right beside it.
+  const layers: [string, [string, Rect][]][] = [
+    ["alone", [["hub", box(0, 0)]]],
+    ["with a node to its right and below", [["hub", box(0, 0)], ["other", box(400, 600)]]],
+    ["with a node to its left and above", [["other", box(-400, -600)], ["hub", box(0, 0)]]],
+  ];
+
+  for (const [side, edges] of SIDES) {
+    for (const count of [3, 5, 6, 9, 12, 25, 60]) {
+      it(`of ${count} on one node ${side} do not cross`, () => {
+        for (const [layer, boxes] of layers) {
+          const joined = names(count).flatMap((id) => edges(id, "hub"));
+          expect(crossings(new Map(boxes), joined), layer).toEqual([]);
+        }
+      });
+    }
+  }
+
+  const spreads: [string, [string, Rect, number][]][] = [
+    ["a stack of three", [["a", box(0, 0), 4], ["b", box(0, 160), 3], ["c", box(0, 320), 3]]],
+    ["two far apart", [["a", box(0, 0), 5], ["b", box(0, 600), 5]]],
+    ["two close, unevenly", [["a", box(0, 0), 8], ["b", box(0, 120), 2]]],
+    ["two side by side and lower", [["a", box(0, 0), 7], ["b", box(320, 240), 3]]],
+    ["five in a column", [["a", box(0, 0), 2], ["b", box(0, 120), 2], ["c", box(0, 240), 2], ["d", box(0, 360), 2], ["e", box(0, 480), 2]]],
+  ];
+
+  for (const [side, edges] of SIDES) {
+    for (const [spread, hubs] of spreads) {
+      it(`of 10 on ${spread}, ${side}, do not cross`, () => {
+        const boxes = new Map(hubs.map(([id, at]) => [id, at]));
+        const joined = hubs.flatMap(([hub, , count]) => names(count, hub + "-out").flatMap((id) => edges(id, hub)));
+        expect(crossings(boxes, joined)).toEqual([]);
+      });
+    }
+  }
+});
+
+describe("a few stand-ins", () => {
+  it("stand in a straight column beside the contents", () => {
+    const places = place(names(5), names(5).map((id) => edge(id, "a")));
+
+    expect(new Set([...places.values()].map(({ x }) => x))).toEqual(new Set([-344]));
+  });
+
+  it("do so however many there are, where each is level with what it reaches", () => {
+    const hubs = names(20, "hub");
+    const boxes = new Map(hubs.map((id, n) => [id, box(0, n * 88)]));
+    const view = layerView(
+      graphOf([node("open"), ...hubs.map((id) => node(id, "open")), ...names(20).map((id) => node(id))],
+        names(20).map((id, n) => edge(id, hubs[n]!))),
+      "open",
+    );
+
+    expect(new Set([...placeStandIns(view, boxes).values()].map(({ x }) => x))).toEqual(new Set([-344]));
+  });
+});
+
+describe("many stand-ins", () => {
+  it("are placed quickly, and alike each time", () => {
+    const outside = names(400);
+    const view = layerView(
+      graphOf([...inside, ...outside.map((id) => node(id))], outside.map((id) => edge(id, "a"))),
+      "open",
+    );
+    const started = performance.now();
+
+    const places = placeStandIns(view, boxes);
+
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(placeStandIns(view, boxes)).toEqual(places);
   });
 });

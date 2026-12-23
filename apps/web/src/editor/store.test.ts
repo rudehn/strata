@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.ts";
 import { randomId } from "../lib/randomId.ts";
 import { MODEL } from "./fakeModelServer.ts";
-import { findEditor, openEditor } from "./store.ts";
+import { findEditor, openEditor } from "./editors.ts";
 import { addEdge, addNode, describeAs, id, open, rename, seed, server, settle, stores } from "./storeTesting.ts";
 
 describe("editing", () => {
