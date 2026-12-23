@@ -255,7 +255,8 @@ test.describe("combined connections", () => {
     await clickLine(line);
     await expect(line).toHaveClass(/selected/);
 
-    await card(page, "Backup").click();
+    // Not the Backup, which the panel has left beyond the canvas's edge.
+    await card(page, "Router").click();
 
     await expect(line).not.toHaveClass(/selected/);
     await expect(page.getByRole("complementary", { name: "Node" })).toBeVisible();
@@ -653,6 +654,10 @@ test.describe("an undo or redo of something out of view", () => {
     await page.keyboard.press("Enter");
     await nameField(page).fill("Modem");
     await nameField(page).press("Enter");
+    // The panel narrows the canvas, which leaves the Backup beyond its edge: it is closed first, as a person would have
+    // to. Playwright would scroll the canvas instead, which React Flow undoes on the next frame.
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("complementary")).toHaveCount(0);
     await card(page, "Backup").dblclick();
     await expect(heading(page)).toHaveText("Backup");
 
