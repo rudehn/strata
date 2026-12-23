@@ -28,6 +28,15 @@ describe("a free place for a new node", () => {
     }
   });
 
+  // A list is read from the top: what is added to one goes after it, not before.
+  it("goes below rather than above, and right rather than left, when they are as near", () => {
+    expect(freeSpot({ x: 0, y: 0 }, SIZE, [rect(0, 0)])).toEqual({ x: 0, y: 96 });
+    expect(freeSpot({ x: 0, y: 0 }, { width: 16, height: 64 }, [{ x: 0, y: -400, width: 16, height: 800 }])).toEqual({
+      x: 48,
+      y: 0,
+    });
+  });
+
   // Someone presses N in the middle of a model at the size limit, with no room between its cards.
   it("is found beside a block of ten thousand cards without stalling", { timeout: 2000 }, () => {
     const taken = Array.from({ length: 10_000 }, (_, i) => rect((i % 100) * 208, Math.floor(i / 100) * 88));

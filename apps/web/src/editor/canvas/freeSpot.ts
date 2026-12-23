@@ -32,7 +32,8 @@ export function freeSpot(wanted: Point, size: { width: number; height: number },
   // A square's sides are at least as far off as its number of steps, so none beyond the best found can beat it.
   for (let ring = 1; ring * STEP < nearest; ring++) {
     for (let step = -ring; step <= ring; step++) {
-      for (const [column, row] of [[step, -ring], [step, ring], [-ring, step], [ring, step]] as const) {
+      // The first of those as near as each other is kept, so below comes first, then right, as a list is read.
+      for (const [column, row] of [[step, ring], [ring, step], [-ring, step], [step, -ring]] as const) {
         const distance = Math.hypot(column, row) * STEP;
         if (distance >= nearest) continue;
         const spot = { x: wanted.x + column * STEP, y: wanted.y + row * STEP };
