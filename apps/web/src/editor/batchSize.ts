@@ -1,5 +1,5 @@
-// Whether the server takes a batch for its size, so that one it would refuse is never queued: a refusal by the server
-// takes every other unsaved change with it.
+// Whether the server takes a batch for its size, so that one it would refuse is never queued: it would be shown as
+// made, and only then be lost.
 import { LIMITS } from "@strata/core";
 import type { Operation } from "@strata/core";
 

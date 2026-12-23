@@ -162,7 +162,19 @@ describe("saver", () => {
     expect(saver.state).toBe("saved");
   });
 
-  it.each([400, 404, 409, 413, 422])("drops the whole queue on a %i", async (status) => {
+  it.each([400, 413, 422])("drops only the batch refused with a %i, and goes on", async (status) => {
+    const { saver, events, sent } = start(new ApiError(status, "refused", ""));
+
+    saver.add({ id: "a" });
+    saver.add({ id: "b" });
+    await settle(60_000);
+
+    expect(events).toEqual([`refused ${status} a`, "saved b"]);
+    expect(sent.map(({ id }) => id)).toEqual(["a", "b"]);
+    expect(saver.state).toBe("saved");
+  });
+
+  it.each([404, 409, 415])("drops the whole queue on a %i, which is not about the batch", async (status) => {
     const { saver, events, sent } = start(new ApiError(status, "refused", ""));
 
     saver.add({ id: "a" });

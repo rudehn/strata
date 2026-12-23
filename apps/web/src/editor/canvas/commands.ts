@@ -136,7 +136,10 @@ export function useCommands() {
                 },
               },
         });
-      if ((await answered).length > 0) {
+      const conflicts = await answered;
+      // Not done after all, and why has been said.
+      if (conflicts === null) said?.close();
+      else if (conflicts.length > 0) {
         said?.close();
         toast.show({ title: BLOCKED[which], variant: "destructive" });
       }

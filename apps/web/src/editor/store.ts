@@ -44,10 +44,11 @@ export interface EditorState {
   edit: (summary: string, operations: Operation[], visit?: object) => EditError | null;
   /**
    * Shows the change taken back at once. Resolves when the server has answered: empty when fully undone, or what
-   * stood in the way, with nothing changed. If the server refuses the whole queue, notify says so and this is empty.
+   * stood in the way, with nothing changed. Null when it was not done for another reason: the change had not been
+   * saved, the reversal is too large or the server refused it. notify or the answer to an earlier call says why.
    */
-  undo: () => Promise<Conflict[]>;
-  redo: () => Promise<Conflict[]>;
+  undo: () => Promise<Conflict[] | null>;
+  redo: () => Promise<Conflict[] | null>;
   select: (selection: Selection) => void;
   /** Reads the model again. Without an answer it stays as it is: this rejects only for a fault in the app. */
   refresh: () => Promise<void>;
@@ -88,9 +89,11 @@ interface Entry {
   parts: Part[];
   /** What the parts were typed in, if in a field: later batches from the same visit join this step. */
   visit?: object;
-  /** Where in the undo history it was, once taken out to be undone. */
-  at?: number;
+  /** Its place among all the steps, which puts it back where it was once it has been taken out. */
+  order: number;
 }
+
+const inOrder = (entries: Entry[]) => entries.toSorted((a, b) => a.order - b.order);
 
 const effectsOf = ({ parts }: Entry) => parts.flatMap(({ effects }) => effects);
 
@@ -142,9 +145,11 @@ interface Batch {
   conflicts: Conflict[];
   /** Set for an undo or a redo that has grown, planned again, to more than the server takes. */
   tooLarge?: boolean;
+  /** For an edit, what could be redone until it was made. */
+  cleared?: Entry[];
   /** Puts the history back as it was before this batch, which is never going to be saved. */
   revert(): void;
-  answer(conflicts: Conflict[]): void;
+  answer(conflicts: Conflict[] | null): void;
   /** Tells whoever waits for the answer that none is coming. */
   abandon(error: Error): void;
 }
@@ -157,6 +162,14 @@ const PLAINLY: Record<ErrorCode, string> = {
   "too-many-properties": `A thing can hold ${LIMITS.properties} properties.`,
 };
 
+/** Why the server's core refused a change. */
+const REFUSED: Record<ErrorCode, string> = {
+  "duplicate-id": "Something a change was to add is there already.",
+  "not-found": "Something a change was about has been deleted.",
+  "parent-loop": "A change would have put something inside itself.",
+  "too-many-properties": `A change would have given something more than ${LIMITS.properties} properties.`,
+};
+
 const clip = (summary: string) =>
   summary.toWellFormed().replaceAll("\0", "").slice(0, SUMMARY_LIMIT).replace(/[\uD800-\uDBFF]$/, "");
 
@@ -166,14 +179,66 @@ const closed = () => new Error("This editor has been closed.");
 
 const isDeleted = (error: unknown) => error instanceof ApiError && error.status === 404 && error.code === "not-found";
 
-function lostMessage(reason: ApiError, lost: Batch[]): string {
+/** The batches the server refused in one go, and what it said. */
+interface Refused {
+  error: ApiError;
+  batches: Batch[];
+}
+
+/** Why, for a person. */
+function reasonFor(error: ApiError): string {
+  if (error.status === 413) return "A change was too large to save.";
+  if (error.status === 400) return "The server could not read a change.";
+  if (error.status === 422 && Object.hasOwn(REFUSED, error.code)) return REFUSED[error.code as ErrorCode];
+  return "The server refused a change.";
+}
+
+/** The ids an operation cannot do without, apart from any it adds. */
+function needs(operation: Operation): (string | null | undefined)[] {
+  switch (operation.op) {
+    case "addNode":
+      return [operation.node.parentId];
+    case "addEdge":
+      return [operation.edge.sourceId, operation.edge.targetId];
+    case "updateNode":
+      return [operation.id, operation.set?.parentId];
+    case "updateEdge":
+      return [operation.id, operation.set?.sourceId, operation.set?.targetId];
+    case "updateModel":
+      return [];
+    default:
+      return [operation.id];
+  }
+}
+
+/**
+ * One message for everything lost: each true reason once, then what was not saved.
+ * @param never The ids of what the changes lost so far were to add, to which those of these are added.
+ */
+function lostMessage(refused: Refused[], never: Set<string>): string {
+  const lost = refused.flatMap(({ batches }) => batches);
   const names = lost.slice(0, NAMED).map(({ summary }) => `“${summary}”`);
   if (lost.length > NAMED) names.push(`and ${lost.length - NAMED} more`);
   const which = lost.length === 1 ? "This change was not saved" : "These changes were not saved";
   const list = lost.length === 0 ? "" : ` ${which}: ${names.join(", ")}.`;
-  if (isDeleted(reason)) return `This model has been deleted.${list}`;
-  if (reason.status === 413) return `A change was too large to save.${list}`;
-  return `The server refused a change, perhaps because someone else removed what it was about.${list}`;
+  if (refused.some(({ error }) => isDeleted(error))) return `This model has been deleted.${list}`;
+
+  const reasons = new Set<string>();
+  for (const { error, batches } of refused) {
+    const operations = batches.flatMap((batch) => batch.operations);
+    // One that only lacks what an earlier lost change was to add is lost for that one's reason.
+    const follows = error.code === "not-found" && operations.flatMap(needs).some((id) => id && never.has(id));
+    if (!follows) reasons.add(reasonFor(error));
+    for (const operation of operations) {
+      if (operation.op === "addNode") never.add(operation.node.id);
+      else if (operation.op === "addEdge") never.add(operation.edge.id);
+    }
+  }
+  // Each of them follows one that an earlier message told of.
+  if (reasons.size === 0) {
+    reasons.add(lost.length === 1 ? "It needed a change that was not saved." : "They needed changes that were not saved.");
+  }
+  return `${[...reasons].join(" ")}${list}`;
 }
 
 /** The state of one open model: what is on screen, what is still to be saved and what can be undone. */
@@ -198,11 +263,32 @@ export function createEditorStore(
   let disposed = false;
   const history: Record<Stack, Entry[]> = { undo: [], redo: [] };
   const watchers = new Set<() => void>();
+  let steps = 0;
+  // Refusals not yet told of, and the batches that were queued at the first of them, which may follow it for the same
+  // cause. Whatever is made later cannot.
+  let untold: Refused[] = [];
+  let awaited = new Set<Batch>();
+  // What the lost changes were to add.
+  const never = new Set<string>();
 
   const lastOf = (stack: Stack) => history[stack].findLast(undoable);
 
   function forget(stack: Stack, entry: Entry): void {
-    history[stack] = history[stack].filter((other) => other !== entry);
+    const others = (entries: Entry[]) => entries.filter((other) => other !== entry);
+    history[stack] = others(history[stack]);
+    if (stack === "undo") return;
+    // Nor is it to come back with what an edit had cleared.
+    for (const batch of saver.batches()) batch.cleared &&= others(batch.cleared);
+  }
+
+  /**
+   * Makes entries redoable again. While an edit made after what is being taken back still waits, that one has cleared
+   * them as far as anyone can tell, and hands them on should it be lost too.
+   */
+  function redoable(entries: Entry[]): void {
+    const later = saver.batches().find((batch) => batch.cleared);
+    if (later) later.cleared = inOrder([...later.cleared!, ...entries]);
+    else history.redo = inOrder([...history.redo, ...entries]);
   }
 
   /**
@@ -213,10 +299,11 @@ export function createEditorStore(
     const from = entry.parts.indexOf(part);
     if (from < 1 || follows(entry.parts.slice(0, from), part)) return;
     // The entry keeps the later parts, which are still to be confirmed and which the visit goes on adding to.
-    const earlier: Entry = { label: entry.label, parts: entry.parts.slice(0, from) };
+    const earlier: Entry = { label: entry.label, parts: entry.parts.slice(0, from), order: entry.order };
     entry.parts = entry.parts.slice(from);
     const at = history.undo.indexOf(entry);
-    history.undo.splice(at < 0 ? (entry.at ?? history.undo.length) : at, 0, earlier);
+    if (at < 0) history.undo = inOrder([...history.undo, earlier]);
+    else history.undo.splice(at, 0, earlier);
   }
 
   function publish(): void {
@@ -280,16 +367,29 @@ export function createEditorStore(
     rebuild();
   }
 
-  /** Gives up on the batches, which the server is never going to have, and says so. */
-  function lose(reason: ApiError, lost: Batch[]): void {
+  /** Gives up on the batches, which the server is never going to have. */
+  function lose(error: ApiError, lost: Batch[]): void {
     const news = !gone || lost.length > 0;
-    if (isDeleted(reason)) gone = true;
+    if (isDeleted(error)) gone = true;
     for (const batch of lost.toReversed()) batch.revert();
+    if (news) {
+      if (untold.length === 0) awaited = new Set(saver.batches());
+      untold.push({ error, batches: lost });
+    }
     stale = true;
     rebuild();
-    for (const batch of lost) batch.answer([]);
-    if (news) notify(lostMessage(reason, lost));
+    for (const batch of lost) batch.answer(null);
+    tell();
     void catchUp();
+  }
+
+  /** Says in one message what was lost, once no more can follow it or the rest has to wait. */
+  function tell(): void {
+    if (untold.length === 0) return;
+    if (saver.state === "saving" && saver.batches().some((batch) => awaited.has(batch))) return;
+    const message = lostMessage(untold, never);
+    untold = [];
+    notify(message);
   }
 
   async function load(): Promise<void> {
@@ -364,12 +464,15 @@ export function createEditorStore(
       void catchUp();
     },
     skipped(batch) {
-      batch.part.effects = [];
+      // Nothing was done, so a reversal of this one finds nothing either.
+      batch.entry.parts = [];
       forget("undo", batch.entry);
       forget("redo", batch.entry);
       rebuild();
       if (batch.tooLarge) notify(tooMuchTo(batch.verb!));
-      batch.answer(batch.conflicts);
+      // What it was to take back may never have been saved, or never been taken back itself.
+      const notDone = batch.tooLarge || batch.source!.parts.length === 0;
+      batch.answer(notDone ? null : batch.conflicts);
       void catchUp();
     },
     outdated(batch) {
@@ -377,7 +480,10 @@ export function createEditorStore(
       stale = true;
     },
     refused: lose,
-    changed: () => publish(),
+    changed() {
+      publish();
+      tell();
+    },
   });
 
   function queue(batch: Omit<Batch, "batchId" | "sentAfter" | "conflicts">, graph: Graph): void {
@@ -393,7 +499,7 @@ export function createEditorStore(
     const removes = operations.some(({ op }) => op === "removeNode" || op === "removeEdge");
     const tooLarge = { index: 0, code: "invalid", message: removes ? TOO_MUCH_TO_DELETE : TOO_MUCH } as const;
     if (!fits(operations)) return tooLarge;
-    // The server would refuse an invalid value and take the whole queue with it.
+    // The server would refuse an invalid value, and the change would be shown as made only to be lost.
     const parsed = batchSchema.safeParse(operations);
     if (!parsed.success) {
       const [issue] = parsed.error.issues;
@@ -407,18 +513,24 @@ export function createEditorStore(
     const part: Part = { effects: result.effects };
     const last = history.undo.at(-1);
     const joined = visit !== undefined && last?.visit === visit && follows(last.parts, part) ? last : undefined;
-    const entry: Entry = joined ?? { label: clip(summary), parts: [], visit };
-    const redo = history.redo;
+    const entry: Entry = joined ?? { label: clip(summary), parts: [], visit, order: steps++ };
+    const cleared = history.redo;
     history.redo = [];
     entry.parts.push(part);
     if (!joined) history.undo = [...history.undo, entry].slice(-UNDO_LIMIT);
-    const revert = () => {
-      entry.parts = entry.parts.filter((other) => other !== part);
-      if (entry.parts.length > 0) return;
-      forget("undo", entry);
-      history.redo = redo;
+    const batch = {
+      summary: clip(summary),
+      operations: parsed.data,
+      entry,
+      part,
+      cleared,
+      // On the queued batch, which by then may have been handed what an edit before it had cleared.
+      revert(this: Batch) {
+        entry.parts = entry.parts.filter((other) => other !== part);
+        if (entry.parts.length === 0) forget("undo", entry);
+        redoable(this.cleared!);
+      },
     };
-    const batch = { summary: clip(summary), operations: parsed.data, entry, part, revert };
     // Before the change shows, so that what it makes is never off the screen, which would let go of the selection.
     showChanged(modelId, result.effects, result.graph);
     queue({ ...batch, answer: () => {}, abandon: () => {} }, result.graph);
@@ -426,14 +538,13 @@ export function createEditorStore(
   }
 
   /** Takes the last change of one stack back, which makes an entry for the other. */
-  function reverse(from: Stack, to: Stack, verb: string): Promise<Conflict[]> {
+  function reverse(from: Stack, to: Stack, verb: string): Promise<Conflict[] | null> {
     if (disposed) return Promise.reject(closed());
-    if (gone) return Promise.resolve([]);
+    if (gone) return Promise.resolve(null);
     // Those that changed nothing stay: the server may yet say otherwise of one.
     const at = history[from].findLastIndex(undoable);
     const [source] = at < 0 ? [] : history[from].splice(at, 1);
     if (!source) return Promise.resolve([]);
-    source.at = at;
     // An entry in the way of its own reversal is given up, so that it does not block those before it.
     const reversed = source;
     const plan = planReversal(screen, effectsOf(reversed));
@@ -442,7 +553,7 @@ export function createEditorStore(
     if (!fits(operations)) {
       publish();
       notify(tooMuchTo(verb));
-      return Promise.resolve([]);
+      return Promise.resolve(null);
     }
     // While the change is unconfirmed, or the screen is known to lack changes, only the server can tell what is in the
     // way, so the question waits for the batch's turn.
@@ -453,14 +564,18 @@ export function createEditorStore(
       return Promise.resolve(plan.conflicts);
     }
     const part: Part = { effects: result.effects };
-    const entry: Entry = { label: reversed.label, parts: [part] };
+    const entry: Entry = { label: reversed.label, parts: [part], order: steps++ };
     history[to].push(entry);
     const revert = () => {
+      entry.parts = [];
       forget(to, entry);
-      history[from].push(reversed);
+      // One whose own change has been lost is not to be had again.
+      if (reversed.parts.length === 0) return;
+      if (from === "redo") redoable([reversed]);
+      else history.undo = inOrder([...history.undo, reversed]);
     };
     showChanged(modelId, result.effects, result.graph);
-    const answered = new Promise<Conflict[]>((answer, abandon) => {
+    const answered = new Promise<Conflict[] | null>((answer, abandon) => {
       const summary = clip(`${verb}: ${reversed.label}`);
       queue({ summary, operations, entry, part, source: reversed, verb, revert, answer, abandon }, result.graph);
     });

@@ -1,0 +1,346 @@
+// What is kept, and what is said, when the server refuses an edit.
+import type { Operation } from "@strata/core";
+import { describe, expect, it } from "vitest";
+import { ApiError } from "../api/client.ts";
+import { addNode, id, open, rename, seed, server, settle } from "./storeTesting.ts";
+
+const remove = (n: number): Operation => ({ op: "removeNode", id: id(n) });
+const tooLarge = () => new ApiError(413, "too-large", "Too large.");
+
+type Tab = ReturnType<typeof open>;
+
+const logged = () => server.log.map(({ summary }) => summary);
+
+function expectSame(tab: Tab) {
+  expect(tab.state.saveState).toBe("saved");
+  expect(tab.state.graph).toEqual(server.graph);
+}
+
+/** The edits wait offline, then are all sent. */
+async function reconnect(tab: Tab) {
+  tab.tab.offline = false;
+  window.dispatchEvent(new Event("online"));
+  await settle(60_000);
+}
+
+describe("one edit the server refuses", () => {
+  it("is the only one lost when another tab has deleted what it was about", async () => {
+    seed(addNode(1), addNode(2));
+    const a = open();
+    a.tab.offline = true;
+    a.state.edit("Rename one", [rename(1, "One")]);
+    a.state.edit("Rename two", [rename(2, "Two")]);
+    a.state.edit("Add three", [addNode(3)]);
+    await settle();
+    seed(remove(1));
+
+    await reconnect(a);
+
+    expect(logged().slice(-2)).toEqual(["Rename two", "Add three"]);
+    expect(a.notices).toEqual([
+      "Something a change was about has been deleted. This change was not saved: “Rename one”.",
+    ]);
+    expect(a.state.undoLabel).toBe("Add three");
+    expectSame(a);
+  });
+
+  it("takes only what needs it, after an undo that could not be done", async () => {
+    // 1 holds 2; 3 is beside them.
+    seed(addNode(1), addNode(2, { parentId: id(1) }), addNode(3));
+    const a = open();
+    a.state.edit("Delete two", [remove(2)]);
+    await settle();
+    a.tab.offline = true;
+    await settle();
+    seed(remove(1));
+    const undone = a.state.undo();
+    a.state.edit("Rename two", [rename(2, "Two")]);
+    a.state.edit("Rename other", [rename(3, "Three")]);
+    a.state.edit("Add four", [addNode(4)]);
+
+    await reconnect(a);
+
+    expect(await undone).not.toEqual([]);
+    expect(logged().slice(-2)).toEqual(["Rename other", "Add four"]);
+    expect(a.notices).toEqual([
+      "Something a change was about has been deleted. This change was not saved: “Rename two”.",
+    ]);
+    expect(a.state.canRedo).toBe(false);
+    expectSame(a);
+    // Only what was saved can be taken back.
+    await a.state.undo();
+    await a.state.undo();
+    await settle();
+    expect(a.state.canUndo).toBe(false);
+    expectSame(a);
+  });
+
+  it("takes those that cannot be applied without it, and gives its reason once", async () => {
+    seed(addNode(1));
+    const a = open();
+    a.tab.condemn = tooLarge();
+    a.state.edit("Add two", [addNode(2)]);
+    a.state.edit("Rename two", [rename(2, "Two")]);
+    a.state.edit("Rename one", [rename(1, "One")]);
+    a.state.edit("Add inside two", [addNode(3, { parentId: id(2) })]);
+
+    await settle();
+
+    expect(logged().slice(1)).toEqual(["Rename one"]);
+    expect(a.notices).toEqual([
+      "A change was too large to save. These changes were not saved: “Add two”, “Rename two”, “Add inside two”.",
+    ]);
+    expectSame(a);
+  });
+
+  it("gives each reason there is, in one message", async () => {
+    seed(addNode(1), addNode(2));
+    const a = open();
+    a.tab.condemn = tooLarge();
+    a.tab.offline = true;
+    a.state.edit("Add three", [addNode(3)]);
+    a.state.edit("Rename one", [rename(1, "One")]);
+    await settle();
+    seed(remove(1));
+
+    await reconnect(a);
+
+    expect(a.notices).toEqual([
+      "A change was too large to save. Something a change was about has been deleted. " +
+        "These changes were not saved: “Add three”, “Rename one”.",
+    ]);
+    expectSame(a);
+  });
+
+  it.each([
+    [400, "malformed", "The server could not read a change."],
+    [413, "unexpected", "A change was too large to save."],
+    [422, "duplicate-id", "Something a change was to add is there already."],
+    [422, "parent-loop", "A change would have put something inside itself."],
+    [422, "too-many-properties", "A change would have given something more than 100 properties."],
+  ])("leaves the others on a %i %s, and says why", async (status, code, why) => {
+    const a = open();
+    a.tab.condemn = new ApiError(status, code, "No.");
+    a.state.edit("Add one", [addNode(1)]);
+    a.state.edit("Add two", [addNode(2)]);
+    await settle();
+
+    expect(a.notices).toEqual([`${why} This change was not saved: “Add one”.`]);
+    expect([...server.graph.nodes.keys()]).toEqual([id(2)]);
+    expectSame(a);
+  });
+
+  it.each([
+    [404, "not-found", /^This model has been deleted\./],
+    [415, "unsupported-media-type", /^The server refused a change\./],
+  ])("is not alone on a %i, which is about more than the edit", async (status, code, why) => {
+    const a = open();
+    a.tab.refuse = new ApiError(status, code, "No.");
+    a.state.edit("Add one", [addNode(1)]);
+    a.state.edit("Add two", [addNode(2)]);
+    await settle();
+
+    expect(a.notices).toEqual([expect.stringMatching(why)]);
+    expect(a.notices[0]).toContain("“Add one”, “Add two”");
+    expect(server.graph.nodes.size).toBe(0);
+    expect(a.state.graph.nodes.size).toBe(0);
+  });
+
+  it("is told of at once if the rest has to wait", async () => {
+    const a = open();
+    a.tab.condemn = tooLarge();
+    a.state.edit("Add one", [addNode(1)]);
+    a.tab.delay = () => 100;
+    a.state.edit("Add two", [addNode(2)]);
+    await settle(150);
+    a.tab.offline = true;
+    await settle(100);
+
+    expect(a.state.saveState).toBe("offline");
+    expect(a.notices).toHaveLength(1);
+    await reconnect(a);
+    expect(a.notices).toHaveLength(1);
+    expectSame(a);
+  });
+
+  it("still gives the true reason for one that follows after the message", async () => {
+    const a = open();
+    a.tab.condemn = tooLarge();
+    a.state.edit("Add one", [addNode(1)]);
+    a.tab.delay = () => 100;
+    a.state.edit("Rename one", [rename(1, "One")]);
+    await settle(150);
+    a.tab.offline = true;
+    await settle(100);
+    await reconnect(a);
+
+    expect(a.notices).toEqual([
+      "A change was too large to save. This change was not saved: “Add one”.",
+      "It needed a change that was not saved. This change was not saved: “Rename one”.",
+    ]);
+    expectSame(a);
+  });
+});
+
+describe("the history after a refused edit", () => {
+  it("loses only the refused part of a step typed in one field", async () => {
+    seed(addNode(1));
+    const a = open();
+    const visit = {};
+    a.state.edit("Rename", [rename(1, "A")], visit);
+    await settle();
+    a.tab.condemn = tooLarge();
+    a.state.edit("Rename", [rename(1, "AB")], visit);
+    a.state.edit("Add two", [addNode(2)]);
+    await settle();
+
+    await a.state.undo();
+    await a.state.undo();
+    await settle();
+
+    expect(a.name(1)).toBe("Node 1");
+    expect(a.state.canUndo).toBe(false);
+    expectSame(a);
+  });
+
+  it("does not let an undo of the lost edit take back something else", async () => {
+    seed(addNode(1));
+    const a = open();
+    a.state.edit("Add two", [addNode(2)]);
+    await settle();
+    a.tab.condemn = tooLarge();
+    a.tab.offline = true;
+    a.state.edit("Add three", [addNode(3)]);
+    const undone = a.state.undo();
+    a.state.edit("Add four", [addNode(4)]);
+
+    await reconnect(a);
+
+    expect(await undone).toBeNull();
+    expect(logged().slice(1)).toEqual(["Add two", "Add four"]);
+    expect(a.state.undoLabel).toBe("Add four");
+    await a.state.undo();
+    await settle();
+    expect(a.state.undoLabel).toBe("Add two");
+    expectSame(a);
+  });
+
+  it("brings back what could be redone before the lost edit", async () => {
+    const a = open();
+    a.state.edit("Add one", [addNode(1)]);
+    await settle();
+    void a.state.undo();
+    await settle();
+    a.tab.condemn = tooLarge();
+    a.state.edit("Add two", [addNode(2)]);
+    await settle();
+
+    expect(a.state.redoLabel).toBe("Add one");
+    await a.state.redo();
+    await settle();
+    expect([...server.graph.nodes.keys()]).toEqual([id(1)]);
+  });
+
+  it("does not, while a later edit stands", async () => {
+    const a = open();
+    a.state.edit("Add one", [addNode(1)]);
+    await settle();
+    void a.state.undo();
+    await settle();
+    a.tab.condemn = tooLarge();
+    a.state.edit("Add two", [addNode(2)]);
+    a.state.edit("Add three", [addNode(3)]);
+    await settle();
+
+    expect(a.state.canRedo).toBe(false);
+    expectSame(a);
+  });
+
+  it("does once the later edits are lost too, and not what an undo among them took back", async () => {
+    const a = open();
+    a.state.edit("Add one", [addNode(1)]);
+    await settle();
+    void a.state.undo();
+    await settle();
+    a.tab.condemn = tooLarge();
+    a.state.edit("Add two", [addNode(2)]);
+    a.state.edit("Rename two", [rename(2, "Two")]);
+    void a.state.undo();
+    await settle();
+
+    expect(a.state.redoLabel).toBe("Add one");
+    await a.state.redo();
+    expect(a.state.canRedo).toBe(false);
+    await settle();
+    expectSame(a);
+  });
+
+  it("keeps a refused undo in its place under a later edit", async () => {
+    const a = open();
+    a.state.edit("Add one", [addNode(1)]);
+    await settle();
+    a.tab.condemn = tooLarge();
+    const undone = a.state.undo();
+    a.state.edit("Add two", [addNode(2)]);
+    await settle();
+
+    expect(await undone).toBeNull();
+    expect(a.state.undoLabel).toBe("Add two");
+    expect(a.state.canRedo).toBe(false);
+    await a.state.undo();
+    await settle();
+    expect(a.state.undoLabel).toBe("Add one");
+    expectSame(a);
+  });
+
+  it("offers no redo of an undo that was itself refused", async () => {
+    const a = open();
+    a.state.edit("Add one", [addNode(1)]);
+    await settle();
+    a.tab.condemn = tooLarge();
+    const undone = a.state.undo();
+    const redone = a.state.redo();
+    await settle();
+
+    expect([await undone, await redone]).toEqual([null, null]);
+    expect(a.state.undoLabel).toBe("Add one");
+    expect(a.state.canRedo).toBe(false);
+    expect(a.notices).toHaveLength(1);
+    expectSame(a);
+  });
+});
+
+describe("an edit the server may already have", () => {
+  it("is neither applied twice nor dropped when one ahead of it is refused", async () => {
+    const a = open();
+    a.tab.offline = true;
+    a.tab.condemn = tooLarge();
+    a.state.edit("Add one", [addNode(1)]);
+    a.state.edit("Add two", [addNode(2)]);
+    a.state.edit("Add three", [addNode(3)]);
+    await settle();
+    // A hidden page sends them all, and the second gets there though no answer comes back.
+    window.dispatchEvent(new Event("pagehide"));
+    server.change(a.tab.sent.find(({ request, keepalive }) => keepalive && request.summary === "Add two")!.request);
+
+    await reconnect(a);
+
+    expect(logged()).toEqual(["Add two", "Add three"]);
+    expect(a.notices).toEqual(["A change was too large to save. This change was not saved: “Add one”."]);
+    expectSame(a);
+  });
+
+  it("is kept when its reply was lost and only the one behind it is refused", async () => {
+    const a = open();
+    a.tab.loseReplies = 1;
+    a.state.edit("Add one", [addNode(1)]);
+    a.state.edit("Add two", [addNode(2)]);
+    await settle();
+    a.tab.condemn = tooLarge();
+    await settle(1000);
+
+    expect(logged()).toEqual(["Add one"]);
+    expect(a.notices).toEqual(["A change was too large to save. This change was not saved: “Add two”."]);
+    expectSame(a);
+  });
+});
