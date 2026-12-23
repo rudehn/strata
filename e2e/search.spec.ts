@@ -380,3 +380,14 @@ test("a connection without a name is headed by its ends, with a line for where t
   await expect(apart).toContainText("To Web app in Rack / Server");
   await expect(results(page).filter({ hasText: "unnamed connection" })).toHaveCount(0);
 });
+
+test("what a result is shows as a box or an arrow, and never as something to tick", async ({ page, seed }) => {
+  await openRack(page, seed, undefined, MODEL);
+
+  await search(page, "patch");
+  await expect(results(page).locator("svg")).toHaveClass(/lucide-arrow-right/);
+  await field(page).fill("Database");
+
+  // An empty square before a name reads as a checkbox.
+  await expect(results(page).first().locator("svg")).toHaveClass(/lucide-box/);
+});

@@ -2,7 +2,7 @@ import { Combobox } from "@base-ui/react/combobox";
 import { cn, Dialog, Field, Input } from "@rudehn/ui";
 import { asText, searchGraph } from "@strata/core";
 import type { Found, Graph } from "@strata/core";
-import { ArrowRight, Square } from "lucide-react";
+import { ArrowRight, Box } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { useStore } from "zustand";
@@ -64,7 +64,7 @@ function Result({ graph, found, query }: { graph: Graph; found: Found; query: st
   let matched: string | undefined;
   if (match?.field === "property") matched = `${match.key}: ${asText(thing.properties[match.key]!)}`;
   else if (match) matched = match.field === "type" ? `Type: ${thing.type}` : node!.description;
-  const Icon = node ? Square : ArrowRight;
+  const Icon = node ? Box : ArrowRight;
 
   return (
     <span className="flex w-full min-w-0 items-start gap-2">
