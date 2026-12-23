@@ -35,6 +35,15 @@ async function clickLine(line: Locator): Promise<void> {
 }
 
 test.describe("what a layer shows", () => {
+  test("the count of what is inside is at the right of a card, where it cannot be read as a type", async ({ page, seed }) => {
+    await openRack(page, seed);
+    const rack = card(page, "Rack, 2 inside");
+
+    const [whole, count] = await Promise.all([box(rack), box(rack.getByText("2 inside", { exact: true }))]);
+
+    expect(whole.x + whole.width - (count.x + count.width)).toBeLessThan(20);
+  });
+
   test("the top shows what is in each node only as a count, and draws deeper connections to it", async ({ page, seed }) => {
     await openRack(page, seed);
 

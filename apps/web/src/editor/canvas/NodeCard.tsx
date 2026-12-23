@@ -118,7 +118,7 @@ export const NodeCard = memo(function NodeCard({ id, data, selected }: NodeProps
         {(node.type || data.inside) && (
           <span className="flex gap-2 text-xs leading-4 text-muted-foreground">
             {node.type && <span className="truncate">{node.type}</span>}
-            {data.inside && <span className={cn("shrink-0", node.type && "ml-auto")}>{data.inside} inside</span>}
+            {data.inside && <span className="ml-auto shrink-0">{data.inside} inside</span>}
           </span>
         )}
       </div>
