@@ -548,7 +548,7 @@ test.describe("the panel", () => {
       "From Laptop to Database, in Server: queries",
       "From Router to Switch: uplink",
       "From Laptop to Web app, in Server: browses",
-      "From Database, in Server to Backup: dumps",
+      "From Database, in Server, to Backup: dumps",
     ]);
     await fromInside(page).getByRole("button", { name: "From Laptop to Database, in Server: queries" }).click();
 

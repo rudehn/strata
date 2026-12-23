@@ -13,7 +13,7 @@ import type { StoreApi } from "zustand/vanilla";
 import { compareNames } from "../../lib/order.ts";
 import { nameOf } from "../actions.ts";
 import { useCommands } from "../canvas/commands.ts";
-import { focusNode, useKeptKeys } from "../canvas/focus.ts";
+import { focusNode, useKeptKeys, useKeptRow } from "../canvas/focus.ts";
 import { useEditor } from "../canvas/ui.ts";
 import { wayTo, whereIs } from "../layer.ts";
 import type { EditorState, Selection } from "../store.ts";
@@ -94,6 +94,7 @@ function Go({ icon: Icon, label, onClick, children }: GoProps) {
   return (
     <button
       type="button"
+      data-row
       aria-label={label}
       onClick={onClick}
       className="-mx-2 flex min-h-9 scroll-my-1 w-[calc(100%+1rem)] cursor-pointer items-start gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-secondary-hover focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
@@ -196,8 +197,9 @@ interface ConnectionRowProps {
 /** A connection, named by both its ends, which choosing goes to. */
 function ConnectionRow({ edge, source, target, icon, where }: ConnectionRowProps) {
   const commands = useCommands();
-  const end = (node: GraphNode) => (where?.id === node.id ? `${nameOf(node)}, ${where.text}` : nameOf(node));
-  const ends = `From ${end(source)} to ${end(target)}`;
+  const end = (node: GraphNode, after = "") =>
+    where?.id === node.id ? `${nameOf(node)}, ${where.text}${after}` : nameOf(node);
+  const ends = `From ${end(source, ",")} to ${end(target)}`;
   return (
     <Go icon={icon} label={edge.name ? `${ends}: ${edge.name}` : ends} onClick={() => commands.showEdge(edge.id)}>
       <span>
@@ -265,7 +267,7 @@ function FromInside({ store, id }: { store: StoreApi<EditorState>; id: string })
         })}
       </ul>
       {!all && found.length > LISTED && (
-        <Button variant="outline" className="self-start" onClick={showAll}>
+        <Button variant="outline" className="self-start" data-row onClick={showAll}>
           Show all {found.length}
         </Button>
       )}
@@ -448,6 +450,7 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
 function Content({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useKeptKeys(ref);
+  useKeptRow(ref);
   // The panel keeps its scroll from what it showed before, which would hide the top of this.
   useLayoutEffect(() => {
     ref.current?.closest('[data-slot="side-panel-body"]')?.scrollTo?.(0, 0);

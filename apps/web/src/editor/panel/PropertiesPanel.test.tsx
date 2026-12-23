@@ -318,8 +318,8 @@ describe("connections from inside", () => {
       "From Web to App: browses",
       "From Ledger to Store, in Dock: dumps",
       "From App to Web",
-      "From Store, in Dock to Ledger: port 2",
-      "From Store, in Dock to Ledger: port 10",
+      "From Store, in Dock, to Ledger: port 2",
+      "From Store, in Dock, to Ledger: port 10",
     ]);
     const lists = screen.getAllByRole("list").map((each) => each.getAttribute("aria-label"));
     expect(lists.indexOf("From inside")).toBe(lists.indexOf("Connections") + 1);
@@ -331,7 +331,7 @@ describe("connections from inside", () => {
     change(put(deeper, "Table", STORE), edge(randomId(), deeper, WEB, "rows"));
     show();
 
-    const row = within(list()).getByRole("button", { name: "From Table, in Dock / Store to Web: rows" });
+    const row = within(list()).getByRole("button", { name: "From Table, in Dock / Store, to Web: rows" });
     expect(row).toHaveTextContent("Table to Web in Dock / Store rows");
   });
 
@@ -349,6 +349,28 @@ describe("connections from inside", () => {
     expect(screen.queryByRole("heading", { name: "From inside" })).not.toBeInTheDocument();
   });
 
+  it("says where an end is by the names its containers have now", async () => {
+    change(edge(randomId(), STORE, WEB, ""));
+    show();
+
+    change({ op: "updateNode", id: DOCK, set: { name: "Shelf" } });
+    await refresh();
+
+    expect(labels()).toEqual(["From Store, in Shelf, to Web"]);
+  });
+
+  it("lists other connections once a container is moved out", async () => {
+    change(edge(randomId(), STORE, APP, "keeps"), edge(randomId(), STORE, WEB, "sends"));
+    show();
+    expect(labels()).toEqual(["From Store, in Dock, to Web: sends"]);
+
+    change({ op: "updateNode", id: DOCK, set: { parentId: null } });
+    await refresh();
+
+    // What stayed within now has an end outside, and what left altogether is no business of this node's.
+    expect(labels()).toEqual(["From Store to App: keeps"]);
+  });
+
   it("is kept up to date", async () => {
     show();
 
@@ -358,7 +380,7 @@ describe("connections from inside", () => {
     expect(labels()).toEqual(["From App to Web: late"]);
   });
 
-  it("goes to the connection chosen, showing its type again", async () => {
+  it("shows the type of the connection chosen again", async () => {
     const id = randomId();
     change(edge(id, APP, WEB, "browses"), { op: "updateEdge", id, set: { type: "cable" } });
     hiddenTypes(server.document().id).getState().hide("cable");
@@ -414,6 +436,81 @@ describe("connections from inside", () => {
     act(() => ui.setState({ details: true }));
 
     expect(labels()).toEqual(["From App to Web"]);
+  });
+});
+
+describe("a row that goes while it has the focus", () => {
+  const row = (name: string) => screen.getByRole("button", { name });
+  const remove = async (name: string) => {
+    const gone = [...server.graph.edges.values()].find((each) => each.name === name)!;
+    change({ op: "removeEdge", id: gone.id });
+    await refresh();
+  };
+  const toLedger = (...names: string[]) => change(...names.map((name) => edge(randomId(), API, LEDGER, name)));
+
+  it("leaves it to the row after, and at the end to the row before", async () => {
+    toLedger("a", "b", "c");
+    show();
+    act(() => row("To Ledger: a").focus());
+
+    await remove("a");
+    await waitFor(() => expect(row("To Ledger: b")).toHaveFocus());
+
+    act(() => row("To Ledger: c").focus());
+    await remove("c");
+    await waitFor(() => expect(row("To Ledger: b")).toHaveFocus());
+  });
+
+  it("leaves it to the panel's close button when none is left", async () => {
+    show();
+    act(() => row("From Web: calls").focus());
+
+    await remove("calls");
+
+    await waitFor(() => expect(row("Close")).toHaveFocus());
+  });
+
+  it("leaves it to the row before the button for the rest, when that goes", async () => {
+    const app = randomId();
+    change(
+      {
+        op: "addNode",
+        node: { id: app, parentId: API, type: "", name: "App", description: "", properties: {}, x: 0, y: 0, width: 184, height: 64 },
+      },
+      ...Array.from({ length: 51 }, (_, i) => edge(randomId(), app, WEB, `link ${i + 1}`)),
+    );
+    show();
+    act(() => row("Show all 51").focus());
+
+    await remove("link 1");
+
+    await waitFor(() => expect(row("From App to Web: link 50")).toHaveFocus());
+  });
+
+  it("does not take the focus from where it has been put since", async () => {
+    toLedger("a", "b");
+    show();
+    act(() => row("To Ledger: a").focus());
+    act(() => name().focus());
+
+    await remove("a");
+
+    expect(name()).toHaveFocus();
+  });
+
+  it("does not take a focus that was let go of", async () => {
+    toLedger("a", "b");
+    show();
+    act(() => row("To Ledger: a").focus());
+    // The hook looks again a moment after a blur, to tell it from a removal.
+    await act(async () => {
+      row("To Ledger: a").blur();
+      await Promise.resolve();
+    });
+
+    await remove("a");
+
+    expect(document.body).toHaveFocus();
   });
 });
 

@@ -32,6 +32,61 @@ export function useKeptKeys(ref: RefObject<HTMLElement | null>): void {
   }, [ref]);
 }
 
+/**
+ * For a panel that stays while rows of its lists come and go, as by an undo or by someone else: when what goes has the
+ * focus, the next key would be taken for the canvas. The focus goes to the row after it, or else before it, or else to
+ * the panel's close button. Rows are whatever is marked data-row.
+ */
+export function useKeptRow(ref: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const content = ref.current;
+    if (!content) return;
+    const rows = () => [...content.querySelectorAll<HTMLElement>("[data-row]")];
+    // The row with the focus, and the rows as they were while it was still among them.
+    let held: HTMLElement | null = null;
+    let around: HTMLElement[] = [];
+
+    function onFocusIn({ target }: FocusEvent): void {
+      held = target instanceof HTMLElement && target.matches("[data-row]") ? target : null;
+      around = rows();
+    }
+
+    function onFocusOut({ target }: FocusEvent): void {
+      // A browser may say this of what is being taken away too, which only shows afterwards.
+      queueMicrotask(() => {
+        if (held === target && held?.isConnected && document.activeElement !== held) held = null;
+      });
+    }
+
+    const observer = new MutationObserver(() => {
+      if (!held) return;
+      if (held.isConnected) {
+        around = rows();
+        return;
+      }
+      const at = around.indexOf(held);
+      held = null;
+      // Not if it has been put somewhere since.
+      if (document.activeElement !== document.body) return;
+      const near =
+        around.slice(at + 1).find((row) => row.isConnected) ?? around.slice(0, at).findLast((row) => row.isConnected);
+      // Pressing this does the least of anything in the panel.
+      const close = content.closest("[data-no-letters]")?.querySelector<HTMLElement>('button[aria-label="Close"]');
+      (near ?? close)?.focus();
+      sinkKeys();
+    });
+
+    content.addEventListener("focusin", onFocusIn);
+    content.addEventListener("focusout", onFocusOut);
+    observer.observe(content, { childList: true, subtree: true });
+    return () => {
+      content.removeEventListener("focusin", onFocusIn);
+      content.removeEventListener("focusout", onFocusOut);
+      observer.disconnect();
+    };
+  }, [ref]);
+}
+
 /** Puts a focus that nothing holds where keys mean no commands. */
 export function sinkKeys(): void {
   if (document.activeElement !== document.body) return;
