@@ -3,6 +3,7 @@ import { fold } from "@strata/core";
 import type { Graph, GraphNode } from "@strata/core";
 import { nameOf } from "../actions.ts";
 import { wayTo } from "../layer.ts";
+import { compare, positions } from "./positions.ts";
 
 export interface Choice {
   node: GraphNode;
@@ -22,13 +23,20 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "bas
 /** Every node of the model, in the order they are listed. Worked out once for a model, not at each letter typed. */
 export function choicesOf(graph: Graph): readonly Searched[] {
   const way = wayTo(graph);
+  const where = positions(graph);
   return [...graph.nodes.values()]
     .map((node) => {
       const [name, containers] = [nameOf(node), way(node.parentId)];
       const place = containers ? `in ${containers}` : "at the top";
       return { node, name, place, key: fold(name), path: fold(containers ? `${containers} / ${name}` : name) };
     })
-    .sort((a, b) => collator.compare(a.name, b.name) || collator.compare(a.place, b.place));
+    .sort(
+      (a, b) =>
+        collator.compare(a.name, b.name) ||
+        collator.compare(a.place, b.place) ||
+        // Those listed alike come in the order their marks count them.
+        compare(where(a.node), where(b.node)).order,
+    );
 }
 
 /** Those whose names start with the text, then those that contain it, then those it is on the way to. */

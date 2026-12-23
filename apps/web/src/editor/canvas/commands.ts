@@ -10,6 +10,7 @@ import type { Deletion, Point } from "../actions.ts";
 import { changeElsewhere } from "../elsewhere.ts";
 import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
 import type { Target } from "../layer.ts";
+import { useRefuse } from "../notices.ts";
 import { focusAfter, focusDrawn, focusNode, show } from "./focus.ts";
 import { freeSpot } from "./freeSpot.ts";
 import { snap } from "./places.ts";
@@ -27,6 +28,7 @@ export function useCommands() {
   const navigate = useNavigate();
   const flow = useReactFlow();
   const toast = useToast();
+  const refused = useRefuse();
 
   return useMemo(() => {
     // Not the layer these were made in, for the sake of a message's button pressed after it was left.
@@ -141,7 +143,7 @@ export function useCommands() {
       if (conflicts === null) said?.close();
       else if (conflicts.length > 0) {
         said?.close();
-        toast.show({ title: BLOCKED[which], variant: "destructive" });
+        refused(BLOCKED[which]);
       }
     }
 
@@ -219,8 +221,6 @@ export function useCommands() {
     }
 
     const gone = () => void toast.show({ title: "It is no longer there." });
-
-    const refused = (message: string) => void toast.show({ title: message, variant: "destructive" });
 
     /**
      * Says what has been done out of view, and offers to go there, until something else is done.
@@ -430,7 +430,7 @@ export function useCommands() {
       redo: () => reverse("redo"),
       fit: () => void flow.fitView({ ...FIT, duration: 200 }),
     };
-  }, [store, ui, modelId, layer, memory, hidden, navigate, flow, toast]);
+  }, [store, ui, modelId, layer, memory, hidden, navigate, flow, toast, refused]);
 }
 
 export type Commands = ReturnType<typeof useCommands>;

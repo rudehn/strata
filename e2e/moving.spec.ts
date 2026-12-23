@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { devices } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import type { Operation } from "@strata/core";
 import { expect, expectAccessible, test } from "./fixtures.ts";
 import { card, cards, connection, edge, ID, node, openRack, RACK } from "./rack.ts";
 import type { Seeding } from "./rack.ts";
@@ -505,7 +506,42 @@ test.describe("more than can be saved at once", () => {
     await page.keyboard.press("Enter");
     await nameField(page).fill("Modem");
     await nameField(page).press("Enter");
+    // The next thing tried makes the refusal old news, well before it would have gone by itself.
+    await expect(page.getByText("That is too much to delete at once")).toHaveCount(0, { timeout: 1000 });
     await expect.poll(async () => (await named(seed, model, "Modem")).length).toBe(1);
+  });
+
+  test("an undo found too large once others have filled the node is not said to be done", async ({ page, seed, context, problems }) => {
+    problems.allow(/ERR_INTERNET_DISCONNECTED|409/);
+    test.setTimeout(120_000);
+    const { id: model } = await seed.model("Home");
+    const [depot, router] = [randomUUID(), randomUUID()];
+    await seed.change(model, [node(depot, "Depot", 0, 0), node(router, "Router", 400, 0)]);
+    await page.goto(`/models/${model}`);
+    await card(page, "Depot").click();
+
+    await context.setOffline(true);
+    // Unseen here, the node is filled with more than one request could bring back. Large boxes rather than many: the
+    // server can take minutes to delete tens of thousands.
+    const long = { kind: "text" as const, value: "x".repeat(10_000) };
+    const box = (): Operation => ({
+      op: "addNode",
+      node: { id: randomUUID(), parentId: depot, type: "", name: "Box", description: "", properties: { a: long, b: long, c: long, d: long }, x: 0, y: 0, width: 184, height: 64 },
+    });
+    for (const count of [450, 450]) await seed.change(model, Array.from({ length: count }, box));
+    await page.keyboard.press("Delete");
+    await expect(card(page, "Depot")).toHaveCount(0);
+    // Looked at from elsewhere, so that the undo has to say what it did.
+    await card(page, "Router").dblclick();
+    await expect(card(page, "Router")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+z");
+    const undone = page.getByText("Undone: Delete Depot");
+    await expect(undone).toBeVisible();
+    await context.setOffline(false);
+
+    await expect(page.getByText("That is too much to undo at once. Nothing was changed.")).toBeVisible();
+    // Well before it would have gone by itself.
+    await expect(undone).toHaveCount(0, { timeout: 1000 });
   });
 
   test("a copy too large to send is refused before it shows", async ({ page, seed }) => {
@@ -574,7 +610,7 @@ test("tells apart the nodes that would otherwise be listed alike", async ({ page
 
   // The three, and the Platter in one of them.
   await expect(page.getByRole("option")).toHaveCount(4);
-  for (const mark of ["1 of 2", "2 of 2", "1 inside"]) {
+  for (const mark of ["upper of 2", "lower of 2", "1 inside"]) {
     await expect(page.getByRole("option", { name: `Disk at the top ${mark}` })).toBeVisible();
   }
 });

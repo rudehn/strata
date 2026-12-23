@@ -344,3 +344,22 @@ describe("an edit the server may already have", () => {
     expectSame(a);
   });
 });
+
+describe("what is asked for", () => {
+  it("is announced before anything is said about it", async () => {
+    seed(addNode(1));
+    const a = open();
+    const heard: number[] = [];
+    const stop = a.store.onTry(() => heard.push(a.notices.length));
+
+    a.state.edit("Rename", [rename(2, "x")]);
+    a.state.edit("Rename", [rename(1, "API")]);
+    void a.state.undo();
+    void a.state.redo();
+    stop();
+    a.state.edit("Rename", [rename(1, "DB")]);
+    await settle();
+
+    expect(heard).toEqual([0, 0, 0, 0]);
+  });
+});

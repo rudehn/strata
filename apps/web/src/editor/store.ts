@@ -15,6 +15,8 @@ import type { SaveState } from "./saver.ts";
 export type EditError = Omit<OperationError, "code"> & { code: ErrorCode | "closed" | "invalid" };
 
 export type { SaveState };
+/** @param ofATry Whether it is only about what was just asked for, and so is of no use once something else is. */
+export type Notify = (message: string, ofATry?: boolean) => void;
 export type EditorApi = Pick<typeof api, "getModel" | "changeModel">;
 
 export interface Selection {
@@ -57,6 +59,11 @@ export interface EditorState {
 export interface EditorStore extends StoreApi<EditorState> {
   /** Refreshes when the tab regains focus or the network returns, until the returned function is called. */
   watch(): () => void;
+  /**
+   * Calls the listener as each edit, undo or redo is asked for, before anything is said about it, until the returned
+   * function is called.
+   */
+  onTry(listener: () => void): () => void;
   /** Whether nothing shows it and everything is saved, so that it can be let go. */
   idle(): boolean;
   /**
@@ -245,7 +252,7 @@ function lostMessage(refused: Refused[], never: Set<string>): string {
 export function createEditorStore(
   document: ModelDocument,
   api: EditorApi,
-  notify: (message: string) => void,
+  notify: Notify,
 ): EditorStore {
   const modelId = document.id;
   // The model as the server last gave it, plus the batches it has confirmed since.
@@ -263,6 +270,7 @@ export function createEditorStore(
   let disposed = false;
   const history: Record<Stack, Entry[]> = { undo: [], redo: [] };
   const watchers = new Set<() => void>();
+  const tryListeners = new Set<() => void>();
   let steps = 0;
   // Refusals not yet told of, and the batches that were queued at the first of them, which may follow it for the same
   // cause. Whatever is made later cannot.
@@ -469,7 +477,7 @@ export function createEditorStore(
       forget("undo", batch.entry);
       forget("redo", batch.entry);
       rebuild();
-      if (batch.tooLarge) notify(tooMuchTo(batch.verb!));
+      if (batch.tooLarge) notify(tooMuchTo(batch.verb!), true);
       // What it was to take back may never have been saved, or never been taken back itself.
       const notDone = batch.tooLarge || batch.source!.parts.length === 0;
       batch.answer(notDone ? null : batch.conflicts);
@@ -492,10 +500,15 @@ export function createEditorStore(
     publish();
   }
 
+  function tried(): void {
+    for (const listener of tryListeners) listener();
+  }
+
   function edit(summary: string, operations: Operation[], visit?: object): EditError | null {
     if (disposed) return { index: 0, code: "closed", message: closed().message };
     if (gone) return { index: 0, code: "not-found", message: "This model has been deleted." };
     if (operations.length === 0) return null;
+    tried();
     const removes = operations.some(({ op }) => op === "removeNode" || op === "removeEdge");
     const tooLarge = { index: 0, code: "invalid", message: removes ? TOO_MUCH_TO_DELETE : TOO_MUCH } as const;
     if (!fits(operations)) return tooLarge;
@@ -541,6 +554,7 @@ export function createEditorStore(
   function reverse(from: Stack, to: Stack, verb: string): Promise<Conflict[] | null> {
     if (disposed) return Promise.reject(closed());
     if (gone) return Promise.resolve(null);
+    tried();
     // Those that changed nothing stay: the server may yet say otherwise of one.
     const at = history[from].findLastIndex(undoable);
     const [source] = at < 0 ? [] : history[from].splice(at, 1);
@@ -552,7 +566,7 @@ export function createEditorStore(
     // Given up like one with something in its way, or nothing before it could be undone.
     if (!fits(operations)) {
       publish();
-      notify(tooMuchTo(verb));
+      notify(tooMuchTo(verb), true);
       return Promise.resolve(null);
     }
     // While the change is unconfirmed, or the screen is known to lack changes, only the server can tell what is in the
@@ -623,6 +637,10 @@ export function createEditorStore(
       watchers.add(stop);
       return stop;
     },
+    onTry(listener) {
+      tryListeners.add(listener);
+      return () => tryListeners.delete(listener);
+    },
     idle: () => watchers.size === 0 && saver.batches().length === 0,
     dispose() {
       if (disposed) return;
@@ -660,7 +678,7 @@ export function findEditor(modelId: string): EditorStore | undefined {
 }
 
 /** The tab's store for a model, made from the document if it has none yet. */
-export function openEditor(document: ModelDocument, api: EditorApi, notify: (message: string) => void): EditorStore {
+export function openEditor(document: ModelDocument, api: EditorApi, notify: Notify): EditorStore {
   const editor = latest(document.id, editors.get(document.id) ?? createEditorStore(document, api, notify));
   trim();
   return editor;

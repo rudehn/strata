@@ -1,6 +1,8 @@
 // A short word for each of the nodes that a list would otherwise show alike, with one name, type and place.
 import type { Graph, GraphNode } from "@strata/core";
+import type { Point } from "../actions.ts";
 import type { Choice } from "./matching.ts";
+import { compare, positions } from "./positions.ts";
 
 // Longer than this says more than telling apart takes.
 const SHORT = 40;
@@ -29,43 +31,83 @@ function criteria(nodes: readonly GraphNode[], inside: ReadonlyMap<string, numbe
   ];
 }
 
+const PLURALS = new Intl.PluralRules("en", { type: "ordinal" });
+const SUFFIX: Partial<Record<Intl.LDMLPluralRule, string>> = { one: "st", two: "nd", few: "rd" };
+const ordinal = (n: number) => `${n}${SUFFIX[PLURALS.select(n)] ?? "th"}`;
+
+/** Says where each of those that nothing else sets apart is among them. */
+function byPosition(nodes: readonly GraphNode[], where: (node: GraphNode) => Point[]): [string, string][] {
+  const sorted = nodes
+    .map((node) => ({ id: node.id, way: where(node) }))
+    .sort((a, b) => compare(a.way, b.way).order);
+  const count = sorted.length;
+  const steps = sorted.slice(1).map((node, index) => compare(sorted[index]!.way, node.way).along);
+  if (steps.every((along) => along === undefined)) {
+    return sorted.map(({ id }, index) => [id, `${index + 1} of ${count}, in the same spot`]);
+  }
+  const rows = steps.includes("y");
+  if (count === 2) {
+    return sorted.map(({ id }, index) => [id, `${(rows ? ["upper", "lower"] : ["left", "right"])[index]} of 2`]);
+  }
+  const from = rows ? "top" : "left";
+  return sorted.map(({ id }, index) => [id, `${ordinal(index + 1)} of ${count} from the ${from}`]);
+}
+
 /**
- * What marks each choice that looks like another. One that nothing sets apart is numbered among those like it.
+ * Gives what marks a choice that looks like another, working it out for those alike when one of them is first asked
+ * about. One that nothing sets apart is told by where it is among those like it.
  * @param source The node a connection is being made from, which is marked as such.
  */
-export function marksOf(graph: Graph, choices: readonly Choice[], source?: string): ReadonlyMap<string, string> {
-  const groups = new Map<string, GraphNode[]>();
-  for (const choice of choices) {
-    const key = looks(choice);
-    const group = groups.get(key);
-    if (group) group.push(choice.node);
-    else groups.set(key, [choice.node]);
-  }
-  const alike = [...groups.values()].filter((group) => group.length > 1);
+export function markerOf(graph: Graph, choices: readonly Choice[], source?: string): (choice: Choice) => string | undefined {
+  let groups: Map<string, GraphNode[]> | undefined;
+  let inside: Map<string, number> | undefined;
+  const where = positions(graph);
   const marks = new Map<string, string>();
-  if (alike.length === 0) return marks;
+  const done = new Set<string>();
 
-  const inside = new Map<string, number>();
-  for (const { parentId } of graph.nodes.values()) {
-    if (parentId !== null) inside.set(parentId, (inside.get(parentId) ?? 0) + 1);
+  function group(): Map<string, GraphNode[]> {
+    const all = new Map<string, GraphNode[]>();
+    for (const choice of choices) {
+      const key = looks(choice);
+      const alike = all.get(key);
+      if (alike) alike.push(choice.node);
+      else all.set(key, [choice.node]);
+    }
+    return all;
   }
-  for (const group of alike) {
-    let left = group.filter(({ id }) => id !== source);
-    if (left.length < group.length) marks.set(source!, "this node");
+
+  function mark(alike: readonly GraphNode[]): void {
+    if (!inside) {
+      inside = new Map();
+      for (const { parentId } of graph.nodes.values()) {
+        if (parentId !== null) inside.set(parentId, (inside.get(parentId) ?? 0) + 1);
+      }
+    }
+    let left = alike.filter(({ id }) => id !== source);
+    if (left.length < alike.length) marks.set(source!, "this node");
     for (const criterion of criteria(left, inside)) {
       if (left.length < 2) break;
       const said = new Map<string | undefined, number>();
       for (const node of left) said.set(criterion(node), (said.get(criterion(node)) ?? 0) + 1);
       left = left.filter((node) => {
-        const mark = criterion(node);
-        if (mark === undefined || said.get(mark)! > 1) return true;
-        marks.set(node.id, mark);
+        const word = criterion(node);
+        if (word === undefined || said.get(word)! > 1) return true;
+        marks.set(node.id, word);
         return false;
       });
     }
     // One left over is set apart by the others' marks.
-    if (left.length < 2) continue;
-    for (const [index, { id }] of left.entries()) marks.set(id, `${index + 1} of ${left.length}`);
+    if (left.length < 2) return;
+    for (const [id, word] of byPosition(left, where)) marks.set(id, word);
   }
-  return marks;
+
+  return (choice) => {
+    const key = looks(choice);
+    if (!done.has(key)) {
+      done.add(key);
+      const alike = (groups ??= group()).get(key) ?? [];
+      if (alike.length > 1) mark(alike);
+    }
+    return marks.get(choice.node.id);
+  };
 }

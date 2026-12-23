@@ -23,7 +23,7 @@ import { hiddenTypes } from "./hiddenTypes.ts";
 import { nameOf } from "./actions.ts";
 import { createMemory, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
 import type { Memory } from "./layer.ts";
-import { notices, say } from "./notices.ts";
+import { closeRefusal, notices, say } from "./notices.ts";
 import { PropertiesPanel } from "./panel/PropertiesPanel.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
 import { findEditor, openEditor } from "./store.ts";
@@ -39,7 +39,7 @@ export function EditorPage() {
         const [model] = await Promise.all([api.getModel(id), loadLabelFont().catch(() => {})]);
         // A new history: nothing can bring back a type that the model has no connection of, so it is not one to hide.
         hiddenTypes(model.id).getState().keep(new Set(model.edges.map(({ type }) => type)));
-        return openEditor(model, api, (message) => say(id, message));
+        return openEditor(model, api, (message, ofATry) => say(id, message, ofATry));
       }
       void open.getState().refresh();
       return open;
@@ -86,6 +86,7 @@ function Editor({ id, asked, store }: { id: string; asked: LayerId; store: Edito
   // A model that has gone gives up the title as well.
   useTitle(gone ? undefined : name);
   useEffect(() => store.watch(), [store]);
+  useEffect(() => store.onTry(closeRefusal), [store]);
 
   if (gone) return <NoModel id={id} notice={notice?.message} />;
 

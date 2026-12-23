@@ -7,7 +7,7 @@ import type { RefObject } from "react";
 import { useStore } from "zustand";
 import { keptInPlace } from "../keptInPlace.ts";
 import { useLetGo } from "../useLetGo.ts";
-import { marksOf } from "./lookalikes.ts";
+import { markerOf } from "./lookalikes.ts";
 import { choicesOf, matching } from "./matching.ts";
 import { useEditor } from "./ui.ts";
 
@@ -47,23 +47,23 @@ function useListed(
     text: "",
     items: [] as Item[],
     more: 0,
-    marks: new Map() as ReadonlyMap<string, string>,
+    mark: undefined as ReturnType<typeof markerOf> | undefined,
     fresh: true,
     dropped: false,
   });
   if (listed.fresh || listed.choices !== choices || listed.text !== text) {
     const { found, total } = matching(choices, text, exclude, SHOWN);
     // Among all that may be chosen, so that a node keeps its mark whatever is typed. Once for a model.
-    const marks =
-      listed.fresh || listed.choices !== choices
-        ? marksOf(graph, exclude ? choices.filter(({ node }) => !exclude(node)) : choices, source)
-        : listed.marks;
-    const items: Item[] = found.map(({ node, name, place }) => ({
-      layer: node.id,
-      name,
-      place,
-      type: node.type,
-      mark: marks.get(node.id),
+    const mark =
+      !listed.mark || listed.choices !== choices
+        ? markerOf(graph, exclude ? choices.filter(({ node }) => !exclude(node)) : choices, source)
+        : listed.mark;
+    const items: Item[] = found.map((choice) => ({
+      layer: choice.node.id,
+      name: choice.name,
+      place: choice.place,
+      type: choice.node.type,
+      mark: mark(choice),
     }));
     if (top && TOP.toLowerCase().includes(text.trim().toLowerCase())) items.unshift({ layer: null, name: TOP });
     const changedElsewhere = !listed.fresh && listed.text === text;
@@ -73,7 +73,7 @@ function useListed(
       text,
       items: kept?.items ?? items,
       more: total - found.length,
-      marks,
+      mark,
       fresh: false,
       dropped: kept?.lost ?? false,
     });
