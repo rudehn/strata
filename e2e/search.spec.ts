@@ -152,6 +152,16 @@ test("a match far along a long value or name is in view", async ({ page, seed })
   }
 });
 
+test("opened again while it is still fading out, it starts empty", async ({ page, seed }) => {
+  await openRack(page, seed);
+
+  await search(page, "rack");
+  await page.keyboard.press("Escape");
+  await search(page, "web");
+
+  await expect(field(page)).toHaveValue("web");
+});
+
 test("Escape puts the focus back where it was", async ({ page, seed }) => {
   await openRack(page, seed, undefined, MODEL);
   await card(page, "Router, gateway").click();

@@ -45,32 +45,49 @@ for (const [keys, what] of [
   });
 }
 
-test("in a model of 10,000 nodes, letters typed right after M, C or Cmd+K are not commands", async ({ page, seed }) => {
-  test.setTimeout(120_000);
-  const { id } = await seed.model("Large");
-  // 500 at the top, which is what a layer is made for, and the rest inside them.
-  const operations = seeded(10_000, 0).map((operation, index) =>
-    operation.op === "addNode" && index >= 500
-      ? { ...operation, node: { ...operation.node, parentId: `00000000-0000-4000-8000-${(index % 500).toString(16).padStart(12, "0")}` } }
-      : operation,
+/**
+ * Presses the keys that ask for a dialog, and a letter the moment after, before anything else can run. Both are sent
+ * from inside the page: keys sent one by one from outside arrive whenever they do, which proves nothing.
+ */
+const typedAtOnce = (page: Page, key: string, ctrlKey: boolean) =>
+  page.evaluate(
+    async ({ key, ctrlKey }) => {
+      const press = (init: KeyboardEventInit) =>
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }));
+      press({ key, ctrlKey });
+      await Promise.resolve();
+      await Promise.resolve();
+      const taken = !press({ key: "n" });
+      return { into: document.activeElement!.tagName, taken };
+    },
+    { key, ctrlKey },
   );
-  await seed.change(id, operations);
-  await page.goto(`/models/${id}`);
-  await expect(cards(page)).toHaveCount(500, { timeout: 60_000 });
-  await cards(page).first().click();
-  await expect(selected(page)).toHaveCount(1);
 
-  for (const keys of ["m", "c", "ControlOrMeta+k"]) {
-    await page.keyboard.press(keys);
-    // With no wait at all: the dialog is not yet on the page when the first letter comes.
-    await page.keyboard.type("net");
-    await expect(combobox(page)).toHaveValue("net");
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(cards(page)).toHaveCount(500);
-  }
-  expect(await revision(seed, id)).toBe(1);
-});
+for (const size of [500, 10_000]) {
+  test(`in a model of ${size} nodes, a letter right after M, C or Cmd+K is not a command`, async ({ page, seed }) => {
+    test.setTimeout(120_000);
+    const { id } = await seed.model("Large");
+    // 500 at the top, which is what a layer is made for, and the rest inside them.
+    const operations = seeded(size, 0).map((operation, index) =>
+      operation.op === "addNode" && index >= 500
+        ? { ...operation, node: { ...operation.node, parentId: `00000000-0000-4000-8000-${(index % 500).toString(16).padStart(12, "0")}` } }
+        : operation,
+    );
+    await seed.change(id, operations);
+    await page.goto(`/models/${id}`);
+    await expect(cards(page)).toHaveCount(500, { timeout: 60_000 });
+    await cards(page).first().click();
+    await expect(selected(page)).toHaveCount(1);
+
+    for (const [key, ctrlKey] of [["m", false], ["c", false], ["k", true]] as const) {
+      expect(await typedAtOnce(page, key, ctrlKey), key).toEqual({ into: "INPUT", taken: false });
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(cards(page)).toHaveCount(500);
+    }
+    expect(await revision(seed, id)).toBe(1);
+  });
+}
 
 test("a dialog that is fading out does not swallow keys", async ({ page, seed }) => {
   await openRack(page, seed);

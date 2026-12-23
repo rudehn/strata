@@ -183,9 +183,11 @@ function Finder({ field, onChoose }: FinderProps) {
 export function SearchDialog({ commands }: { commands: Commands }) {
   const { store, ui } = useEditor();
   const searching = useStore(ui, (state) => state.searching);
-  // Kept while the dialog closes, when nothing is being searched any more.
-  const [from, setFrom] = useState<Element | null>(null);
-  if (searching && searching.from !== from) setFrom(searching.from);
+  // The last opening, kept while the dialog closes, when nothing is being searched any more. Each has a finder of its
+  // own: one opened again before the last has faded out would otherwise still hold what was typed in that.
+  const [opening, setOpening] = useState({ searching, count: 0 });
+  if (searching && searching !== opening.searching) setOpening({ searching, count: opening.count + 1 });
+  const from = opening.searching?.from;
   const field = useRef<HTMLInputElement>(null);
   const chosen = useRef(false);
   const close = () => ui.setState({ searching: null });
@@ -215,7 +217,7 @@ export function SearchDialog({ commands }: { commands: Commands }) {
       initialFocus={field}
       finalFocus={finalFocus}
     >
-      <Finder field={field} onChoose={choose} />
+      <Finder key={opening.count} field={field} onChoose={choose} />
     </Dialog>
   );
 }
