@@ -21,15 +21,19 @@ export function positions(graph: Graph): (node: GraphNode) => Point[] {
     return found;
   };
   const known = new Map<string, Point>();
-  return (node) => {
-    const way: Point[] = [];
-    for (let at: GraphNode | undefined = node; at; at = at.parentId === null ? undefined : graph.nodes.get(at.parentId)) {
-      // Only a node with no place of its own needs to know where the others are.
-      const unplaced = at.x === null || at.y === null;
-      way.unshift(positionOf(at, unplaced ? inLayer(at.parentId) : known));
-    }
+  // Kept, because a list in this order asks for the same ways over and over.
+  const ways = new Map<string, Point[]>();
+  const wayTo = (node: GraphNode): Point[] => {
+    let way = ways.get(node.id);
+    if (way) return way;
+    const parent = node.parentId === null ? undefined : graph.nodes.get(node.parentId);
+    // Only a node with no place of its own needs to know where the others are.
+    const unplaced = node.x === null || node.y === null;
+    way = [...(parent ? wayTo(parent) : []), positionOf(node, unplaced ? inLayer(node.parentId) : known)];
+    ways.set(node.id, way);
     return way;
   };
+  return wayTo;
 }
 
 /** Top to bottom and then left to right, in the first layer where the two are apart. */
