@@ -9,7 +9,7 @@ import type { MockInstance } from "vitest";
 import { connect } from "./db/connect.ts";
 import { migrate } from "./db/migrate.ts";
 import { run } from "./run.ts";
-import { lockWaits, openWriter, silentDatabase } from "./testServers.ts";
+import { freePort, lockWaits, openWriter, silentDatabase } from "./testServers.ts";
 
 let container: StartedPostgreSqlContainer;
 let error: MockInstance;
@@ -41,15 +41,6 @@ function fakeHost() {
     signal: (name: string) => handlers.get(name)?.(),
   };
 }
-
-const freePort = async () => {
-  const server = createServer().listen(0);
-  await once(server, "listening");
-  const { port } = server.address() as AddressInfo;
-  server.close();
-  await once(server, "close");
-  return port;
-};
 
 const config = async (databaseUrl: string) => ({ databaseUrl, port: await freePort(), allowedHosts: ["localhost"] });
 
@@ -100,7 +91,7 @@ describe("run", () => {
     const host = fakeHost();
     const settings = await config(url);
 
-    const running = run(settings, host);
+    const running = run(settings, host, { lockWait: "60s" });
     await lockWaits(db, 1);
     await writer.finish();
     await running;
@@ -110,6 +101,64 @@ describe("run", () => {
     host.signal("SIGTERM");
     expect(await host.exited).toBe(0);
     await db.destroy();
+  });
+
+  /** A database on which the step is still to be done, with a writer in the way of it. */
+  async function busyDatabase() {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const url = container.getConnectionUri();
+    const db = connect(url, 0);
+    await migrate(db);
+    await sql`alter table nodes alter column model_id set statistics -1`.execute(db);
+    const writer = await openWriter(url);
+    const count = async (query: ReturnType<typeof sql<{ count: number }>>) => (await query.execute(db)).rows[0]?.count;
+    return {
+      url,
+      writer,
+      /** How many are waiting for a lock. */
+      waiting: () => count(sql`select count(*)::int as count from pg_locks where not granted`),
+      /** How many tables have yet to have the step done. */
+      undone: () =>
+        count(sql`
+          select count(*)::int as count from pg_attribute
+          where attrelid in ('nodes'::regclass, 'edges'::regclass) and attname = 'model_id'
+            and attstattarget is distinct from 0
+        `),
+      close: () => db.destroy(),
+    };
+  }
+
+  it("tries the step again while it serves, if it was skipped at the start", async () => {
+    const database = await busyDatabase();
+    const host = fakeHost();
+    await run(await config(database.url), host, { lockWait: "100ms", purgeEvery: 100 });
+    expect(await database.undone()).toBe(1);
+
+    await database.writer.finish();
+
+    await expect.poll(database.undone, { timeout: 20_000 }).toBe(0);
+    host.signal("SIGTERM");
+    expect(await host.exited).toBe(0);
+    await database.close();
+  });
+
+  it("never tries the step twice at once, and still stops while one is waiting", async () => {
+    const database = await busyDatabase();
+    const host = fakeHost();
+    await run(await config(database.url), host, { lockWait: "2s", purgeEvery: 50 });
+    await expect.poll(database.waiting, { timeout: 20_000 }).toBe(1);
+    const seen: (number | undefined)[] = [];
+    for (let look = 0; look < 20; look++) {
+      seen.push(await database.waiting());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(Math.max(...seen.map(Number))).toBe(1);
+
+    host.signal("SIGTERM");
+
+    expect(await host.exited).toBe(0);
+    await database.writer.finish();
+    await database.close();
   });
 
   it("gives up on a database that does not answer, and says why", async () => {
@@ -133,6 +182,16 @@ describe("run", () => {
     expect(await host.exited).toBe(0);
     await database.close();
     await running;
+  });
+
+  it("is not given a port that another program has on 127.0.0.1", async () => {
+    const other = createServer().listen(0, "127.0.0.1");
+    await once(other, "listening");
+    const { port } = other.address() as AddressInfo;
+
+    expect(await freePort(port)).not.toBe(port);
+
+    other.close();
   });
 
   it("exits when its port is taken", async () => {

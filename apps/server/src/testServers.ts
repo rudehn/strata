@@ -21,6 +21,32 @@ function closer(server: Server, sockets: Set<Socket>): () => Promise<void> {
   };
 }
 
+/** Whether nothing else listens on this port of this address. */
+async function isFree(port: number, host: string): Promise<boolean> {
+  const probe = createServer().listen(port, host);
+  try {
+    await once(probe, "listening");
+  } catch {
+    return false;
+  }
+  probe.close();
+  await once(probe, "close");
+  return true;
+}
+
+/**
+ * A port for a server that listens on every address. One that another program has on 127.0.0.1 alone can be taken
+ * too, and requests sent there then reach that program, so it is asked for separately.
+ */
+export async function freePort(candidate = 0): Promise<number> {
+  const probe = createServer().listen(candidate);
+  await once(probe, "listening");
+  const { port } = probe.address() as AddressInfo;
+  probe.close();
+  await once(probe, "close");
+  return (await isFree(port, "127.0.0.1")) ? port : freePort();
+}
+
 /** Accepts connections and never says anything. */
 export async function silentDatabase() {
   const sockets = new Set<Socket>();

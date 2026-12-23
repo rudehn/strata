@@ -2,13 +2,12 @@
 // from this checkout, or the container image that STRATA_IMAGE names, run as locked down as it is meant to be.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createServer } from "node:net";
-import type { AddressInfo } from "node:net";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import pg from "pg";
 import { Network } from "testcontainers";
+import { freePort } from "../apps/server/src/testServers.ts";
 
 /** A made-up name, which the browser is told leads to this machine. */
 export const TEST_HOST = "strata.test";
@@ -25,16 +24,6 @@ export interface Stack {
   /** Keeps a copy of the database as it is, and gives what puts it back, as restoring a backup does. */
   backup(): Promise<() => Promise<void>>;
   stop(): Promise<void>;
-}
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  probe.listen(0);
-  await once(probe, "listening");
-  const { port } = probe.address() as AddressInfo;
-  probe.close();
-  await once(probe, "close");
-  return port;
 }
 
 /** What to run for the server, and with what environment. It runs until it is sent SIGTERM. */

@@ -18,6 +18,8 @@ import type { Database } from "./schema.ts";
 let container: StartedPostgreSqlContainer;
 let db: Kysely<Database>;
 let warn: MockInstance;
+// Longer than a busy machine can make a wait that is meant to end, so that no test turns on the server's 3 seconds.
+const PATIENTLY = "60s";
 
 beforeAll(async () => {
   container = await new PostgreSqlContainer("postgres:16.15-alpine").start();
@@ -91,7 +93,7 @@ it("lets two servers starting at once both finish behind a writer", async () => 
   await undoStep();
   const writer = await openWriter(container.getConnectionUri());
 
-  const starts = Promise.all([migrate(db), migrate(db)]);
+  const starts = Promise.all([migrate(db, PATIENTLY), migrate(db, PATIENTLY)]);
   await lockWaits(db, 2);
   await writer.finish();
   await starts;
@@ -117,8 +119,33 @@ it("skips the step while a writer goes on too long, says so, and does it at the 
   await migrate(db);
 
   expect(await stepDone()).toBe(false);
-  expect(warn.mock.calls.join()).toMatch(/skipped.*lock timeout.*next start/s);
+  expect(warn.mock.calls.join()).toMatch(/skipped.*lock timeout.*within a day.*restart the server/s);
   await writer.finish();
+  await migrate(db);
+  expect(await stepDone()).toBe(true);
+});
+
+// A dump locks the tables one by one and reads about their indexes afterwards, which the step gives new ids.
+it("leaves the step for later while a backup runs, and the backup succeeds", async () => {
+  await undoStep();
+  const writer = await openWriter(container.getConnectionUri());
+  const starting = migrate(db, PATIENTLY);
+  await lockWaits(db, 1);
+  const dump = container.exec([
+    "pg_dump",
+    `--username=${container.getUsername()}`,
+    "--format=custom",
+    "--file=/tmp/strata.dump",
+    container.getDatabase(),
+  ]);
+  await lockWaits(db, 2);
+
+  await writer.finish();
+  await starting;
+
+  expect(await dump).toMatchObject({ exitCode: 0 });
+  expect(await stepDone()).toBe(false);
+  expect(warn.mock.calls.join()).toMatch(/skipped.*backup.*within a day/s);
   await migrate(db);
   expect(await stepDone()).toBe(true);
 });
@@ -174,7 +201,7 @@ it("fails no edit made while it starts", async () => {
       await undoStep();
       const before = edits;
       await vi.waitUntil(() => edits > before, { timeout: 20_000 });
-      await migrate(db);
+      await migrate(db, PATIENTLY);
       expect(await stepDone()).toBe(true);
     }
     writing = false;
