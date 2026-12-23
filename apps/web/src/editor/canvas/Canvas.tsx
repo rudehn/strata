@@ -227,7 +227,7 @@ export function Canvas() {
    * focus, and so moves nothing.
    */
   function onFocus(event: FocusEvent) {
-    const element = event.target as Element;
+    const element = event.target;
     const back = element === leftWithWindow.current;
     leftWithWindow.current = null;
     if (element.matches(".react-flow__edge:focus-visible")) {
