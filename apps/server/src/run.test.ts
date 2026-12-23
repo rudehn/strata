@@ -3,10 +3,13 @@ import { connect as openSocket, createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { sql } from "kysely";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
+import { connect } from "./db/connect.ts";
+import { migrate } from "./db/migrate.ts";
 import { run } from "./run.ts";
-import { silentDatabase } from "./testServers.ts";
+import { lockWaits, openWriter, silentDatabase } from "./testServers.ts";
 
 let container: StartedPostgreSqlContainer;
 let error: MockInstance;
@@ -84,6 +87,29 @@ describe("run", () => {
     expect(Date.now() - started).toBeLessThan(2000);
     expect(error.mock.calls.join()).toContain("unanswered");
     client.destroy();
+  });
+
+  it("starts while another writer holds the tables, and leaves its edit be", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const url = container.getConnectionUri();
+    const db = connect(url, 0);
+    await migrate(db);
+    // As a database from before this server: the step is still to be done.
+    await sql`alter table nodes alter column model_id set statistics -1`.execute(db);
+    const writer = await openWriter(url);
+    const host = fakeHost();
+    const settings = await config(url);
+
+    const running = run(settings, host);
+    await lockWaits(db, 1);
+    await writer.finish();
+    await running;
+
+    expect((await health(settings.port)).status).toBe(200);
+    expect(warn).not.toHaveBeenCalled();
+    host.signal("SIGTERM");
+    expect(await host.exited).toBe(0);
+    await db.destroy();
   });
 
   it("gives up on a database that does not answer, and says why", async () => {
