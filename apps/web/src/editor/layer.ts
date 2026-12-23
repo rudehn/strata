@@ -1,9 +1,8 @@
 // Which layer of the model the editor is on, and what it shows.
 import { layerView, pathTo } from "@strata/core";
-import type { Graph, GraphNode, LayerId, LayerView } from "@strata/core";
+import type { Graph, GraphNode, LayerId, LayerView, Point } from "@strata/core";
 import type { Viewport } from "@xyflow/react";
 import { nameOf } from "./actions.ts";
-import type { Point } from "./actions.ts";
 import type { Selection } from "./store.ts";
 
 /** Something to select, and to bring into view: a node, with others of its layer if it is one of several. */

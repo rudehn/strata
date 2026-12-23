@@ -1,6 +1,6 @@
 // Where each node of a layer is drawn, also one that has no position of its own.
-import type { GraphNode } from "@strata/core";
-import type { Point } from "../actions.ts";
+import type { Point } from "./geometry.ts";
+import type { GraphNode } from "./schema.ts";
 
 export const SNAP = 8;
 

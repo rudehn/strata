@@ -1,15 +1,8 @@
 // The edits the canvas makes, each with the words history will show for it.
-import { DEFAULT_NODE_SIZE, deletionImpact } from "@strata/core";
-import type { Graph, GraphEdge, GraphNode, LayerId, LayerLine, Operation } from "@strata/core";
+import { DEFAULT_NODE_SIZE, deletionImpact, placesOf, positionOf, roomFor, snap } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, LayerId, LayerLine, Operation, Point } from "@strata/core";
 import { randomId } from "../lib/randomId.ts";
-import { roomFor } from "./canvas/freeSpot.ts";
-import { placesOf, positionOf, snap } from "./canvas/places.ts";
 import type { EditorStore, Selection } from "./store.ts";
-
-export interface Point {
-  x: number;
-  y: number;
-}
 
 /** What to call a node, which may have no name. */
 export const nameOf = (node: GraphNode | undefined) => node?.name.trim() || "unnamed node";

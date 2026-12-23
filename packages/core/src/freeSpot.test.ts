@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Rect } from "./edgePaths.ts";
+import type { Rect } from "./geometry.ts";
 import { freeSpot } from "./freeSpot.ts";
 
 const SIZE = { width: 184, height: 64 };

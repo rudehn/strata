@@ -1,20 +1,18 @@
 // What can be done on the canvas, from the keyboard, the toolbar or a menu.
 import { useToast } from "@rudehn/ui";
-import { DEFAULT_NODE_SIZE } from "@strata/core";
-import type { LayerId } from "@strata/core";
+import { DEFAULT_NODE_SIZE, freeSpot, snap } from "@strata/core";
+import type { LayerId, Point } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
 import { useNavigate } from "react-router";
 import { addNode, connect, deletionOf, duplicate, moveInto, moveNodes, nameOf } from "../actions.ts";
-import type { Deletion, Point } from "../actions.ts";
+import type { Deletion } from "../actions.ts";
 import { changeElsewhere } from "../elsewhere.ts";
 import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
 import type { Target } from "../layer.ts";
 import { useRefuse } from "../notices.ts";
 import { coveredTop, fitAll } from "../panel/usePanelPlacement.ts";
 import { focusAfter, focusDrawn, focusNode, show } from "./focus.ts";
-import { freeSpot } from "./freeSpot.ts";
-import { snap } from "./places.ts";
 import { useEditor } from "./ui.ts";
 
 const BLOCKED = {

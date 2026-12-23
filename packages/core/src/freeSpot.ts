@@ -1,5 +1,5 @@
 // Where a new node can go without landing on another.
-import type { Point, Rect } from "./edgePaths.ts";
+import type { Point, Rect } from "./geometry.ts";
 import { Grid, overlaps } from "./grid.ts";
 import { snap } from "./places.ts";
 

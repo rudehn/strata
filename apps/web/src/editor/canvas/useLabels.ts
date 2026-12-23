@@ -1,9 +1,7 @@
-import type { LayerView } from "@strata/core";
+import type { LayerView, Point, Rect } from "@strata/core";
 import { useViewportStore } from "@xyflow/react";
 import type { Viewport } from "@xyflow/react";
 import { useEffect, useMemo, useState } from "react";
-import type { Point } from "../actions.ts";
-import type { Rect } from "./edgePaths.ts";
 import type { LineEdge } from "./elements.ts";
 import { hasLabelFont, Labeller, loadLabelFont } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";

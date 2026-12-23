@@ -1,6 +1,5 @@
 // A short word for each of the nodes that a list would otherwise show alike, with one name, type and place.
-import type { Graph, GraphNode } from "@strata/core";
-import type { Point } from "../actions.ts";
+import type { Graph, GraphNode, Point } from "@strata/core";
 import type { Choice } from "./matching.ts";
 import { compare, positions } from "./positions.ts";
 

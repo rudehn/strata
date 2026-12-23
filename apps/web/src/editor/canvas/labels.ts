@@ -1,7 +1,8 @@
 // Where each edge's name goes, so that names keep clear of the cards, of one another and of other lines.
+import type { Point, Rect } from "@strata/core";
+import { Grid, overlaps } from "@strata/core";
 import { edgePath, loopBox, loopHeight, loopMiddle } from "./edgePaths.ts";
-import type { EdgePath, Point, Rect } from "./edgePaths.ts";
-import { Grid, overlaps } from "./grid.ts";
+import type { EdgePath } from "./edgePaths.ts";
 
 export interface Named {
   id: string;

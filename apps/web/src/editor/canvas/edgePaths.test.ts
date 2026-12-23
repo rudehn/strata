@@ -1,6 +1,6 @@
+import type { Rect } from "@strata/core";
 import { describe, expect, it } from "vitest";
 import { edgePath, fanOut } from "./edgePaths.ts";
-import type { Rect } from "./edgePaths.ts";
 
 const rect = (x: number, y: number): Rect => ({ x, y, width: 184, height: 64 });
 

@@ -1,6 +1,6 @@
+import type { Rect } from "@strata/core";
 import { describe, expect, it } from "vitest";
 import { edgePath } from "./edgePaths.ts";
-import type { Rect } from "./edgePaths.ts";
 import { LABEL_HEIGHT, Labeller, placeLabels } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
 

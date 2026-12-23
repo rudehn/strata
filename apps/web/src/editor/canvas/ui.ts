@@ -1,8 +1,7 @@
 // What the canvas is in the middle of, which is no part of the model.
-import type { LayerId } from "@strata/core";
+import type { LayerId, Point } from "@strata/core";
 import { createContext, useContext } from "react";
 import { createStore } from "zustand/vanilla";
-import type { Point } from "../actions.ts";
 import type { hiddenTypes } from "../hiddenTypes.ts";
 import type { Memory } from "../layer.ts";
 import type { EditorStore } from "../store.ts";

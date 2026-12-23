@@ -1,9 +1,7 @@
-import { layerView } from "@strata/core";
-import type { Graph, GraphEdge, GraphNode } from "@strata/core";
+import { layerView, overlaps } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, Rect } from "@strata/core";
 import { describe, expect, it } from "vitest";
 import { edgePath, fanOut } from "./edgePaths.ts";
-import type { Rect } from "./edgePaths.ts";
-import { overlaps } from "./grid.ts";
 import { placeStandIns, STAND_IN } from "./standIns.ts";
 
 const node = (id: string, parentId: string | null = null): GraphNode => ({

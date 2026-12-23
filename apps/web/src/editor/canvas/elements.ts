@@ -1,14 +1,12 @@
 // The model as React Flow draws it.
-import type { Graph, GraphEdge, GraphNode, LayerLine, LayerView } from "@strata/core";
+import { positionOf } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, LayerLine, LayerView, Point, Rect } from "@strata/core";
 import { Position } from "@xyflow/react";
 import type { Edge, Node } from "@xyflow/react";
 import { nameOf } from "../actions.ts";
-import type { Point } from "../actions.ts";
 import type { Selection } from "../store.ts";
 import { fanOut } from "./edgePaths.ts";
-import type { Rect } from "./edgePaths.ts";
 import type { Label } from "./labels.ts";
-import { positionOf } from "./places.ts";
 import { STAND_IN } from "./standIns.ts";
 
 // Far enough out to see all of a model at the size limit.

@@ -1,7 +1,6 @@
 // Which of two nodes comes first as they are drawn, also where they are in different layers.
-import type { Graph, GraphNode, LayerId } from "@strata/core";
-import type { Point } from "../actions.ts";
-import { placesOf, positionOf } from "./places.ts";
+import { placesOf, positionOf } from "@strata/core";
+import type { Graph, GraphNode, LayerId, Point } from "@strata/core";
 
 /** Where each node is drawn, as one point for each layer from the top down to it. */
 export function positions(graph: Graph): (node: GraphNode) => Point[] {

@@ -1,8 +1,8 @@
+import type { Point } from "@strata/core";
+import { positionOf } from "@strata/core";
 import { useLayoutEffect, useRef } from "react";
-import { positionOf } from "./places.ts";
 import type { Commands } from "./commands.ts";
 import { useEditor } from "./ui.ts";
-import type { Point } from "../actions.ts";
 import { layerOf } from "../layer.ts";
 
 // Where typing belongs to the thing typed in, a list of choices included.
