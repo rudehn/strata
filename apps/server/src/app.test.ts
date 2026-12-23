@@ -401,6 +401,23 @@ describe("POST /api/models/:id/changes", () => {
   });
 });
 
+describe("a request that is cut off", () => {
+  // 408, not 400: the change is not at fault, and whoever sent it tries again.
+  it("is answered as one to send again", async () => {
+    const model = await create();
+    const body = new ReadableStream({ start: (controller) => controller.error(new Error("The client left.")) });
+    // A stream is only sent with duplex set, which the type does not know of.
+    const init: RequestInit & { duplex: "half" } = {
+      method: "POST",
+      headers: { host: HOST, "content-type": "application/json" },
+      body,
+      duplex: "half",
+    };
+
+    await expectError(await app.request(`/api/models/${model.id}/changes`, init), 408, "cut-off");
+  });
+});
+
 describe("requests from elsewhere", () => {
   it("get 403 for a host that is not on the list, except to check health", async () => {
     for (const host of ["evil.example", "strata.example", "strata.example:80", ""]) {
