@@ -214,6 +214,8 @@ export function Canvas() {
     const point = "changedTouches" in event ? event.changedTouches[0] : event;
     if (!from || !point) return;
     const under = document.elementsFromPoint(point.clientX, point.clientY);
+    // What lies under the alert about lost changes cannot be seen, and was not what was aimed at.
+    if (under[0]?.closest("[data-lost]")) return;
     const to = under.map((element) => element.closest<HTMLElement>(".react-flow__node")).find(Boolean)?.dataset.id;
     // Let go on the dot it started from, the drag was taken back.
     const back = to === from && under.some((element) => element.getAttribute("data-handleid") === state.fromHandle?.id);

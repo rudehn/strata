@@ -331,3 +331,22 @@ test("Tab to a card under the alert brings it out", async ({ page, seed, context
   const alert = await box(lost(page));
   await expect.poll(async () => (await box(card(page, "Chair"))).y).toBeGreaterThanOrEqual(alert.y + alert.height);
 });
+
+test("a connection let go on the alert connects nothing", async ({ page, seed, context, problems }) => {
+  problems.allow(/ERR_INTERNET_DISCONNECTED|422/);
+  const { id, over } = await cardUnderAlert(page, seed, context);
+  await card(page, "Desk").hover();
+  const dot = card(page, "Desk").locator('[data-handleid="top"]');
+  await expect(dot).toHaveCSS("opacity", "1");
+  const from = await box(dot);
+
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(over.x, over.y, { steps: 10 });
+  await page.mouse.up();
+  // Sent after it, so that once this is saved a connection would have been too.
+  await add(page, "Shelf");
+  await expect(status(page)).toHaveText("Saved");
+
+  expect((await seed.read(id)).edges).toEqual([]);
+});
