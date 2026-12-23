@@ -1,21 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AnswerFailed, Failure } from "./client.ts";
 import { claude, fakeFetch, openai, status } from "./fakeProviders.ts";
 import { createAgent } from "./index.ts";
 import type { AgentConfig } from "./index.ts";
-import { ask, read } from "./testSupport.ts";
+import { ask, expectSilence, read } from "./testSupport.ts";
 
-// Errors are the server's to log, by kind and code alone: the SDK must write nothing of its own.
-const written = vi.fn();
-beforeEach(() => {
-  for (const level of ["log", "warn", "error", "info", "debug"] as const)
-    vi.spyOn(console, level).mockImplementation(written);
-});
-afterEach(() => {
-  expect(written).not.toHaveBeenCalled();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
+expectSilence();
 
 const agents: Record<"anthropic" | "openai-compatible", AgentConfig> = {
   anthropic: { provider: "anthropic", model: "claude-opus-5-6", apiKey: "made-up-key" },
@@ -42,6 +32,27 @@ describe("what went wrong", () => {
     [429, claudeSays("rate_limit_error", "slow down"), "busy"],
     [529, claudeSays("overloaded_error", "Overloaded"), "busy"],
     [503, claudeSays("api_error", "unavailable"), "busy"],
+    [
+      400,
+      claudeSays(
+        "invalid_request_error",
+        "You have reached your specified API usage limits. You will regain access on 2030-01-01.",
+      ),
+      "credit",
+    ],
+    [400, claudeSays("invalid_request_error", "You have reached your specified workspace API usage limits."), "credit"],
+    [
+      429,
+      {
+        type: "error",
+        error: {
+          type: "rate_limit_error",
+          message: "You have reached your API usage limits.",
+          details: { error_code: "enforced_spend_limit_reached" },
+        },
+      },
+      "credit",
+    ],
     [413, claudeSays("request_too_large", "Request exceeds the maximum size"), "too-long"],
     [400, claudeSays("invalid_request_error", "prompt is too long: 1000001 tokens > 1000000 maximum"), "too-long"],
     [404, claudeSays("not_found_error", "model: no-such-model"), "failed"],
@@ -96,6 +107,23 @@ describe("what went wrong", () => {
     fakeFetch(openai([{ content: "Half" }], { error }));
 
     expect((await failing("openai-compatible"))?.kind).toBe(kind);
+  });
+
+  it.each(["anthropic", "openai-compatible"] as const)("is tried once more, and no more, by %s", async (provider) => {
+    const sent = fakeFetch(status(529, claudeSays("overloaded_error", "Overloaded")));
+
+    await failing(provider);
+
+    expect(sent).toHaveLength(2);
+  });
+
+  it.each([
+    ["anthropic", claude([{ text: "Half" }], { ending: "drop" })],
+    ["openai-compatible", openai([{ content: "Half" }], { ending: "drop" })],
+  ] as const)("is a cut off answer when %s's connection is lost in the middle of it", async (provider, reply) => {
+    fakeFetch(reply);
+
+    expect(await failing(provider)).toEqual({ kind: "failed", code: "cut-off" });
   });
 
   it("is a refusal when the answer ends as one", async () => {

@@ -15,7 +15,7 @@ export type ScriptedPiece =
   | { text: string | (string | Wait)[] }
   | { call: string; input: unknown }
   | { usage: { in: number; out: number } }
-  | { finish: "content-filter" | "length"; raw?: string }
+  | { finish: "content-filter" | "length" | "error" | "other"; raw?: string }
   | { error: unknown };
 
 /** What the language model says to one request. */
@@ -37,7 +37,9 @@ async function* parts(
   signal?: AbortSignal,
 ): AsyncGenerator<LanguageModelV4StreamPart> {
   let usage = { in: 10, out: 5 };
-  let finish: { finish: "content-filter" | "length" | "stop" | "tool-calls"; raw?: string } = { finish: "stop" };
+  let finish: { finish: "content-filter" | "length" | "error" | "other" | "stop" | "tool-calls"; raw?: string } = {
+    finish: "stop",
+  };
   let failed = false;
   yield { type: "stream-start", warnings: [] };
 

@@ -235,6 +235,7 @@ describe("converse and readAnswer", () => {
       { finish: "length" as const, raw: "model_context_window_exceeded" },
       { kind: "too-long" },
     ],
+    ["an end as an error", { finish: "error" as const }, { kind: "failed" }],
   ])("fails %s after giving what came", async (_, finish, failure) => {
     const agent = scriptedAgent([[{ text: "I cannot" }, finish]]);
     const failures: Failure[] = [];
@@ -244,6 +245,13 @@ describe("converse and readAnswer", () => {
     expect(last?.parts).toEqual([{ type: "text", text: "I cannot" }]);
     expect((error as AnswerFailed).failure).toEqual(failure);
     expect(failures).toEqual([failure]);
+  });
+
+  // Servers have their own words for having finished, such as "eos": the answer did finish.
+  it("takes an end for a reason it does not know as a whole answer", async () => {
+    const agent = scriptedAgent([[{ text: "Done." }, { finish: "other" }]]);
+
+    expect((await read(await ask(agent))).error).toBeUndefined();
   });
 
   it("reports a failure once, and logs nothing that was said", async () => {

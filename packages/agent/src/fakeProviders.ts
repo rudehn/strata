@@ -26,15 +26,24 @@ export function fakeFetch(...replies: Reply[]): Sent[] {
   return sent;
 }
 
-/** An event stream of these events, which then ends, or with `hang` stays open until the request is aborted. */
-function events(frames: string[], hang: boolean): Reply {
+/**
+ * How a stream ends other than by its provider's end signal: it stays open until the request is aborted, it closes, or
+ * the connection is lost.
+ */
+type Ending = "hang" | "early" | "drop";
+
+function events(frames: string[], ending?: Ending): Reply {
   return (signal) => {
     const encoder = new TextEncoder();
+    let next = 0;
     const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        for (const frame of frames) controller.enqueue(encoder.encode(frame));
-        if (!hang) controller.close();
-        else signal?.addEventListener("abort", () => controller.error(signal.reason));
+      // One frame at a time, so that all of them have been read before the connection is lost.
+      pull(controller) {
+        const frame = frames[next++];
+        if (frame !== undefined) controller.enqueue(encoder.encode(frame));
+        else if (ending === "drop") controller.error(new TypeError("terminated"));
+        else if (ending !== "hang") controller.close();
+        else return new Promise<void>(() => signal?.addEventListener("abort", () => controller.error(signal.reason)));
       },
     });
     return new Response(body, { headers: { "content-type": "text/event-stream" } });
@@ -56,12 +65,12 @@ const claudeEvent = (data: { type: string } & Record<string, unknown>) =>
   `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`;
 
 /**
- * An answer as Anthropic streams it. With `hang`, the last block is not closed and the answer never ends; a block of
- * thinking is closed only with its signature.
+ * An answer as Anthropic streams it. With an `ending`, the answer's end is left out, and so is the end of a last block
+ * of text or thinking; a block of thinking is closed only with its signature.
  */
 export function claude(
   blocks: Block[],
-  options: { hang?: boolean; error?: { type: string; message: string } } = {},
+  options: { ending?: Ending; error?: { type: string; message: string } } = {},
 ): Reply {
   const frames = [
     claudeEvent({
@@ -81,7 +90,7 @@ export function claude(
     const delta = (change: object) => frames.push(claudeEvent({ type: "content_block_delta", index, delta: change }));
     const open = (content_block: object) =>
       frames.push(claudeEvent({ type: "content_block_start", index, content_block }));
-    const last = index === blocks.length - 1 && options.hang === true;
+    const last = index === blocks.length - 1 && options.ending !== undefined && !("tool" in block);
     if ("thinking" in block) {
       open({ type: "thinking", thinking: "", signature: "" });
       delta({ type: "thinking_delta", thinking: block.thinking });
@@ -96,23 +105,28 @@ export function claude(
     if (!last) frames.push(claudeEvent({ type: "content_block_stop", index }));
   });
   if (options.error) frames.push(claudeEvent({ type: "error", error: options.error }));
-  else if (!options.hang) {
+  else if (!options.ending) {
     const stop = blocks.some((block) => "tool" in block) ? "tool_use" : "end_turn";
     frames.push(
       claudeEvent({ type: "message_delta", delta: { stop_reason: stop }, usage: { output_tokens: 5 } }),
       claudeEvent({ type: "message_stop" }),
     );
   }
-  return events(frames, options.hang === true);
+  return events(frames, options.ending);
 }
 
 const openaiEvent = (data: unknown) => `data: ${JSON.stringify(data)}\n\n`;
 
+/** A tool call as a part of an OpenAI-compatible server's answer. */
+export const openaiCall = (index: number, id: string, name: string, args: string) => ({
+  tool_calls: [{ index, id, type: "function", function: { name, arguments: args } }],
+});
+
 /** An answer as an OpenAI-compatible server streams it. */
-export function openai(deltas: object[], options: { finish?: string; error?: object } = {}): Reply {
+export function openai(deltas: object[], options: { finish?: string; error?: object; ending?: Ending } = {}): Reply {
   const frames = deltas.map((delta) => openaiEvent({ id: "c1", choices: [{ index: 0, delta }] }));
   if (options.error) frames.push(openaiEvent({ error: options.error }));
-  else {
+  else if (!options.ending) {
     frames.push(
       openaiEvent({
         id: "c1",
@@ -122,5 +136,5 @@ export function openai(deltas: object[], options: { finish?: string; error?: obj
       "data: [DONE]\n\n",
     );
   }
-  return events(frames, false);
+  return events(frames, options.ending);
 }

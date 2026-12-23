@@ -69,13 +69,24 @@ const toolSet = (tools: readonly Tool[]): ToolSet =>
     ]),
   );
 
-/** Why an answer that ended without an error is still not a whole one. */
+/** Why an answer that the SDK ends like any other is still not a whole one. */
 function cutShort(part: Extract<TextStreamPart<ToolSet>, { type: "finish" }>): Failure | undefined {
-  if (part.finishReason === "content-filter") return { kind: "refused" };
-  if (part.finishReason !== "length") return undefined;
-  return part.rawFinishReason === "model_context_window_exceeded"
-    ? { kind: "too-long" }
-    : { kind: "failed", code: "length" };
+  switch (part.finishReason) {
+    case "content-filter":
+      return { kind: "refused" };
+    case "length":
+      return part.rawFinishReason === "model_context_window_exceeded"
+        ? { kind: "too-long" }
+        : { kind: "failed", code: "length" };
+    // The stream closed before the provider said it was over.
+    case "interrupted":
+      return { kind: "failed", code: "cut-off" };
+    case "error":
+      return { kind: "failed" };
+    // "other" is a reason of the server's own, such as "eos": the answer did finish, so it is taken as whole.
+    default:
+      return undefined;
+  }
 }
 
 export function agentFor(setup: Setup, { maxRounds = MAX_ROUNDS }: { maxRounds?: number } = {}): Agent {
@@ -86,14 +97,14 @@ export function agentFor(setup: Setup, { maxRounds = MAX_ROUNDS }: { maxRounds?:
       const history = await modelMessages(messages, (note) => options.noteText(note));
       const offered = toolSet(tools);
 
-      let failed = false;
-      /** Reports the first failure, and gives it as the text of the stream's error. */
+      let first: Failure | undefined;
+      /** Reports the first failure, and gives it as the text of the stream's error, also for any that follow it. */
       const fail = (failure: Failure) => {
-        if (!failed && !signal.aborted) {
-          failed = true;
-          options.onFailure(failure);
+        if (!first) {
+          first = failure;
+          if (!signal.aborted) options.onFailure(failure);
         }
-        return JSON.stringify(failure);
+        return JSON.stringify(first);
       };
       const onError = (error: unknown) => fail(failureOf(error));
 
@@ -135,6 +146,8 @@ export function agentFor(setup: Setup, { maxRounds = MAX_ROUNDS }: { maxRounds?:
             tools: offered,
             stopWhen: isStepCount(maxRounds),
             abortSignal: signal,
+            // Each retry may wait as long as the provider asks, up to a minute, with nothing to show meanwhile.
+            maxRetries: 1,
             ...(setup.providerOptions && { providerOptions: setup.providerOptions }),
             // Left to itself the SDK logs a failed request whole. The stream below reports it.
             onError: () => {},

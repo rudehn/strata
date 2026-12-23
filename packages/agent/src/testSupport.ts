@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, expect, vi } from "vitest";
 import { z } from "zod";
 import { readAnswer, userMessage } from "./client.ts";
 import type { Failure, Message } from "./client.ts";
@@ -64,4 +65,24 @@ export function gate(): { wait: Promise<void>; open: () => void } {
   let open = () => {};
   const wait = new Promise<void>((resolve) => (open = resolve));
   return { wait, open };
+}
+
+/**
+ * Holds the tests of a file to writing nothing: the SDK warns through the process about what it drops, and would log a
+ * failed request whole on the console.
+ */
+export function expectSilence(): void {
+  const written = vi.fn();
+  beforeEach(() => {
+    written.mockClear();
+    for (const level of ["log", "warn", "error", "info", "debug"] as const) {
+      vi.spyOn(console, level).mockImplementation(written);
+    }
+    vi.spyOn(process, "emitWarning").mockImplementation(written);
+  });
+  afterEach(() => {
+    expect(written).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 }

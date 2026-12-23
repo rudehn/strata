@@ -51,7 +51,7 @@ describe("the request to Anthropic", () => {
   });
 
   it("is ended when the signal stops the answer", async () => {
-    const sent = fakeFetch(claude([{ text: "Half" }], { hang: true }));
+    const sent = fakeFetch(claude([{ text: "Half" }], { ending: "hang" }));
     const stop = new AbortController();
 
     await read(await ask(createAgent(anthropic), { signal: stop.signal }), {
