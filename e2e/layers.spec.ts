@@ -89,6 +89,37 @@ test.describe("what a layer shows", () => {
     await expect(cards(page)).toHaveCount(4);
   });
 
+  test("no line of many to one node runs over a stand-in", async ({ page, seed }) => {
+    const [room, hub] = [randomUUID(), randomUUID()];
+    const outside = (count: number, stem: string, join: (id: string) => Operation) =>
+      Array.from({ length: count }, (_, n) => {
+        const id = randomUUID();
+        return [node(id, `${stem} ${n + 1}`, 0, 0), join(id)];
+      }).flat();
+    await openRack(page, seed, room, [
+      node(room, "Room", 0, 0),
+      node(hub, "Hub", 0, 0, room),
+      ...outside(9, "Sensor", (id) => edge(id, hub, "reports")),
+      ...outside(12, "Screen", (id) => edge(hub, id, "drives")),
+    ]);
+    await expect(cards(page)).toHaveCount(22);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(21);
+
+    const crossed = await page.locator(".react-flow").evaluate((flow) => {
+      const standIns = [...flow.querySelectorAll(".react-flow__node-standIn")].map((it) => it.getBoundingClientRect());
+      return [...flow.querySelectorAll<SVGPathElement>(".react-flow__edge-path")].flatMap((path) => {
+        const points = Array.from({ length: 501 }, (_, n) =>
+          path.getPointAtLength((path.getTotalLength() * n) / 500).matrixTransform(path.getScreenCTM()!),
+        );
+        // A line starts on the border of its own card, so what counts is being inside one by more than a pixel.
+        return standIns.filter((card) =>
+          points.some((p) => p.x > card.left + 1 && p.x < card.right - 1 && p.y > card.top + 1 && p.y < card.bottom - 1),
+        );
+      }).length;
+    });
+    expect(crossed).toBe(0);
+  });
+
   test("a stand-in cannot be selected, moved or deleted", async ({ page, seed }) => {
     const model = await openRack(page, seed, ID.server);
     const laptop = card(page, "Laptop, outside Server");
