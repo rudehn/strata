@@ -126,6 +126,44 @@ describe("EditorPage", () => {
     expect(document.title).toBe("Strata");
   });
 
+  describe("the choice of hidden connection types", () => {
+    const KEY = `strata:hidden-types:${MODEL}`;
+    afterEach(() => localStorage.removeItem(KEY));
+
+    /** Opens a model, hides a type, and has the model go. */
+    async function goneWhileOpen(trash: Parameters<typeof fakeServer>[0][string]) {
+      fakeServer({ [`GET ${PATH}`]: [{ body: model }, notFound], "GET /api/trash": trash });
+      show(`/models/${MODEL}`);
+      await screen.findByRole("button", { name: "Add node" });
+      localStorage.setItem(KEY, '["power"]');
+      window.dispatchEvent(new Event("focus"));
+    }
+
+    it("is kept while the model is in the trash, to be there once it is restored", async () => {
+      await goneWhileOpen({ body: [inTrash] });
+
+      await screen.findByRole("heading", { name: "This model is in the trash" });
+
+      expect(localStorage.getItem(KEY)).toBe('["power"]');
+    });
+
+    it("is kept when the trash cannot be read, as the model may be in it", async () => {
+      await goneWhileOpen({ status: 500, body: { error: { code: "internal", message: "It broke." } } });
+
+      await screen.findByRole("heading", { name: "There is no such model" });
+
+      expect(localStorage.getItem(KEY)).toBe('["power"]');
+    });
+
+    it("is cleared once the trash says that it does not have the model", async () => {
+      await goneWhileOpen({ body: [] });
+
+      await screen.findByRole("heading", { name: "There is no such model" });
+
+      await vi.waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
+    });
+  });
+
   it("gives a page that does not exist a title of its own", async () => {
     show("/nowhere");
 

@@ -57,10 +57,13 @@ export function EditorPage() {
 /** In place of a model that the server does not give. It says that the trash has it only once the trash says so. */
 function NoModel({ id, notice }: { id: string; notice?: string }) {
   const trash = useLoad(api.listTrash);
-  // There is nothing left to have a view of.
-  useEffect(() => hiddenTypes(id).getState().showAll(), [id]);
-  if (trash.loading && !trash.data) return <Loading />;
   const trashed = trash.data?.some((model) => model.id === id.toLowerCase());
+  // Only once the model is known to be gone for good is there nothing left to have a view of. One in the trash may be
+  // restored, and one that the trash could not be asked about may be in it.
+  useEffect(() => {
+    if (trashed === false) hiddenTypes(id).getState().showAll();
+  }, [id, trashed]);
+  if (trash.loading && !trash.data) return <Loading />;
   return (
     <div className="px-4 py-8 sm:px-6">
       {trashed ? (
