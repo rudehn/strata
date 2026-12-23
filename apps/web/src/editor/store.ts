@@ -8,7 +8,7 @@ import { randomId } from "../lib/randomId.ts";
 import { fits } from "./batchSize.ts";
 import { showChanged } from "./hiddenTypes.ts";
 import { graphOf, keepIdentity, pruned } from "./graph.ts";
-import { isDeleted, lostMessage, mayBeDone, stillLost } from "./lostMessage.ts";
+import { isDeleted, lostMessage } from "./lostMessage.ts";
 import type { Refused } from "./lostMessage.ts";
 import { createSaver, retryDelay } from "./saver.ts";
 import type { SaveState } from "./saver.ts";
@@ -319,18 +319,13 @@ export function createEditorStore(
     void catchUp();
   }
 
-  /**
-   * Says in one message what was lost, once no more can follow it or the rest has to wait, and once it is known whether
-   * what was to be deleted is there at all.
-   */
+  /** Says in one message what was lost, once no more can follow it or the rest has to wait. */
   function tell(): void {
     if (untold.length === 0) return;
     if (saver.state === "saving" && saver.batches().some((batch) => awaited.has(batch))) return;
-    // A model that has itself been deleted is not going to be read.
-    if (stale && !gone && untold.some(mayBeDone)) return;
-    const lost = stillLost(untold, server);
+    const message = lostMessage(untold, never);
     untold = [];
-    if (lost.length > 0) notify(lostMessage(lost, never));
+    notify(message);
   }
 
   async function load(): Promise<void> {
@@ -340,7 +335,6 @@ export function createEditorStore(
       throw new ApiError(200, "unexpected", "The server gave an unexpected answer.");
     }
     take(model, known);
-    tell();
   }
 
   async function refresh(): Promise<void> {

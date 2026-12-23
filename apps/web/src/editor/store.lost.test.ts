@@ -2,7 +2,7 @@
 import type { Operation } from "@strata/core";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client.ts";
-import { addEdge, addNode, describeAs, id, open, rename, seed, server, settle } from "./storeTesting.ts";
+import { addNode, describeAs, id, open, rename, seed, server, settle } from "./storeTesting.ts";
 
 const remove = (n: number): Operation => ({ op: "removeNode", id: id(n) });
 const tooLarge = () => new ApiError(413, "too-large", "Too large.");
@@ -403,98 +403,5 @@ describe("what is asked for", () => {
     await settle();
 
     expect(heard).toEqual([0, 0, 0, 0]);
-  });
-});
-
-describe("a deletion the server refuses because it was already done", () => {
-  const removeConnection = (n: number): Operation => ({ op: "removeEdge", id: id(n) });
-
-  /** Edits made offline, met on the way back by what another tab did. */
-  async function meet(edits: Operation[], elsewhere: Operation[]) {
-    const a = open();
-    a.tab.offline = true;
-    a.state.edit("Delete", edits);
-    await settle();
-    seed(...elsewhere);
-    await reconnect(a);
-    expectSame(a);
-    return a;
-  }
-
-  it("is not told of as lost", async () => {
-    seed(addNode(1), addNode(2));
-
-    const a = await meet([remove(1)], [remove(1)]);
-
-    expect(a.notices).toEqual([]);
-    expect(a.state.canUndo).toBe(false);
-  });
-
-  it("is not either when all it was to remove has gone, contents and connections too", async () => {
-    // 1 holds 3; 2 is joined to 4.
-    seed(addNode(1), addNode(2), addNode(3, { parentId: id(1) }), addNode(4), addEdge(10, 2, 4));
-
-    const a = await meet([removeConnection(10), remove(1)], [remove(1), removeConnection(10)]);
-
-    expect(a.notices).toEqual([]);
-  });
-
-  it("is told of when some of what it was to remove is still there", async () => {
-    seed(addNode(1), addNode(2));
-
-    const a = await meet([remove(1), remove(2)], [remove(1)]);
-
-    expect(a.notices).toEqual(["Something a change was about has been deleted. This change was not saved: “Delete”."]);
-    expect(a.name(2)).toBe("Node 2");
-  });
-
-  it("is told of when what was inside has been moved out, and so is still there", async () => {
-    seed(addNode(1), addNode(2, { parentId: id(1) }));
-
-    const a = await meet([remove(1)], [{ op: "updateNode", id: id(2), set: { parentId: null } }, remove(1)]);
-
-    expect(a.notices).toHaveLength(1);
-    expect(a.name(2)).toBe("Node 2");
-  });
-
-  it("is told of when it was to do something else as well", async () => {
-    seed(addNode(1), addNode(2));
-
-    const a = await meet([remove(1), rename(2, "Two")], [remove(1)]);
-
-    expect(a.notices).toHaveLength(1);
-  });
-
-  it("is told of when it was refused for another reason", async () => {
-    seed(addNode(1));
-    const a = open();
-    a.tab.condemn = tooLarge();
-    a.tab.offline = true;
-    a.state.edit("Delete", [remove(1)]);
-    await settle();
-    seed(remove(1));
-
-    await reconnect(a);
-
-    expect(a.notices).toEqual(["A change was too large to save. This change was not saved: “Delete”."]);
-  });
-
-  it("waits for the model to be read, and leaves the others their message", async () => {
-    seed(addNode(1), addNode(2), addNode(3));
-    const a = open();
-    a.tab.offline = true;
-    a.state.edit("Delete one", [remove(1)]);
-    a.state.edit("Rename two", [rename(2, "Two")]);
-    await settle();
-    seed(remove(1), remove(2));
-    a.tab.failReads = true;
-
-    await reconnect(a);
-    expect(a.notices).toEqual([]);
-    a.tab.failReads = false;
-    await settle(60_000);
-
-    expect(a.notices).toEqual(["Something a change was about has been deleted. This change was not saved: “Rename two”."]);
-    expectSame(a);
   });
 });

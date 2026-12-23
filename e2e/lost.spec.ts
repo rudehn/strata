@@ -52,30 +52,6 @@ test("an edit of a node deleted elsewhere is the only one lost", async ({ page, 
   expect(names(await seed.read(id))).toEqual(["Desk", "Scanner"]);
 });
 
-test("deleting what was already deleted elsewhere is not lost work", async ({ page, seed, context, problems }) => {
-  problems.allow(/ERR_INTERNET_DISCONNECTED|422/);
-  const [gone, other] = [randomUUID(), randomUUID()];
-  const id = await openRack(page, seed, undefined, [node(gone, "Printer", 0, 0), node(other, "Other", 320, 0)]);
-
-  await context.setOffline(true);
-  await card(page, "Printer").click();
-  await page.keyboard.press("Delete");
-  await expect(card(page, "Printer")).toHaveCount(0);
-  // Saved after it, so that once this is, the deletion has been answered.
-  await rename(page, "Other", "Scanner");
-  await seed.change(id, [{ op: "removeNode", id: gone }]);
-  const read = page.waitForResponse((response) => response.url().endsWith(`/api/models/${id}`) && response.request().method() === "GET");
-  await context.setOffline(false);
-
-  await read;
-  await expect(status(page)).toHaveText("Saved");
-  await expect(card(page, "Scanner")).toBeVisible();
-  // Time for what follows the read of the model, which is what would tell of a loss.
-  await page.waitForTimeout(500);
-  await expect(lost(page)).toHaveCount(0);
-  expect(names(await seed.read(id))).toEqual(["Scanner"]);
-});
-
 test("an undo that cannot be done takes only the edit that needs it", async ({ page, seed, context, problems }) => {
   problems.allow(/ERR_INTERNET_DISCONNECTED|409|422/);
   const [shelf, disk, other] = [randomUUID(), randomUUID(), randomUUID()];
