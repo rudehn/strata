@@ -111,7 +111,7 @@ test("connections drawn as one line count and show only those not hidden", async
   await toggle(page, "cabling");
 
   await expect(combined(page, 2, "Router to Rack")).toHaveCount(0);
-  await expect(connection(page, "Router to Rack: uplink")).toHaveCount(1);
+  await expect(connection(page, "Router to Switch inside Rack: uplink")).toHaveCount(1);
   await named(page, "uplink").click();
   await expect(panel(page).getByRole("textbox", { name: "Name" })).toHaveValue("uplink");
 });
@@ -167,7 +167,7 @@ test("the deletion question says how many of the connections that go are hidden,
 
   // It comes back with its node, hidden as it was. The one of no type that went with it is drawn again.
   await expect(card(page, "Backup")).toHaveCount(1);
-  await expect(connection(page, "Rack to Backup: dumps")).toHaveCount(1);
+  await expect(connection(page, "Database inside Rack to Backup: dumps")).toHaveCount(1);
   await expect(connection(page, "Backup to Router: feeds")).toHaveCount(0);
   await expect(button(page)).toHaveAccessibleName("Connections, some hidden");
 
@@ -175,7 +175,7 @@ test("the deletion question says how many of the connections that go are hidden,
   await expect(card(page, "Backup")).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+z");
 
-  await expect(connection(page, "Rack to Backup: dumps")).toHaveCount(1);
+  await expect(connection(page, "Database inside Rack to Backup: dumps")).toHaveCount(1);
   await expect(connection(page, "Backup to Router: feeds")).toHaveCount(0);
   await expect(button(page)).toHaveAccessibleName("Connections, some hidden");
 });
@@ -241,7 +241,7 @@ test("making one of a hidden type shows that type again, as does changing the se
   await page.keyboard.press("Enter");
 
   await expect(connection(page, "Laptop to Backup")).toHaveCount(1);
-  await expect(connection(page, "Rack to Backup: dumps")).toHaveCount(1);
+  await expect(connection(page, "Database inside Rack to Backup: dumps")).toHaveCount(1);
   await expect(button(page)).toHaveAccessibleName("Connections");
 
   await toggle(page, "cabling");

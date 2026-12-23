@@ -166,7 +166,12 @@ export function linesOf(graph: Graph, view: LayerView, selection: Selection): Li
     const name = several ? `${edges.length} connections` : first.name;
     const offset = offsets.get(id)!;
     const selected = isSelected(line, selection);
-    const ends = `${nameOf(graph.nodes.get(sourceId))} to ${nameOf(graph.nodes.get(targetId))}`;
+    // One that ends deeper than a card says where, or it would be called as that card's own is. Several say how many.
+    const end = (card: string, real: string) => {
+      const name = nameOf(graph.nodes.get(card));
+      return several || real === card ? name : `${nameOf(graph.nodes.get(real))} inside ${name}`;
+    };
+    const ends = `${end(sourceId, first.sourceId)} to ${end(targetId, first.targetId)}`;
     const ariaLabel = several ? `${name} from ${ends}` : `Connection from ${ends}${name ? `: ${name}` : ""}`;
     const last = lines.get(first);
     if (

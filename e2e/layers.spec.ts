@@ -35,6 +35,16 @@ async function clickLine(line: Locator): Promise<void> {
 }
 
 test.describe("what a layer shows", () => {
+  test("a connection that ends deeper than its card says where, apart from the card's own", async ({ page, seed }) => {
+    // The rack's Router reaches the Switch inside the Rack. This one is the Rack's own.
+    await openRack(page, seed, undefined, [...RACK, edge(ID.router, ID.rack)]);
+    const named = (name: string) => page.getByRole("group", { name, exact: true });
+
+    await expect(named("Connection from Router to Rack")).toHaveCount(1);
+    await expect(named("Connection from Router to Switch inside Rack: uplink")).toHaveCount(1);
+    await expect(named("Connection from Database inside Rack to Backup: dumps")).toHaveCount(1);
+  });
+
   test("the count of what is inside is at the right of a card, where it cannot be read as a type", async ({ page, seed }) => {
     await openRack(page, seed);
     const rack = card(page, "Rack, 2 inside");
@@ -52,8 +62,8 @@ test.describe("what a layer shows", () => {
     await expect(card(page, "Laptop")).not.toContainText("inside");
     await expect(combined(page, 2, "Laptop to Rack")).toBeVisible();
     // One on its own keeps its name.
-    await expect(connection(page, "Router to Rack: uplink")).toBeVisible();
-    await expect(connection(page, "Rack to Backup: dumps")).toBeAttached();
+    await expect(connection(page, "Router to Switch inside Rack: uplink")).toBeVisible();
+    await expect(connection(page, "Database inside Rack to Backup: dumps")).toBeAttached();
     await expect(page.locator(".react-flow__edge")).toHaveCount(3);
   });
 
@@ -235,7 +245,7 @@ test.describe("combined connections", () => {
   test("one connection to a deeper node is that connection, to name and delete", async ({ page, seed }) => {
     const model = await openRack(page, seed);
 
-    await connection(page, "Router to Rack: uplink").focus();
+    await connection(page, "Router to Switch inside Rack: uplink").focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
     const panel = page.getByRole("complementary", { name: "Connection" });
@@ -243,7 +253,7 @@ test.describe("combined connections", () => {
     await page.keyboard.type("cable");
     await page.keyboard.press("Enter");
 
-    await expect(connection(page, "Router to Rack: cable")).toBeVisible();
+    await expect(connection(page, "Router to Switch inside Rack: cable")).toBeVisible();
     await expect.poll(async () => (await seed.read(model)).edges.filter(({ name }) => name === "cable")).toHaveLength(1);
   });
 });
