@@ -41,20 +41,28 @@ function useListed({ exclude, top }: Pick<NodePickerProps, "exclude" | "top">, t
   const { store } = useEditor();
   const graph = useStore(store, (state) => state.graph);
   const choices = useMemo(() => choicesOf(graph), [graph]);
-  const [listed, setListed] = useState({ choices, text: "", items: [] as Item[], more: 0, fresh: true });
+  const [listed, setListed] = useState({ choices, text: "", items: [] as Item[], more: 0, fresh: true, dropped: false });
   if (listed.fresh || listed.choices !== choices || listed.text !== text) {
     const { found, total } = matching(choices, text, exclude, SHOWN);
     const items: Item[] = found.map(({ node, name, place }) => ({ layer: node.id, name, place, type: node.type }));
     if (top && TOP.toLowerCase().includes(text.trim().toLowerCase())) items.unshift({ layer: null, name: TOP });
+    const changedElsewhere = !listed.fresh && listed.text === text;
+    const has = (list: readonly Item[]) => list.some(({ layer }) => layer === held);
     setListed({
       choices,
       text,
-      items: !listed.fresh && listed.text === text ? keptInPlace(listed.items, items, held) : items,
+      items: changedElsewhere ? keptInPlace(listed.items, items, held) : items,
       more: total - found.length,
       fresh: false,
+      dropped: changedElsewhere && has(listed.items) && !has(items),
     });
   }
-  return listed;
+  // The highlight holds a place in the list, which another node would now be in. An empty list for one drawing, which
+  // is never seen, lets go of it: the person then says which, by typing or by an arrow.
+  useLayoutEffect(() => {
+    if (listed.dropped) setListed((now) => ({ ...now, dropped: false }));
+  }, [listed.dropped]);
+  return { items: listed.dropped ? [] : listed.items, more: listed.more };
 }
 
 export function NodePicker({ exclude, top, onPick, field }: NodePickerProps) {
@@ -69,7 +77,7 @@ export function NodePicker({ exclude, top, onPick, field }: NodePickerProps) {
       inline
       open
       autoHighlight
-      onItemHighlighted={(item) => item && setHeld(item.layer)}
+      onItemHighlighted={(item) => setHeld(item?.layer)}
       items={items}
       // What is listed is what was found.
       filter={null}

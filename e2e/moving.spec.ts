@@ -521,3 +521,34 @@ test.describe("more than can be saved at once", () => {
     await expect(cards(page)).toHaveCount(2);
   });
 });
+
+test("Enter takes nothing once the highlighted node has been deleted elsewhere", async ({ page, seed }) => {
+  const disks = [1, 2, 3].map(() => randomUUID());
+  const model = await openRack(page, seed, undefined, [...RACK, ...disks.map((id, n) => node(id, `Disk ${n + 1}`, n * 240, 400))]);
+  for (const key of ["m", "c"]) {
+    await card(page, "Router").click();
+    await page.keyboard.press(key);
+    await page.getByRole("combobox").fill("disk");
+    await page.keyboard.press("ArrowDown");
+    const second = page.getByRole("option", { name: /^Disk 2/ });
+    await expect(second).toHaveAttribute("data-highlighted");
+    const { revision } = await seed.read(model);
+
+    await seed.change(model, [{ op: "removeNode", id: disks[1]! }]);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(second).toHaveCount(0);
+
+    await expect(page.locator("[role=option][data-highlighted]")).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    expect((await seed.read(model)).revision).toBe(revision + 1);
+    // Chosen again, by an arrow.
+    await page.keyboard.press("ArrowDown");
+    await expect(page.locator("[role=option][data-highlighted]")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await seed.change(model, [node(disks[1]!, "Disk 2", 240, 400)]);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(card(page, "Disk 2")).toBeVisible();
+  }
+});
