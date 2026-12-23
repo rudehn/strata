@@ -353,7 +353,8 @@ test.describe("duplicating", () => {
     await expect(page.locator(".react-flow__node.selected:focus")).toHaveCount(1);
 
     await card(page, "Laptop").click();
-    await card(page, "Backup").click({ modifiers: ["Shift"] });
+    // Not the Backup, which the panel has left beyond the canvas's edge.
+    await card(page, "Rack, 2 inside").click({ modifiers: ["Shift"] });
     await panel(page).getByRole("button", { name: "Duplicate" }).click();
     await expect(cards(page)).toHaveCount(7);
     await expect(selected(page)).toHaveCount(2);
