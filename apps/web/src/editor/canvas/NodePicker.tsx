@@ -5,6 +5,8 @@ import type { GraphNode, LayerId } from "@strata/core";
 import { useLayoutEffect, useMemo, useState } from "react";
 import type { RefObject } from "react";
 import { useStore } from "zustand";
+import { keptInPlace } from "../keptInPlace.ts";
+import { useLetGo } from "../useLetGo.ts";
 import { marksOf } from "./lookalikes.ts";
 import { choicesOf, matching } from "./matching.ts";
 import { useEditor } from "./ui.ts";
@@ -29,16 +31,6 @@ interface NodePickerProps {
   source?: string;
   onPick: (layer: LayerId) => void;
   field?: RefObject<HTMLInputElement | null>;
-}
-
-/** What is listed, with the one in hand where it was: a change made elsewhere must not move what is being chosen. */
-function keptInPlace(before: readonly Item[], now: Item[], held: LayerId | undefined): Item[] {
-  const was = before.findIndex(({ layer }) => layer === held);
-  const is = now.findIndex(({ layer }) => layer === held);
-  if (was < 0 || is < 0) return now;
-  const kept = now.toSpliced(is, 1);
-  kept.splice(was, 0, now[is]!);
-  return kept;
 }
 
 /** Worked out as it is typed rather than after, so that Enter never takes what matched an earlier text. */
@@ -75,23 +67,18 @@ function useListed(
     }));
     if (top && TOP.toLowerCase().includes(text.trim().toLowerCase())) items.unshift({ layer: null, name: TOP });
     const changedElsewhere = !listed.fresh && listed.text === text;
-    const has = (list: readonly Item[]) => list.some(({ layer }) => layer === held);
+    const kept = changedElsewhere ? keptInPlace(listed.items, items, held, ({ layer }) => layer) : undefined;
     setListed({
       choices,
       text,
-      items: changedElsewhere ? keptInPlace(listed.items, items, held) : items,
+      items: kept?.items ?? items,
       more: total - found.length,
       marks,
       fresh: false,
-      dropped: changedElsewhere && has(listed.items) && !has(items),
+      dropped: kept?.lost ?? false,
     });
   }
-  // The highlight holds a place in the list, which another node would now be in. An empty list for one drawing, which
-  // is never seen, lets go of it: the person then says which, by typing or by an arrow.
-  useLayoutEffect(() => {
-    // Once the list has seen itself empty, and before anything is painted.
-    if (listed.dropped) queueMicrotask(() => setListed((now) => ({ ...now, dropped: false })));
-  }, [listed.dropped]);
+  useLetGo(listed.dropped, () => setListed((now) => ({ ...now, dropped: false })));
   return { items: listed.dropped ? [] : listed.items, more: listed.more };
 }
 

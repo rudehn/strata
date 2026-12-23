@@ -272,6 +272,28 @@ test("at 360 px, long names along a path are all there, and each end of a connec
   await expectWhole(page, "shelf");
 });
 
+test("Enter takes nothing once the highlighted result has been deleted elsewhere", async ({ page, seed }) => {
+  const disks = [1, 2, 3].map(() => randomUUID());
+  const model = await openRack(page, seed, undefined, [...RACK, ...disks.map((id, n) => node(id, `Disk ${n + 1}`, n * 240, 400))]);
+  await search(page, "disk");
+  await page.keyboard.press("ArrowDown");
+  const second = results(page).filter({ hasText: "Disk 2" });
+  await expect(second).toHaveAttribute("data-highlighted");
+
+  await seed.change(model, [{ op: "removeNode", id: disks[1]! }]);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(second).toHaveCount(0);
+
+  await expect(page.locator("[role=option][data-highlighted]")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toBeVisible();
+  // Chosen again, by an arrow.
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator("[role=option][data-highlighted]")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(card(page, "Disk 1")).toHaveClass(/selected/);
+});
+
 test("the highlight stays on its thing when another tab adds one before it", async ({ page, seed }) => {
   const model = await openRack(page, seed, undefined, [node(randomUUID(), "zz b", 0, 0), node(randomUUID(), "zz c", 0, 120)]);
   await search(page, "zz");

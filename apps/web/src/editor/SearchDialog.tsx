@@ -11,7 +11,9 @@ import type { Commands } from "./canvas/commands.ts";
 import { focusTarget, returnFocus } from "./canvas/focus.ts";
 import { useEditor } from "./canvas/ui.ts";
 import { excerpt } from "./excerpt.ts";
+import { keptInPlace } from "./keptInPlace.ts";
 import { whereIs } from "./layer.ts";
+import { useLetGo } from "./useLetGo.ts";
 
 const SHOWN = 50;
 
@@ -100,27 +102,18 @@ function said(text: string, listed: number, total: number): string {
   return `${listed} listed, ${total - listed} more. Type more to narrow them down.`;
 }
 
-/** What was found, with the one in hand where it was: the highlight holds a place in the list, not a thing. */
-function keptInPlace(before: readonly Found[], now: Found[], id: string | undefined): Found[] {
-  const was = before.findIndex((found) => found.id === id);
-  const is = now.findIndex((found) => found.id === id);
-  if (was < 0 || is < 0) return now;
-  const kept = now.toSpliced(is, 1);
-  kept.splice(was, 0, now[is]!);
-  return kept;
-}
-
 /** What is listed for the text as it is now. */
 function useResults(graph: Graph, text: string, highlighted: string | undefined) {
-  const [listed, setListed] = useState({ graph, text: "", found: [] as Found[], total: 0 });
+  const [listed, setListed] = useState({ graph, text: "", found: [] as Found[], total: 0, dropped: false });
   // Worked out as it is typed rather than after, so that Enter never takes a result of what was typed before.
   if (listed.graph !== graph || listed.text !== text) {
     const { found, total } = searchGraph(graph, text, SHOWN);
     // Typing starts the list afresh. A change made elsewhere must not move what is about to be chosen.
-    const kept = listed.text === text ? keptInPlace(listed.found, found, highlighted) : found;
-    setListed({ graph, text, found: kept, total });
+    const kept = listed.text === text ? keptInPlace(listed.found, found, highlighted, ({ id }) => id) : undefined;
+    setListed({ graph, text, found: kept?.items ?? found, total, dropped: kept?.lost ?? false });
   }
-  return listed;
+  useLetGo(listed.dropped, () => setListed((now) => ({ ...now, dropped: false })));
+  return { found: listed.dropped ? [] : listed.found, total: listed.total };
 }
 
 interface FinderProps {
@@ -145,7 +138,7 @@ function Finder({ field, onChoose }: FinderProps) {
       inline
       open
       autoHighlight
-      onItemHighlighted={(item) => item && setHighlighted(item.id)}
+      onItemHighlighted={(item) => setHighlighted(item?.id)}
       items={found}
       // What is listed is what was found.
       filter={null}
