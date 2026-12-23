@@ -70,3 +70,17 @@ test("a connection let go on a message connects nothing", async ({ page, seed })
 
   expect((await seed.read(id)).edges).toEqual([]);
 });
+
+test("the connection being drawn neither rings nor snaps to a card under a message", async ({ page, seed }) => {
+  const { at } = await drawingOntoMessage(page, seed);
+
+  await expect(page.locator(".react-flow__connection-path")).toBeAttached();
+  await expect(page.locator(".strata-target")).toHaveCount(0);
+  // The line ends at the pointer.
+  const end = await page.locator(".react-flow__connection-path").evaluate((path: SVGPathElement) => {
+    const { x, y } = path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM()!);
+    return { x, y };
+  });
+  expect(Math.hypot(end.x - at.x, end.y - at.y)).toBeLessThan(4);
+  await page.mouse.up();
+});
