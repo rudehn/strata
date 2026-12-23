@@ -134,7 +134,7 @@ test.describe("the panel's arrival", () => {
     await card(page, "Router").click();
 
     await expect(panel(page)).toBeVisible({ timeout: 250 });
-    await expect(page.locator(".strata-panel")).toHaveCSS("animation-duration", "0.2s");
+    await expect(page.locator(".strata-panel")).toHaveCSS("animation-duration", "0.1s");
     await expect(page.locator(".strata-panel")).not.toHaveCSS("animation-name", "none");
   });
 
@@ -150,9 +150,10 @@ test.describe("the panel's arrival", () => {
         fade!.currentTime = ms;
         return Number(getComputedStyle(it).opacity);
       }, ms);
-    expect(await opacityAt(100)).toBeLessThan(0.05);
-    expect(await opacityAt(150)).toBeLessThan(0.1);
-    expect(await opacityAt(320)).toBe(1);
+    // Nothing until 120 ms, then only faint for a moment more, and all there 100 ms after that.
+    expect(await opacityAt(120)).toBeLessThan(0.05);
+    expect(await opacityAt(150)).toBeLessThan(0.15);
+    expect(await opacityAt(220)).toBe(1);
   });
 
   test("it does not fade where motion is not wanted", async ({ page, seed }) => {
