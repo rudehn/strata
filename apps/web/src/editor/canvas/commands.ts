@@ -1,12 +1,13 @@
 // What can be done on the canvas, from the keyboard, the toolbar or a menu.
 import { useToast } from "@rudehn/ui";
 import { DEFAULT_NODE_SIZE } from "@strata/core";
-import type { Conflict, LayerId } from "@strata/core";
+import type { LayerId } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
 import { useNavigate } from "react-router";
 import { addNode, connect, deletionOf, moveNodes } from "../actions.ts";
 import type { Deletion, Point } from "../actions.ts";
+import { changeElsewhere } from "../elsewhere.ts";
 import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf } from "../layer.ts";
 import type { Target } from "../layer.ts";
 import { focusAfter, focusNode, show } from "./focus.ts";
@@ -14,8 +15,10 @@ import { freeSpot } from "./freeSpot.ts";
 import { SNAP } from "./elements.ts";
 import { useEditor } from "./ui.ts";
 
-const BLOCKED = "Nothing was undone, because newer changes are in the way.";
-const BLOCKED_REDO = "Nothing was redone, because newer changes are in the way.";
+const BLOCKED = {
+  undo: "Nothing was undone, because newer changes are in the way.",
+  redo: "Nothing was redone, because newer changes are in the way.",
+};
 
 export const FIT = { maxZoom: 1, padding: "10%" } as const;
 // Far enough out to see all of a model at the size limit.
@@ -98,15 +101,31 @@ export function useCommands() {
       ui.setState({ naming: id });
     }
 
-    async function reverse(change: () => Promise<Conflict[]>, blocked: string): Promise<void> {
+    async function reverse(which: "undo" | "redo"): Promise<void> {
       // Mid-drag there is nothing whole to take back yet.
       if (ui.getState().dragging) return;
       settle();
-      const conflicts = await change();
-      if (conflicts.length > 0) toast.show({ title: blocked, variant: "destructive" });
+      const { graph: before, undoLabel, redoLabel, [which]: change } = store.getState();
+      const answered = change();
+      // The change shows at once, unless it is somewhere else.
+      const elsewhere = changeElsewhere(before, store.getState().graph, layer);
+      if (elsewhere) {
+        const said = toast.show({
+          title: which === "undo" ? `Undone: ${undoLabel}` : `Redone: ${redoLabel}`,
+          action: {
+            label: "Go there",
+            onClick: () => {
+              // Left open it would keep the keyboard, which is wanted where this leads.
+              said.close();
+              goTo(elsewhere.layer, elsewhere.target);
+            },
+          },
+        });
+      }
+      if ((await answered).length > 0) toast.show({ title: BLOCKED[which], variant: "destructive" });
     }
 
-    const undo = () => reverse(store.getState().undo, BLOCKED);
+    const undo = () => reverse("undo");
 
     /** Deletes, and says so with a way back. The focus goes to a node near what went. */
     function remove({ what, operations }: Deletion): void {
@@ -258,7 +277,7 @@ export function useCommands() {
         ui.setState({ entering: true, ...(nodes.size + edges.size === 0 && { details: true }) });
       },
       undo,
-      redo: () => reverse(store.getState().redo, BLOCKED_REDO),
+      redo: () => reverse("redo"),
       fit: () => void flow.fitView({ ...FIT, duration: 200 }),
     };
   }, [store, ui, modelId, layer, memory, navigate, flow, toast]);

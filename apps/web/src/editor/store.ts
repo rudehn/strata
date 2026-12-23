@@ -29,6 +29,9 @@ export interface EditorState {
   canRedo: boolean;
   /** Stands for the change undo would take back: another one once anything else has been done. */
   latest: object | undefined;
+  /** What undo would take back, and what redo would bring back, in the words of the history. */
+  undoLabel: string | undefined;
+  redoLabel: string | undefined;
   /** The model has been deleted, and takes no edits. */
   gone: boolean;
   selection: Selection;
@@ -218,6 +221,8 @@ export function createEditorStore(
       canUndo: lastOf("undo") !== undefined,
       canRedo: lastOf("redo") !== undefined,
       latest: lastOf("undo"),
+      undoLabel: lastOf("undo")?.label,
+      redoLabel: lastOf("redo")?.label,
     });
   }
 
@@ -446,6 +451,8 @@ export function createEditorStore(
     canUndo: false,
     canRedo: false,
     latest: undefined,
+    undoLabel: undefined,
+    redoLabel: undefined,
     gone,
     selection,
     edit,

@@ -2,6 +2,7 @@
 import { layerView, pathTo } from "@strata/core";
 import type { Graph, GraphNode, LayerId, LayerView } from "@strata/core";
 import type { Viewport } from "@xyflow/react";
+import { nameOf } from "./actions.ts";
 import type { Point } from "./actions.ts";
 import type { Selection } from "./store.ts";
 
@@ -11,12 +12,28 @@ export type Target = { node: string } | { edge: string };
 /** What the editor remembers of its layers for as long as the page is open. None of it is drawn. */
 export function createMemory() {
   const viewports = new Map<LayerId, Viewport>();
+  // What each layer that has been open was inside, from the top down to itself, for when it has gone.
+  const trails = new Map<string, { id: string; name: string }[]>();
   // What the next layer opened is to have selected, and what its canvas is then to bring into view.
   let asked: { layer: LayerId; target: Target } | undefined;
   let show: Target | null | undefined;
   return {
     /** Where the nodes without a position were put. */
     places: new Map<string, Point>(),
+    /**
+     * The layer to show for the one asked for: that one, or else the nearest container of it that is left, or the top.
+     * The containers are noted while it is there.
+     */
+    standingLayer(graph: Graph, asked: LayerId): LayerId {
+      if (asked === null) return null;
+      if (graph.nodes.has(asked)) {
+        trails.set(asked, pathTo(graph, asked).map((node) => ({ id: node.id, name: nameOf(node) })));
+        return asked;
+      }
+      return trails.get(asked)?.findLast(({ id }) => graph.nodes.has(id))?.id ?? null;
+    },
+    /** What a layer that has gone was called, if it was ever seen. */
+    lostName: (layer: string) => trails.get(layer)?.at(-1)?.name,
     /** How the layer was left, if it has been. */
     viewportOf: (layer: LayerId) => viewports.get(layer),
     keepViewport(layer: LayerId, viewport: Viewport): void {

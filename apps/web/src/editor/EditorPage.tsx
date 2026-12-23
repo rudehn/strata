@@ -1,9 +1,9 @@
-import { Button } from "@rudehn/ui";
+import { Button, useToast } from "@rudehn/ui";
 import { TRASH_DAYS } from "@strata/core";
 import type { LayerId } from "@strata/core";
 import { ReactFlowProvider } from "@xyflow/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { useStore } from "zustand";
 import { api } from "../api/client.ts";
 import { LoadError } from "../lib/LoadError.tsx";
@@ -18,7 +18,9 @@ import { DeleteDialog } from "./canvas/DeleteDialog.tsx";
 import { loadLabelFont } from "./canvas/labels.ts";
 import { createUi, EditorContext, resting, useEditor } from "./canvas/ui.ts";
 import { EditorToolbar } from "./EditorToolbar.tsx";
-import { createMemory, leftBehind, selectionOf } from "./layer.ts";
+import { nameOf } from "./actions.ts";
+import { createMemory, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
+import type { Memory } from "./layer.ts";
 import { notices, say } from "./notices.ts";
 import { PropertiesPanel } from "./panel/PropertiesPanel.tsx";
 import { findEditor, openEditor } from "./store.ts";
@@ -44,7 +46,7 @@ export function EditorPage() {
     return <LoadError error={editor.error} retrying={editor.loading} onRetry={() => void editor.reload()} />;
   }
   if (!editor.data) return <Loading />;
-  return <Editor key={id} id={id} layer={node ?? null} store={editor.data} />;
+  return <Editor key={id} id={id} asked={node ?? null} store={editor.data} />;
 }
 
 /** In place of a model that the server does not give. It says that the trash has it only once the trash says so. */
@@ -67,12 +69,13 @@ function NoModel({ id, notice }: { id: string; notice?: string }) {
   );
 }
 
-function Editor({ id, layer, store }: { id: string; layer: LayerId; store: EditorStore }) {
+function Editor({ id, asked, store }: { id: string; asked: LayerId; store: EditorStore }) {
   const name = useStore(store, (state) => state.graph.name);
   const gone = useStore(store, (state) => state.gone);
   const notice = useStore(notices, (all) => all[id]);
   const [ui] = useState(createUi);
   const [memory] = useState(createMemory);
+  const layer = useStandingLayer(id, asked, store, memory);
   // A model that has gone gives up the title as well.
   useTitle(gone ? undefined : name);
   useEffect(() => store.watch(), [store]);
@@ -86,6 +89,34 @@ function Editor({ id, layer, store }: { id: string; layer: LayerId; store: Edito
       </ReactFlowProvider>
     </EditorContext>
   );
+}
+
+/** The layer on screen. When the one in the address is not there, goes to what is, and says so. */
+function useStandingLayer(id: string, asked: LayerId, store: EditorStore, memory: Memory): LayerId {
+  const layer = useStore(store, (state) => memory.standingLayer(state.graph, asked));
+  const gone = useStore(store, (state) => state.gone);
+  const navigate = useNavigate();
+  const toast = useToast();
+  // Once for each address.
+  const told = useRef<string>(undefined);
+
+  useEffect(() => {
+    if (gone || asked === null || layer === asked || told.current === asked) return;
+    told.current = asked;
+    const { graph } = store.getState();
+    const lost = memory.lostName(asked);
+    toast.show({
+      title: lost ? `“${lost}” is no longer there` : "There is no such node",
+      description: `Showing ${layer === null ? "the top of the model" : nameOf(graph.nodes.get(layer))}.`,
+    });
+    void navigate(pathOfLayer(id, layer), { replace: true });
+  }, [id, asked, layer, gone, store, memory, navigate, toast]);
+  // Come back to later, the same address is news again.
+  useEffect(() => {
+    if (layer === asked) told.current = undefined;
+  }, [layer, asked]);
+
+  return layer;
 }
 
 /**

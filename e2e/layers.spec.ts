@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import { expect, expectAccessible, test } from "./fixtures.ts";
 import { card, cards, combined, connection, edge, ID, node, openRack, RACK } from "./rack.ts";
@@ -379,7 +380,7 @@ test.describe("going in and out", () => {
   });
 
   test("a place given to a node that had none is kept through leaving and coming back", async ({ page, seed }) => {
-    const operations = [...RACK, node(ID.switch.replace(/^./, "e"), "Loose", null, null, ID.rack)];
+    const operations = [...RACK, node(randomUUID(), "Loose", null, null, ID.rack)];
     await openRack(page, seed, ID.rack, operations);
     const offset = async () => {
       const [loose, server] = [await box(card(page, "Loose")), await box(card(page, "Server, 2 inside"))];
@@ -433,9 +434,219 @@ test.describe("going in and out", () => {
 for (const colorScheme of ["light", "dark"] as const) {
   test(`a layer with stand-ins passes an accessibility check in the ${colorScheme} theme`, async ({ page, seed }) => {
     await page.emulateMedia({ colorScheme });
-    await openRack(page, seed, ID.server, [...RACK, node(ID.switch.replace(/^./, "f"), "Cache", 320, 0, ID.server), edge(ID.web, ID.database)]);
+    await openRack(page, seed, ID.server, [...RACK, node(randomUUID(), "Cache", 320, 0, ID.server), edge(ID.web, ID.database)]);
     await expect(card(page, "Laptop, outside Server")).toBeVisible();
 
     await expectAccessible(page);
   });
 }
+
+/** Has the page read the model again, as on return to the tab. */
+const look = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+test.describe("the panel", () => {
+  const panel = (page: Page) => page.getByRole("complementary");
+
+  test("Details shows the open node when nothing is selected, and the model at the top", async ({ page, seed }) => {
+    const model = await openRack(page, seed, ID.rack);
+
+    await page.getByRole("button", { name: "Details" }).click();
+    const details = page.getByRole("complementary", { name: "Node" });
+    await expect(details.getByRole("textbox", { name: "Name" })).toHaveValue("Rack");
+    await expect(details.getByRole("button", { name: /^Open/ })).toHaveCount(0);
+    await details.getByRole("textbox", { name: "Name" }).fill("Cabinet");
+    await details.getByRole("textbox", { name: "Name" }).press("Enter");
+    await expect(heading(page)).toHaveText("Cabinet");
+    await page.keyboard.press("Escape");
+    await expect(details).toHaveCount(0);
+
+    await crumbs(page).getByRole("link", { name: "Home" }).click();
+    await expect(page).toHaveURL(layer(model));
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Details" }).click();
+    await expect(page.getByRole("complementary", { name: "Model" })).toBeVisible();
+  });
+
+  test("a node has an Open button that says how many are inside", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+
+    await card(page, "Rack, 2 inside").click();
+    await panel(page).getByRole("button", { name: "Open · 2 inside" }).click();
+
+    await expect(page).toHaveURL(layer(model, ID.rack));
+    await expect(panel(page)).toHaveCount(0);
+    await card(page, "Switch").click();
+    await expect(panel(page).getByRole("button", { name: "Open", exact: true })).toBeVisible();
+  });
+
+  test("the connection list says where an end in another layer is, and goes to it", async ({ page, seed }) => {
+    const model = await openRack(page, seed, ID.server);
+
+    await card(page, "Database").click();
+    await expect(panel(page).getByRole("button", { name: "From Web app: reads" })).toBeVisible();
+    const out = panel(page).getByRole("button", { name: "To Backup, at the top: dumps" });
+    await expect(out).toContainText("at the top");
+    await expect(panel(page).getByRole("button", { name: "From Laptop, at the top: queries" })).toBeVisible();
+    await out.click();
+
+    await expect(page).toHaveURL(layer(model));
+    await expect(card(page, "Backup")).toHaveClass(/selected/);
+    await expect(card(page, "Backup")).toBeFocused();
+    await expect(panel(page).getByRole("button", { name: "From Database, in Rack / Server: dumps" })).toBeVisible();
+  });
+
+  test("a connection in the list of a combined one is gone to where it is drawn", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+    await clickLine(combined(page, 2, "Laptop to Rack"));
+
+    await panel(page).getByRole("button", { name: "From Laptop to Database: queries" }).click();
+
+    await expect(page).toHaveURL(layer(model, ID.server));
+    await expect(connection(page, "Laptop to Database: queries")).toHaveClass(/selected/);
+    await expect(page.getByRole("complementary", { name: "Connection" })).toBeVisible();
+  });
+
+  test("deleting a node says what is inside it", async ({ page, seed }) => {
+    await openRack(page, seed);
+
+    await card(page, "Rack, 2 inside").click();
+    await page.keyboard.press("Delete");
+
+    await expect(question(page)).toContainText("4 nodes inside and 5 connections go with it.");
+  });
+
+  test("a node moved elsewhere by another tab is no longer selected", async ({ page, seed }) => {
+    const model = await openRack(page, seed, ID.rack);
+    await card(page, "Switch").click();
+    await expect(panel(page)).toBeVisible();
+
+    await seed.change(model, [{ op: "updateNode", id: ID.switch, set: { parentId: null } }]);
+    await look(page);
+
+    await expect(panel(page)).toHaveCount(0);
+  });
+});
+
+test.describe("an undo or redo of something out of view", () => {
+  test("says what it did and offers to go there", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+    await card(page, "Router").click();
+    await page.keyboard.press("Enter");
+    await nameField(page).fill("Modem");
+    await nameField(page).press("Enter");
+    await card(page, "Backup").dblclick();
+    await expect(heading(page)).toHaveText("Backup");
+
+    await page.keyboard.press("ControlOrMeta+z");
+
+    await expect(page.getByText("Undone: Rename Router to Modem")).toBeVisible();
+    await page.getByRole("button", { name: "Go there" }).click();
+    await expect(page).toHaveURL(layer(model));
+    await expect(card(page, "Router")).toHaveClass(/selected/);
+    await expect(card(page, "Router")).toBeFocused();
+
+    await page.goBack();
+    await expect(heading(page)).toHaveText("Backup");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(page.getByText("Redone: Rename Router to Modem")).toBeVisible();
+    await page.getByRole("button", { name: "Go there" }).click();
+    await expect(card(page, "Modem")).toHaveClass(/selected/);
+  });
+
+  test("says nothing of one that shows", async ({ page, seed }) => {
+    await openRack(page, seed);
+    await card(page, "Router").click();
+    await page.keyboard.press("Shift+ArrowDown");
+    await expect(page.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled", "true");
+
+    await page.keyboard.press("ControlOrMeta+z");
+
+    await expect(page.getByRole("button", { name: "Redo" })).not.toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByText(/^Undone:/)).toHaveCount(0);
+  });
+});
+
+test.describe("when the open node goes", () => {
+  const gone = (page: Page, name: string) => page.getByText(`“${name}” is no longer there`);
+
+  test("deleted by another tab, the nearest container left opens, with a message", async ({ page, seed }) => {
+    const model = await openRack(page, seed, ID.server);
+
+    await seed.change(model, [{ op: "removeNode", id: ID.server }]);
+    await look(page);
+
+    await expect(page).toHaveURL(layer(model, ID.rack));
+    await expect(gone(page, "Server")).toBeVisible();
+    await expect(page.getByText("Showing Rack.")).toBeVisible();
+    await expect(card(page, "Switch")).toBeVisible();
+  });
+
+  test("with its containers, the top opens", async ({ page, seed }) => {
+    const model = await openRack(page, seed, ID.server);
+
+    await seed.change(model, [{ op: "removeNode", id: ID.rack }]);
+    await look(page);
+
+    await expect(page).toHaveURL(layer(model));
+    await expect(page.getByText("Showing the top of the model.")).toBeVisible();
+  });
+
+  test("by undoing what made it, its container opens", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+    await page.keyboard.press("n");
+    await nameField(page).press("Enter");
+    await card(page, "New node").dblclick();
+    await expect(heading(page)).toHaveText("New node");
+
+    // The naming was no change of its own, so this takes the node back.
+    await page.keyboard.press("ControlOrMeta+z");
+
+    await expect(page).toHaveURL(layer(model));
+    await expect(gone(page, "New node")).toBeVisible();
+    await expect(cards(page)).toHaveCount(4);
+  });
+
+  for (const where of ["a name on the canvas", "a field in the panel", "a drag"] as const) {
+    test(`in the middle of ${where}, nothing of it goes to another node`, async ({ page, seed }) => {
+      const model = await openRack(page, seed, ID.server);
+      if (where === "a drag") {
+        const from = await middle(card(page, "Web app"));
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(from.x + 60, from.y + 60, { steps: 5 });
+      } else {
+        await card(page, "Web app").click();
+        if (where === "a name on the canvas") await page.keyboard.press("Enter");
+        else await page.getByRole("complementary").getByRole("textbox", { name: "Description" }).click();
+        await page.keyboard.type("Half ");
+      }
+
+      await seed.change(model, [{ op: "removeNode", id: ID.server }]);
+      const { revision } = await seed.read(model);
+      await look(page);
+
+      await expect(gone(page, "Server")).toBeVisible();
+      if (where === "a drag") await page.mouse.up();
+      else {
+        await expect(page.getByText(/was not saved/)).toBeVisible();
+        // What is typed on was meant for the field, and means nothing.
+        await page.keyboard.type("nc");
+        await page.keyboard.press("Delete");
+      }
+      // The Switch, and the Router it is connected to.
+      await expect(cards(page)).toHaveCount(2);
+      await expect(page.getByRole("dialog", { name: /Connect to|Delete/ })).toHaveCount(0);
+      expect((await seed.read(model)).revision).toBe(revision);
+    });
+  }
+
+  test("an address that names no node opens the top, with a message", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+
+    await page.goto(`/models/${model}/10000000-0000-4000-8000-00000000dead`);
+
+    await expect(page).toHaveURL(layer(model));
+    await expect(page.getByText("There is no such node")).toBeVisible();
+    await expect(cards(page)).toHaveCount(4);
+  });
+});

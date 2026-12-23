@@ -1,9 +1,9 @@
 // What is selected, to read and edit: a node, a connection, a number of things, or the model itself.
 import { Button, SidePanel } from "@rudehn/ui";
-import { modelSchema, operationSchema } from "@strata/core";
-import type { Graph, GraphEdge, GraphNode, PropertyPatch } from "@strata/core";
+import { modelSchema, operationSchema, pathTo } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, LayerId, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
-import { ArrowLeft, ArrowRight, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, RefreshCw, SquareArrowOutDownRight, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
@@ -25,12 +25,14 @@ type Subject = { kind: "node" | "edge"; id: string } | { kind: "several" } | { k
 
 const TITLES = { node: "Node", edge: "Connection", several: "Selection", model: "Model" };
 
-function subjectOf({ nodes, edges }: Selection, details: boolean): Subject | null {
+/** With nothing selected, asking for details gets those of the open node, or of the model at the top. */
+function subjectOf({ nodes, edges }: Selection, details: boolean, layer: LayerId): Subject | null {
   const total = nodes.size + edges.size;
   if (total > 1) return { kind: "several" };
   for (const id of nodes) return { kind: "node", id };
   for (const id of edges) return { kind: "edge", id };
-  return details ? { kind: "model" } : null;
+  if (!details) return null;
+  return layer === null ? { kind: "model" } : { kind: "node", id: layer };
 }
 
 const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
@@ -115,14 +117,29 @@ interface EndProps {
   after?: string;
 }
 
+/** Where a node is, to say it, if that is not the layer on screen. */
+function whereIs(graph: Graph, node: GraphNode, layer: LayerId): string | undefined {
+  if (node.parentId === layer) return undefined;
+  const containers = pathTo(graph, node.id).slice(0, -1);
+  return containers.length === 0 ? "at the top" : `in ${containers.map(nameOf).join(" / ")}`;
+}
+
 /** A node at the other end of a connection, which choosing selects and brings into view. */
 function End({ node, label, icon, before, after }: EndProps) {
+  const { store, layer } = useEditor();
   const commands = useCommands();
+  const elsewhere = useStore(store, (state) => whereIs(state.graph, node, layer));
   return (
-    <Go icon={icon} label={label} onClick={() => commands.showNode(node.id)}>
+    // The label is "To Ledger: writes", and where it is comes between.
+    <Go
+      icon={icon}
+      label={elsewhere ? label.replace(nameOf(node), `${nameOf(node)}, ${elsewhere}`) : label}
+      onClick={() => commands.showNode(node.id)}
+    >
       {/* The spaces keep the words apart for whoever reads the text rather than sees it. */}
       {before && <span className="text-xs text-muted-foreground">{before} </span>}
       <span>{nameOf(node)} </span>
+      {elsewhere && <span className="text-xs text-muted-foreground">{elsewhere} </span>}
       {after && <span className="text-xs text-muted-foreground">{after}</span>}
     </Go>
   );
@@ -173,9 +190,13 @@ function Connections({ graph, node }: { graph: Graph; node: GraphNode }) {
 
 function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }) {
   const { thing, graph, change, field } = useThing(store, "node", id);
+  const { layer } = useEditor();
+  const commands = useCommands();
   const node = thing as GraphNode | undefined;
   if (!node) return null;
   const name = nameOf(node);
+  let inside = 0;
+  for (const other of graph.nodes.values()) if (other.parentId === id) inside += 1;
   return (
     <>
       <NameField value={node.name} what={`The name of ${name}`} parse={field("name", `Rename ${name}`)} />
@@ -196,6 +217,13 @@ function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
         suggestions={suggestionsFor(graph.nodes.values(), node)}
         change={(summary, properties, visit) => change(summary, { properties }, visit)}
       />
+      {/* Below the fields, so that going into the panel still starts at the name. */}
+      {id !== layer && (
+        <Button variant="outline" className="self-start" onClick={() => commands.openNode(id)}>
+          <SquareArrowOutDownRight aria-hidden="true" />
+          {inside > 0 ? `Open · ${inside} inside` : "Open"}
+        </Button>
+      )}
       <Connections graph={graph} node={node} />
     </>
   );
@@ -322,11 +350,12 @@ function Content({ children }: { children: ReactNode }) {
 }
 
 export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
-  const { ui } = useEditor();
+  const { ui, layer } = useEditor();
   const flow = useReactFlow();
   const selection = useStore(store, (state) => state.selection);
   const details = useStore(ui, (state) => state.details);
-  const subject = subjectOf(selection, details);
+  const subject = subjectOf(selection, details, layer);
+  const nothingSelected = selection.nodes.size + selection.edges.size === 0;
   const entering = useStore(ui, (state) => state.entering);
   const open = usePanelOpen(subject !== null, entering);
   const kind = subject?.kind;
@@ -364,7 +393,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
 
   function close(): void {
     back();
-    if (subject?.kind === "model") ui.setState({ details: false });
+    if (nothingSelected) ui.setState({ details: false });
     else store.getState().select({ nodes: new Set(), edges: new Set() });
   }
 
@@ -374,7 +403,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
     // The first Escape closes an open list.
     if (target.getAttribute("aria-expanded") === "true") return;
     event.preventDefault();
-    if (subject?.kind === "model") return close();
+    if (nothingSelected) return close();
     back();
   }
 

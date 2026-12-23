@@ -52,7 +52,11 @@ export function focusNode(id: string | undefined): void {
 
 /** Brings the target into view and gives it the keyboard, or the canvas when there is none. */
 export function show(flow: ReactFlowInstance, graph: Graph, layer: LayerId, target: Target | null): void {
-  if (!target) return document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
+  if (!target) {
+    // Only when the keyboard was left nowhere: it may be where what is being typed goes nowhere.
+    if (document.activeElement !== document.body) return;
+    return document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
+  }
   if ("node" in target) {
     reveal(flow, target.node, true);
     return focusNode(target.node);

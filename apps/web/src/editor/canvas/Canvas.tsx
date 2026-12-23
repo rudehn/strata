@@ -2,7 +2,7 @@ import { ContextMenu, MenuItem, MenuSeparator } from "@rudehn/ui";
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow } from "@xyflow/react";
 import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow/react";
 import { Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, TouchEvent } from "react";
 import type { LayerView } from "@strata/core";
 import { useStore } from "zustand";
@@ -128,6 +128,17 @@ export function Canvas() {
   const labels = useLabels(view, lines, boxes, moving, opening);
   const edges = useMemo(() => labelled(lines, labels), [lines, labels]);
   useShortcuts(commands, places);
+
+  // Another tab may move what is selected out of the layer, where it could be deleted without being seen.
+  useEffect(() => {
+    const { selection, select } = store.getState();
+    const nodes = [...selection.nodes].filter((id) => view.nodes.some((node) => node.id === id));
+    const drawn = new Set(view.lines.flatMap(({ edges }) => edges.map(({ id }) => id)));
+    const edges = [...selection.edges].filter((id) => drawn.has(id));
+    if (nodes.length < selection.nodes.size || edges.length < selection.edges.size) {
+      select({ nodes: new Set(nodes), edges: new Set(edges) });
+    }
+  }, [store, view]);
 
   const boxing = useRef(false);
   const gestures = useTouchGestures(commands.openTarget);
