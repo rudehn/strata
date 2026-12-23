@@ -8,13 +8,11 @@ import type { Selection } from "../store.ts";
 import { fanOut } from "./edgePaths.ts";
 import type { Rect } from "./edgePaths.ts";
 import type { Label } from "./labels.ts";
-import { placesOf, positionOf, SNAP } from "./places.ts";
+import { positionOf } from "./places.ts";
 import { STAND_IN } from "./standIns.ts";
 
 // Far enough out to see all of a model at the size limit.
 export const MIN_ZOOM = 0.02;
-
-export { placesOf, positionOf, SNAP };
 
 /** A node of the layer, or a stand-in for one outside it. */
 export type CardNode = Node<{ inside?: number }, "card" | "standIn">;

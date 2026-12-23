@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { positionOf } from "./elements.ts";
+import { positionOf } from "./places.ts";
 import type { Commands } from "./commands.ts";
 import { useEditor } from "./ui.ts";
 import type { Point } from "../actions.ts";
