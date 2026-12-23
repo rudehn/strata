@@ -37,3 +37,13 @@ export const addEdge = (n: number, source: number, target: number, fields?: Part
   op: "addEdge",
   edge: edge(n, source, target, fields),
 });
+
+/** How long the fastest of five runs takes, in milliseconds: a computer that is busy slows some of them. */
+export function quickest(run: () => void): number {
+  const times = Array.from({ length: 5 }, () => {
+    const start = Date.now();
+    run();
+    return Date.now() - start;
+  });
+  return Math.min(...times);
+}

@@ -32,13 +32,16 @@ export class GraphIndex {
   /**
    * Everything that goes when these nodes are deleted.
    * A node is listed before anything inside it, unless it was asked for itself.
+   * @param stays Nodes that are moved away first, which therefore do not go with their container.
    */
-  removalOf(nodeIds: Iterable<string>): { nodes: Set<string>; edges: Set<string> } {
+  removalOf(nodeIds: Iterable<string>, stays?: ReadonlySet<string>): { nodes: Set<string>; edges: Set<string> } {
     const nodes = new Set(nodeIds);
     const edges = new Set<string>();
     // A set's iterator also visits what is added while it runs, which walks every depth.
     for (const nodeId of nodes) {
-      for (const child of this.#contents.get(nodeId) ?? []) nodes.add(child);
+      for (const child of this.#contents.get(nodeId) ?? []) {
+        if (!stays?.has(child)) nodes.add(child);
+      }
       for (const edge of this.#edges.get(nodeId) ?? []) edges.add(edge);
     }
     return { nodes, edges };

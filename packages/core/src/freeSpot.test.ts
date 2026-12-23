@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Rect } from "./geometry.ts";
 import { freeSpot } from "./freeSpot.ts";
@@ -46,5 +47,37 @@ describe("a free place for a new node", () => {
 
     expect(taken.filter((other) => near(rect(x, y), other))).toEqual([]);
     expect(y < 0 || y > 99 * 88 || x < 0 || x > 99 * 208).toBe(true);
+  });
+});
+
+describe("a free place, among any cards", () => {
+  const card = fc.record({
+    x: fc.integer({ min: -600, max: 600 }),
+    y: fc.integer({ min: -600, max: 600 }),
+    width: fc.integer({ min: 1, max: 400 }),
+    height: fc.integer({ min: 1, max: 300 }),
+  });
+
+  it("is free, and no spot of the search is nearer and free", async () => {
+    await fc.assert(
+      fc.property(fc.array(card, { maxLength: 60, size: "max" }), card, (taken, { x, y, width, height }) => {
+        const size = { width, height };
+        const clear = (at: { x: number; y: number }) => !taken.some((other) => near({ ...at, ...size }, other));
+
+        const found = freeSpot({ x, y }, size, taken);
+
+        expect(clear(found)).toBe(true);
+        const distance = Math.hypot(found.x - x, found.y - y);
+        const steps = Math.ceil(distance / 24);
+        for (let column = -steps; column <= steps; column++) {
+          for (let row = -steps; row <= steps; row++) {
+            if (Math.hypot(column, row) * 24 < distance - 1e-6) {
+              expect(clear({ x: x + column * 24, y: y + row * 24 })).toBe(false);
+            }
+          }
+        }
+      }),
+      { numRuns: 500 },
+    );
   });
 });
