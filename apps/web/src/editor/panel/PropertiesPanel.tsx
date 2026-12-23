@@ -96,7 +96,7 @@ function Go({ icon: Icon, label, onClick, children }: GoProps) {
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="-mx-2 flex min-h-9 w-[calc(100%+1rem)] cursor-pointer items-start gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-secondary-hover focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
+      className="-mx-2 flex min-h-9 scroll-my-1 w-[calc(100%+1rem)] cursor-pointer items-start gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-secondary-hover focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
     >
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <span className="flex min-w-0 flex-col wrap-anywhere">{children}</span>
