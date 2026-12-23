@@ -205,6 +205,23 @@ test.describe("connecting", () => {
     await expect(connection(page, "Ledger to Web")).toBeVisible();
   });
 
+  test("once a drag has connected them, the dots go with the pointer and do not stay behind", async ({ page, seed }) => {
+    await open(page, seed);
+    const dots = node(page, "Ledger").locator('[data-handleid="left"]');
+    await node(page, "Ledger").hover();
+    await drag(page, await middle(dots), await middle(node(page, "Web")));
+    await expect(connection(page, "Ledger to Web")).toBeVisible();
+
+    await page.mouse.move(0, 0);
+
+    await expect(dots).toHaveCSS("opacity", "0");
+    // The keyboard still shows them where it is.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(node(page, "Ledger")).toBeFocused();
+    await expect(dots).toHaveCSS("opacity", "1");
+  });
+
   test("letting go on empty canvas, or on the dot it started from, connects nothing", async ({ page, seed }) => {
     const id = await open(page, seed);
     const handle = node(page, "Web").locator('[data-handleid="bottom"]');
