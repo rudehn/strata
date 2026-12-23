@@ -25,6 +25,29 @@ const move = (n: number, parent: number | null): Operation => ({
 const remove = (n: number): Operation => ({ op: "removeNode", id: id(n) });
 
 describe("planReversal", () => {
+  it("leaves a moved node where it is if it has since been put elsewhere in its new container", () => {
+    const graph = build(addNode(1, { x: 0, y: 240 }), addNode(2));
+
+    // Moved in with the position it had, then put somewhere else in there.
+    const result = reversal(graph, [move(1, 2)], [{ op: "updateNode", id: id(1), set: { x: 400, y: 120 } }]);
+
+    expect(result.conflicts).toEqual([{ entity: "node", id: id(1), reason: "changed" }]);
+    expect(result.operations).toEqual([]);
+  });
+
+  it("reverses a move within one container whatever else has moved the node the other way", () => {
+    const graph = build(addNode(1, { x: 0, y: 0 }));
+
+    const result = reversal(
+      graph,
+      [{ op: "updateNode", id: id(1), set: { x: 8 } }],
+      [{ op: "updateNode", id: id(1), set: { y: 16 } }],
+    );
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.graph.nodes.get(id(1))).toMatchObject({ x: 0, y: 16 });
+  });
+
   it("restores a removed node with its contents, edges, ids and positions", () => {
     const graph = build(
       addNode(1, { x: 10, y: 20 }),

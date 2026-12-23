@@ -448,3 +448,20 @@ test("says nothing of a connection that shows as part of a combined one", async 
   await expect(page.getByRole("group", { name: "2 connections from Router to Rack", exact: true })).toBeVisible();
   await expect(goThere(page)).toHaveCount(0);
 });
+
+test("an undo of a move is refused when the node has since been put elsewhere in there", async ({ page, seed, problems }) => {
+  // The undo finds the model changed, and is planned again.
+  problems.allow(/409/);
+  const model = await openRack(page, seed);
+  await card(page, "Router").click();
+  await page.keyboard.press("m");
+  await page.getByRole("option", { name: /^Backup/ }).click();
+  await expect.poll(async () => (await nodeIn(seed, model, ID.router)).parentId).toBe(ID.backup);
+
+  // Where the Rack is at the top.
+  await seed.change(model, [{ op: "updateNode", id: ID.router, set: { x: 400, y: 120 } }]);
+  await page.keyboard.press("ControlOrMeta+z");
+
+  await expect(page.getByText("Nothing was undone, because newer changes are in the way.")).toBeVisible();
+  expect(await nodeIn(seed, model, ID.router)).toMatchObject({ parentId: ID.backup, x: 400, y: 120 });
+});

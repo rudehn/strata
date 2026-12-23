@@ -53,7 +53,8 @@ function toOperation(graph: Graph, { op, first, second, third, word, key, value 
     }
     case "updateNode": {
       const target = pick(nodes, first);
-      const set = [{ parentId }, { name: word }, { x: third % 3 }, { y: null, type: word }][third % 4];
+      const sets = [{ parentId }, { name: word }, { x: third % 3 }, { y: null, type: word }, { parentId, x: third % 2, y: 0 }];
+      const set = sets[third % sets.length];
       return target === undefined ? null : { op, id: target, ...(set && { set }), properties: { [key]: value } };
     }
     case "removeNode": {
@@ -140,6 +141,49 @@ describe("planReversal, for any graph and any change", () => {
         const change = batch(graph, wishes);
 
         const undo = planReversal(change.graph, change.effects);
+        const undone = applied(change.graph, undo.operations);
+        const redo = planReversal(undone.graph, undone.effects);
+
+        expect(undo.conflicts).toEqual([]);
+        expect(undone.graph).toEqual(graph);
+        expect(redo.conflicts).toEqual([]);
+        expect(applied(undone.graph, redo.operations).graph).toEqual(change.graph);
+      }),
+      { numRuns: 1000 },
+    );
+  });
+
+  it("never puts a moved node back anywhere but where it was", async () => {
+    await fc.assert(
+      fc.property(graphs, changes, changes, (graph, wishes, others) => {
+        const change = batch(graph, wishes);
+        const current = batch(change.graph, others).graph;
+
+        const undo = planReversal(current, change.effects);
+        const undone = applied(current, undo.operations).graph;
+
+        for (const [nodeId, was] of graph.nodes) {
+          const [left, edited, after] = [change.graph, current, undone].map((each) => each.nodes.get(nodeId));
+          // Only one that the reversal itself takes back to the container it was in.
+          if (!left || !edited || !after || left.parentId === was.parentId) continue;
+          if (edited.parentId !== left.parentId || after.parentId !== was.parentId) continue;
+          expect({ x: after.x, y: after.y }).toEqual({ x: was.x, y: was.y });
+        }
+      }),
+      { numRuns: 3000 },
+    );
+  });
+
+  // Entries saved before a move recorded a position that it left as it was.
+  it("still reverses a move recorded without the position it kept", async () => {
+    await fc.assert(
+      fc.property(graphs, changes, (graph, wishes) => {
+        const change = batch(graph, wishes);
+        const saved = change.effects.filter(
+          (effect) => !("field" in effect && (effect.field === "x" || effect.field === "y") && effect.before === effect.after),
+        );
+
+        const undo = planReversal(change.graph, saved);
         const undone = applied(change.graph, undo.operations);
         const redo = planReversal(undone.graph, undone.effects);
 

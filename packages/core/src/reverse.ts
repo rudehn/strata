@@ -178,9 +178,20 @@ class Reversal {
     } else {
       const edit: Fields = new Map();
       let parentChanged = false;
+      // Whether the node is still in the container that the change put it in, and so is to be taken out of it.
+      const takenBack =
+        now !== null &&
+        !sameValue(valueOf(before, "parentId"), valueOf(after, "parentId")) &&
+        sameValue(valueOf(now, "parentId"), valueOf(after, "parentId"));
       for (const name of namesIn(before, after)) {
         const was = valueOf(before, name);
         const became = valueOf(after, name);
+        // Put somewhere else in there since, it stays: where it was is for a place it has been taken from.
+        if (takenBack && (name === "x" || name === "y") && !sameValue(valueOf(now, name), became)) {
+          this.#conflict(entity, id, "changed");
+          parentChanged = true;
+          continue;
+        }
         if (sameValue(was, became)) continue;
         if (!now) {
           this.#conflict(entity, id, "missing");
