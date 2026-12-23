@@ -3,7 +3,7 @@ import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow 
 import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow/react";
 import { Copy, CornerLeftUp, FolderInput, Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { MouseEvent, TouchEvent } from "react";
+import type { FocusEvent, MouseEvent, TouchEvent } from "react";
 import type { LayerView } from "@strata/core";
 import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
@@ -19,10 +19,10 @@ import { NodeCard } from "./NodeCard.tsx";
 import { placesOf, SNAP } from "./places.ts";
 import { openingViewport } from "./opening.ts";
 import type { Size } from "./opening.ts";
-import { coveredTop } from "../panel/usePanelPlacement.ts";
+import { coveredTop, reveal } from "../panel/usePanelPlacement.ts";
 import { StandIn } from "./StandIn.tsx";
 import { placeStandIns, STAND_IN } from "./standIns.ts";
-import { show } from "./focus.ts";
+import { isPlacing, show } from "./focus.ts";
 import { useEditor } from "./ui.ts";
 import { useCoarsePointer } from "./useCoarsePointer.ts";
 import { useDrag } from "./useDrag.ts";
@@ -144,6 +144,8 @@ export function Canvas() {
   }, [store, view]);
 
   const boxing = useRef(false);
+  // What had the keyboard when the window lost it, which gets it again when the window does.
+  const leftWithWindow = useRef<Element>(null);
   const gestures = useTouchGestures(commands.openTarget);
   const drag = useDrag(commands);
   const [target, setTarget] = useState<Target>({ at: { x: 0, y: 0 } });
@@ -216,6 +218,28 @@ export function Canvas() {
     // Let go on the dot it started from, the drag was taken back.
     const back = to === from && under.some((element) => element.getAttribute("data-handleid") === state.fromHandle?.id);
     if (to && !back && !bothOutside(store.getState().graph, layer, hidden.getState().types, from, to)) commands.connect(from, to);
+  }
+
+  /**
+   * A card the keyboard comes to is brought into view, and a line it comes to is marked. A click or a touch shows no
+   * focus, and so moves nothing.
+   */
+  function onFocus(event: FocusEvent) {
+    const element = event.target as Element;
+    const back = element === leftWithWindow.current;
+    leftWithWindow.current = null;
+    if (element.matches(".react-flow__edge:focus-visible")) {
+      ui.setState({ focusedEdge: element.getAttribute("data-id") });
+    } else if (element.matches(".react-flow__node:focus-visible")) {
+      // Not for a window come back to, which may have been left with the view somewhere else.
+      if (!back && !isPlacing() && !ui.getState().dragging) reveal(flow, element.getAttribute("data-id")!, true);
+    }
+  }
+
+  function onBlur(event: FocusEvent) {
+    // It is still the active element when it is the window that has lost the keyboard.
+    leftWithWindow.current = event.target === document.activeElement ? event.target : null;
+    ui.setState({ focusedEdge: null });
   }
 
   /** Notes what a menu would be about, before it opens. */
@@ -344,12 +368,8 @@ export function Canvas() {
         onMouseDown={(event) => {
           if (event.detail > 1 && !(event.target as Element).closest("input")) event.preventDefault();
         }}
-        onFocus={(event) => {
-          const element = event.target as Element;
-          if (!element.matches(".react-flow__edge:focus-visible")) return;
-          ui.setState({ focusedEdge: element.getAttribute("data-id") });
-        }}
-        onBlur={() => ui.setState({ focusedEdge: null })}
+        onFocus={onFocus}
+        onBlur={onBlur}
       >
         <ArrowHeads />
         <div ref={room} className="size-full">
@@ -385,6 +405,8 @@ export function Canvas() {
             // The keyboard is handled in useShortcuts, where Enter names and a held arrow is one change.
             disableKeyboardA11y
             deleteKeyCode={null}
+            // onFocus does this, clear of what lies over the canvas, and only for the keyboard.
+            autoPanOnNodeFocus={false}
             // Space selects the node in focus, and a drag pans without it.
             panActivationKeyCode={null}
             multiSelectionKeyCode={MULTI_SELECT}

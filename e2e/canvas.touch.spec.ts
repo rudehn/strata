@@ -127,3 +127,28 @@ test("the view stays while one finger of a pinch is still down, though a tap cam
 
   await expect(sheet).toBeVisible();
 });
+
+test("a tap on a card partly off the screen moves nothing", async ({ page, seed }) => {
+  const { id } = await seed.model("Shop");
+  await seed.change(id, [nodeAt("Web", 0), nodeAt("API", 900)]);
+  await page.goto(`/models/${id}`);
+  const web = page.getByRole("group", { name: "Web, service" });
+  await expect(web).toBeVisible();
+  const start = (await web.boundingBox())!;
+  const touch = await finger(page);
+  // The empty canvas, dragged until half of the card is off the left.
+  const from = { x: page.viewportSize()!.width - 30, y: start.y + start.height + 60 };
+  const to = { x: from.x - start.x - start.width / 2, y: from.y };
+  await touch.down(from);
+  await touch.move(from, to);
+  await touch.up();
+  await expect.poll(async () => (await web.boundingBox())!.x).toBeLessThan(-start.width / 3);
+  const view = () => page.locator(".react-flow__viewport").getAttribute("style");
+  const before = await view();
+
+  const at = (await web.boundingBox())!;
+  await touch.tap({ x: at.x + at.width - 10, y: at.y + 10 });
+
+  await expect(page.getByRole("complementary", { name: "Node" })).toBeVisible();
+  expect(await view()).toBe(before);
+});

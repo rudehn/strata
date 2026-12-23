@@ -63,6 +63,18 @@ export function focusNode(id: string | undefined): void {
   );
 }
 
+let placing = false;
+
+/** Whether the focus is being given by what places the view itself. */
+export const isPlacing = () => placing;
+
+/** Gives a card or line the keyboard without its being brought into view for that: the caller sees to the view. */
+function focusPlaced(element: HTMLElement | null | undefined): void {
+  placing = true;
+  element?.focus({ preventScroll: true });
+  placing = false;
+}
+
 const WRAPPERS = ".react-flow__node, .react-flow__edge";
 
 /**
@@ -78,7 +90,7 @@ export function useArrivalFocus(ref: RefObject<Element | null>, is: (target: Tar
     const now = document.activeElement;
     const free = !now || now === document.body || now.matches("[data-canvas]");
     if (free && naming === null && connecting === null && movingInto === null && searching === null && !asking) {
-      ref.current.closest<HTMLElement>(WRAPPERS)?.focus({ preventScroll: true });
+      focusPlaced(ref.current.closest<HTMLElement>(WRAPPERS));
     }
   });
 }
@@ -92,7 +104,7 @@ export function focusDrawn(graph: Graph, layer: LayerId, hidden: ReadonlySet<str
     "node" in target
       ? element(target.node)
       : document.querySelector<HTMLElement>(`.react-flow__edge[data-id="${lineOf(graph, layer, hidden, target.edge)?.id}"]`);
-  found?.focus({ preventScroll: true });
+  focusPlaced(found);
   return found !== null;
 }
 

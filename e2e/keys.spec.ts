@@ -166,3 +166,62 @@ test("Go there after a connection says so when it has been deleted", async ({ pa
 
   await expect(gone(page)).toBeVisible();
 });
+
+const view = (page: Page) => page.locator(".react-flow__viewport").getAttribute("style");
+
+/** Whether the card is wholly on the canvas. */
+async function inView(page: Page, name: string): Promise<boolean> {
+  const canvas = (await page.locator("[data-canvas]").boundingBox())!;
+  const { x, y, width, height } = (await card(page, name).boundingBox())!;
+  return x >= canvas.x && y >= canvas.y && x + width <= canvas.x + canvas.width && y + height <= canvas.y + canvas.height;
+}
+
+test("Tab to a card off the screen brings it into view", async ({ page, seed }) => {
+  await openRack(page, seed);
+  await card(page, "Rack, 2 inside").focus();
+  await page.setViewportSize({ width: 700, height: 720 });
+  expect(await inView(page, "Backup")).toBe(false);
+
+  await page.keyboard.press("Tab");
+
+  await expect(card(page, "Backup")).toBeFocused();
+  await expect.poll(() => inView(page, "Backup")).toBe(true);
+});
+
+test("a click, or the window coming back, moves nothing to show the card in focus", async ({ page, seed }) => {
+  await openRack(page, seed);
+  // So that the keyboard was the last thing used.
+  await page.keyboard.press("Tab");
+  const canvas = (await page.locator("[data-canvas]").boundingBox())!;
+  const laptop = (await card(page, "Laptop").boundingBox())!;
+  const pan = async (by: number) => {
+    await page.mouse.move(canvas.x + 40, canvas.y + canvas.height - 40);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + 40 + by, canvas.y + canvas.height - 40, { steps: 5 });
+    await page.mouse.up();
+  };
+  // Half of the Laptop off the left, where the panel does not open.
+  await pan(canvas.x - laptop.x - laptop.width / 2);
+  const before = await view(page);
+
+  await card(page, "Laptop").click({ position: { x: laptop.width - 10, y: 10 } });
+  await expect(page.getByRole("complementary")).toBeVisible();
+  expect(await view(page)).toBe(before);
+
+  // Focused by the keyboard, then out of view, and left for another window and come back to.
+  await page.keyboard.press("Escape");
+  await card(page, "Router").focus();
+  await page.keyboard.press("Shift+Tab");
+  const held = page.locator(".react-flow__node:focus");
+  await expect(held).toHaveAccessibleName("Backup");
+  // Made narrow, which leaves the view as it was and the card outside it.
+  await page.setViewportSize({ width: 500, height: 720 });
+  const away = await view(page);
+  await held.evaluate((it) => {
+    // What a browser does when its window loses the keyboard and gets it again.
+    it.focus({ preventScroll: true });
+    it.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    it.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  });
+  expect(await view(page)).toBe(away);
+});

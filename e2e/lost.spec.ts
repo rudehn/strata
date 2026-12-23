@@ -1,6 +1,6 @@
 // One edit the server refuses must not take the other unsaved ones with it.
 import { randomUUID } from "node:crypto";
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { expect, expectAccessible, test } from "./fixtures.ts";
 import { card, node, openRack } from "./rack.ts";
 import type { Seeding } from "./rack.ts";
@@ -286,4 +286,48 @@ test("opening a layer and zooming to fit leave nothing under the alert", async (
   await page.getByRole("button", { name: "Zoom to fit" }).click();
   await page.waitForTimeout(400);
   await clear();
+});
+
+/** Drags the empty canvas, which takes what is on it along. */
+async function pan(page: Page, by: number): Promise<void> {
+  const { x, y, height } = await box(page.locator("[data-canvas]"));
+  const from = { x: x + 60, y: y + height - 60 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, from.y + by, { steps: 5 });
+  await page.mouse.up();
+}
+
+/** A lost change announced, and the top card panned to where the alert lies over it. */
+async function cardUnderAlert(page: Page, seed: Seeding, context: BrowserContext) {
+  const [printer, chair, desk] = [randomUUID(), randomUUID(), randomUUID()];
+  const id = await openRack(page, seed, undefined, [
+    node(printer, "Printer", 0, 0),
+    node(chair, "Chair", 320, 0),
+    node(desk, "Desk", 320, 240),
+  ]);
+  await context.setOffline(true);
+  await rename(page, "Printer", "Plotter");
+  await seed.change(id, [{ op: "removeNode", id: printer }]);
+  await context.setOffline(false);
+  await expect(lost(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  const alert = await box(lost(page));
+  const at = await box(card(page, "Chair"));
+  await pan(page, alert.y + alert.height / 2 - (at.y + at.height / 2));
+  const under = await box(card(page, "Chair"));
+  expect(under.y).toBeLessThan(alert.y + alert.height);
+  return { id, over: { x: under.x + under.width / 2, y: under.y + under.height / 2 } };
+}
+
+test("Tab to a card under the alert brings it out", async ({ page, seed, context, problems }) => {
+  problems.allow(/ERR_INTERNET_DISCONNECTED|422/);
+  await cardUnderAlert(page, seed, context);
+
+  await dismiss(page).focus();
+  await page.keyboard.press("Tab");
+  await expect(card(page, "Chair")).toBeFocused();
+
+  const alert = await box(lost(page));
+  await expect.poll(async () => (await box(card(page, "Chair"))).y).toBeGreaterThanOrEqual(alert.y + alert.height);
 });
