@@ -3,6 +3,7 @@
 ## Targets
 
 The design asks for models of 10,000 nodes and 20,000 edges, 500 visible nodes that pan and zoom smoothly on a laptop, and a 500-node view that opens in under 200 ms.
+The [layers design](superpowers/specs/2026-12-22-layers-design.md) asks the same of each layer, and that search answers within 100 ms.
 
 ## Running the measurement
 
@@ -12,6 +13,9 @@ Run it on a quiet machine, and check the load with `uptime` first.
 The machine has to stay awake throughout: on a Mac, `caffeinate -di npm run perf` with the lid open.
 Each line it prints gives the median and the range of the repeated runs.
 
+`npm run perf` fails for now, on the case of layers of 500: opening the top, or a layer, from its address takes longer than its limit.
+[One target is missed](#one-target-is-missed) says by how much.
+
 ## Limits
 
 The test fails when a median misses a target:
@@ -19,6 +23,18 @@ The test fails when a median misses a target:
 - 500 nodes and 1,000 edges open, from the start of the server's answer to the frame that shows them all, in under 200 ms.
 - Their 95th percentile frame while panning, and while zooming, is under 20 ms, both with all of them in view and in close with edge names showing.
 - A one-node edit of 10,000 nodes and 20,000 edges is accepted by the API in under 100 ms.
+- In a model of that size with 500 nodes in every layer, the top and a layer inside it open in under 200 ms, from their addresses (from the start of the server's answer) and, for a layer, from the key that opens it or goes back up.
+  Panning at the top and inside a layer has a 95th percentile frame under 20 ms.
+- Search in that model shows its results in under 100 ms.
+
+The limits on opening from an address cover only what comes after the server begins to answer: receiving the answer, parsing it, and working out and drawing what it shows.
+The design asks for both together, server time and drawing, in under 200 ms.
+The server's part is not under any limit here.
+It is recorded, with the whole time from the start of the request, for every opening from an address, so that the two can be set against the design.
+The limits are on first visits, each in a new browser context, which has no copy of the model and none of the app's scripts, compiled or not.
+Each address is then opened again in the same context, where the server only answers that the model has not changed and the browser reads its own copy.
+Those visits are recorded apart, under "visited again", and have no limit.
+Opening a layer by key and going back up ask nothing of the server, so their limit covers all of it.
 
 The other numbers are recorded but have no limit, so that a busy moment does not fail the test over something that was never promised.
 The limits are those of the machine below.
@@ -37,59 +53,118 @@ An edit's time runs from the key going down, or the button lifting, to the first
 It does not include saving, which happens after and does not hold the screen up.
 The browser is Chromium's full headless build at 1440 by 900 with a device pixel ratio of 2, drawing with the graphics processor (ANGLE Metal).
 
+The layered model has 20 layers of 500 nodes: the top, and one inside each of its first 19 nodes.
+Most connections stay in their layer, and about one in twenty leads to another, so the top also draws combined connections and the layers inside it draw stand-ins, and each has more than 1,000 lines.
+Opening a layer and going up are timed from the key going down to the first frame that shows all of the layer it leads to.
+
 ## Results
 
-Measured on 2026-12-22 on an Apple M1 (8 cores, 16 GB), with a load average between 5 and 7, which is not a quiet machine.
+Measured on 2026-12-23 at commit 270017a, on a quiet Apple M1 (8 cores, 16 GB), with a load average between 3 and 5.
+The whole measurement was run twice, and each figure is the higher of the two runs' medians.
+An opening is timed to the frame that shows all that was asked for.
 
 ### 500 nodes and 1,000 edges, all in view, no edge names at this distance
 
-| What | Median | Range |
+| What | First visit | Visited again |
 | --- | --- | --- |
-| Open, response start to painted | 188 ms | 173 to 195 ms |
-| Panning, 95th percentile frame | 17 ms | 17 ms |
-| Zooming, 95th percentile frame | 17 ms | 17 ms |
-| A drop to screen | 16 ms | 16 to 28 ms |
-| Undo to screen | 25 ms | 21 to 34 ms |
-| An arrow key to screen | 26 ms | 18 to 33 ms |
-| Adding a node to screen | 26 ms | 25 to 43 ms |
-| Naming it to screen | 16 ms | 14 to 19 ms |
-| Deleting it to screen | 24 ms | 18 to 30 ms |
-| JavaScript heap | 33 MB | |
+| Open, response start to painted | 168 ms | 167 ms |
+| Of the server, before that | 13 ms | 12 ms |
+| Open, request start to painted | 180 ms | 176 ms |
+
+| What | Time |
+| --- | --- |
+| Panning, 95th percentile frame | 17 ms |
+| Zooming, 95th percentile frame | 17 ms |
+| A drop to screen | 20 ms |
+| Undo to screen | 32 ms |
+| An arrow key to screen | 26 ms |
+| Adding a node to screen | 38 ms |
+| Naming it to screen | 16 ms |
+| Deleting it to screen | 53 ms |
+| JavaScript heap | 33 MB |
 
 ### The same model in close, with edge names
 
-| What | Median | Range |
-| --- | --- | --- |
-| Panning, 95th percentile frame | 17 ms | 17 ms |
-| Zooming, 95th percentile frame | 17 ms | 17 ms |
+| What | Time |
+| --- | --- |
+| Panning, 95th percentile frame | 17 ms |
+| Zooming, 95th percentile frame | 17 ms |
 
-### 10,000 nodes and 20,000 edges
+### 10,000 nodes and 20,000 edges, all in one layer
 
-| What | Median | Range |
+| What | First visit | Visited again |
 | --- | --- | --- |
-| One-node edit accepted by the API | 7 ms | 7 to 15 ms |
-| Open, response start to painted | 4.0 s | 3.9 to 4.0 s |
-| Panning with everything in view, 95th percentile frame | 350 ms | 350 to 383 ms |
-| Zooming from everything, 95th percentile frame | 467 ms | 383 to 500 ms |
-| Panning close in, 95th percentile frame | 17 ms | 17 ms |
-| A drop to screen | 36 ms | 32 to 44 ms |
-| Undo to screen | 49 ms | 39 to 59 ms |
-| An arrow key to screen | 52 ms | 45 to 54 ms |
-| Adding a node to screen | 51 ms | 49 to 133 ms |
-| Naming it to screen | 32 ms | 29 to 35 ms |
-| Deleting it to screen | 61 ms | 57 to 74 ms |
-| JavaScript heap, everything in view | 524 MB | |
-| JavaScript heap, close in | 64 MB | |
+| Open, response start to painted | 3.3 s | 3.2 s |
+| Of the server, before that | 85 ms | 79 ms |
+| Open, request start to painted | 3.3 s | 3.2 s |
+
+| What | Time |
+| --- | --- |
+| One-node edit accepted by the API | 8 ms |
+| Panning with everything in view, 95th percentile frame | 300 ms |
+| Zooming from everything, 95th percentile frame | 433 ms |
+| Panning close in, 95th percentile frame | 17 ms |
+| A drop to screen | 39 ms |
+| Undo to screen | 66 ms |
+| An arrow key to screen | 59 ms |
+| Adding a node to screen | 75 ms |
+| Naming it to screen | 37 ms |
+| Deleting it to screen | 88 ms |
+| JavaScript heap, everything in view | 517 MB |
+| JavaScript heap, close in | 66 MB |
+
+### 10,000 nodes and 20,000 edges, in layers of 500
+
+| What | First visit | Visited again |
+| --- | --- | --- |
+| Open the top, response start to painted | 253 ms | 216 ms |
+| Of the server, before that | 76 ms | 64 ms |
+| Open the top, request start to painted | 331 ms | 280 ms |
+| Open a layer, response start to painted | 237 ms | 202 ms |
+| Of the server, before that | 79 ms | 79 ms |
+| Open a layer, request start to painted | 316 ms | 277 ms |
+
+| What | Time |
+| --- | --- |
+| Opening a layer by key to screen | 170 ms |
+| Going up to screen | 178 ms |
+| Panning at the top, 95th percentile frame | 17 ms |
+| Dragging a node at the top, 95th percentile frame | 17 ms |
+| Panning inside a layer, 95th percentile frame | 17 ms |
+| Dragging a node inside a layer, 95th percentile frame | 17 ms |
+
+### Search in that model
+
+| What | Time |
+| --- | --- |
+| The first search to screen | 34 ms |
+| A one-letter search to screen | 20 ms |
+
+## One target is missed
+
+A model of 10,000 nodes in layers of 500, opened from an address on a first visit, takes about 253 ms (the top) and 237 ms (a layer) after the server's answer begins, against 200 ms.
+With the server's part it takes about 330 and 315 ms.
+Moving between layers, by key or going back up, is within the target.
+
+About 194 ms is drawing a layer of 500 cards and over 1,000 lines.
+About 74 ms grows with the whole model, as measured by comparing with a cut-down model.
+The two were measured apart from the tables above, and do not add up to their figures exactly.
+The way under the target would be to send the open layer first.
+
+The limits are unchanged, so `npm run perf` fails on this case.
 
 ## What limits a model of 10,000 nodes
 
+These are about 10,000 nodes in one layer, which the canvas then has all of.
+
 The aim is for an edit to show within 50 ms.
-Some edits are a little over it, because a few steps of each one still grow with the model.
+Some edits are over it, by up to about 40 ms, because a few steps of each one still grow with the model.
 Core copies the maps of all nodes and edges to apply a batch.
 The store compares every record to keep the unchanged ones identical.
 The canvas lists every node and edge again.
 React Flow then takes in every node and edge again, which is its own work and not ours to shorten.
-Getting well under 50 ms would mean a canvas that is given only what is in view, which belongs with the layers that will let a model this size be read at all.
+Layers take away the canvas's part: it is given only the open layer, so a model this size that is divided into layers keeps each view small.
+Copying the maps and comparing every record still grow with the whole model, however it is divided.
 
 With all 10,000 nodes in view, panning and zooming stall, because nodes enter and leave the drawn set as the view moves.
 Nothing can be read at that distance, and the targets ask for 500 visible nodes.

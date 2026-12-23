@@ -2,6 +2,10 @@
 import { once } from "node:events";
 import { connect as openSocket, createServer } from "node:net";
 import type { AddressInfo, Server, Socket } from "node:net";
+import { sql } from "kysely";
+import type { Kysely } from "kysely";
+import pg from "pg";
+import type { Database } from "./db/schema.ts";
 
 async function listen(server: Server): Promise<number> {
   server.listen(0, "127.0.0.1");
@@ -15,6 +19,46 @@ function closer(server: Server, sockets: Set<Socket>): () => Promise<void> {
     server.close();
     await once(server, "close");
   };
+}
+
+/** Whether nothing else listens on this port of this address. */
+async function isFree(port: number, host: string): Promise<boolean> {
+  const probe = createServer().listen(port, host);
+  try {
+    await once(probe, "listening");
+  } catch {
+    return false;
+  }
+  probe.close();
+  await once(probe, "close");
+  return true;
+}
+
+/**
+ * The port got by listening on every address, or undefined if the candidate is taken. Linux says so where a program has
+ * it on 127.0.0.1 alone, which a Mac does not. Asked for any port, there is no other to try: the error stands.
+ */
+async function listenedOn(candidate: number): Promise<number | undefined> {
+  const probe = createServer().listen(candidate);
+  try {
+    await once(probe, "listening");
+  } catch (error) {
+    if (candidate === 0 || (error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+    return undefined;
+  }
+  const { port } = probe.address() as AddressInfo;
+  probe.close();
+  await once(probe, "close");
+  return port;
+}
+
+/**
+ * A port for a server that listens on every address. One that another program has on 127.0.0.1 alone may be had too,
+ * and requests sent there then reach that program, so it is asked for separately.
+ */
+export async function freePort(candidate = 0): Promise<number> {
+  const port = await listenedOn(candidate);
+  return port !== undefined && (await isFree(port, "127.0.0.1")) ? port : freePort();
 }
 
 /** Accepts connections and never says anything. */
@@ -74,4 +118,34 @@ export async function freezableProxy(databaseUrl: string) {
       await close();
     },
   };
+}
+
+/**
+ * A transaction half way through an edit: it holds the models and the edges, and has yet to reach the nodes, which
+ * finish() does before it commits.
+ */
+export async function openWriter(databaseUrl: string) {
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  await client.query("begin");
+  await client.query("select 1 from models for update");
+  await client.query("delete from edges where false");
+  return {
+    async finish() {
+      await client.query("delete from nodes where false");
+      await client.query("commit");
+      await client.end();
+    },
+  };
+}
+
+/** Waits until this many transactions are waiting for a lock. */
+export async function lockWaits(db: Kysely<Database>, count: number): Promise<void> {
+  for (;;) {
+    const { rows } = await sql<{ waiting: number }>`
+      select count(distinct pid)::int as waiting from pg_locks where not granted
+    `.execute(db);
+    if ((rows[0]?.waiting ?? 0) >= count) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }

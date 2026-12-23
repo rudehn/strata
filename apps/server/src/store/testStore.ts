@@ -68,6 +68,10 @@ export function useStore() {
     db.selectFrom("changes").selectAll().where("model_id", "=", model).orderBy("revision").execute();
 
   return {
+    /** Where the database is, for a test that needs a connection of its own. */
+    get url() {
+      return container.getConnectionUri();
+    },
     get db() {
       return db;
     },

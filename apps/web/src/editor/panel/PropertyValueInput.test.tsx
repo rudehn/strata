@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asText, convertText, parseValue } from "./PropertyValueInput.tsx";
+import { convertText, parseValue } from "./PropertyValueInput.tsx";
 
 const number = (text: string) => parseValue("number", text);
 
@@ -65,12 +65,6 @@ describe("other typed values", () => {
 });
 
 describe("changing the kind", () => {
-  it("writes each kind as text", () => {
-    expect(asText({ kind: "number", value: 5 })).toBe("5");
-    expect(asText({ kind: "boolean", value: false })).toBe("no");
-    expect(asText({ kind: "date", value: "2026-01-02" })).toBe("2026-01-02");
-  });
-
   it("converts what reads as the new kind, and nothing that would be a guess or lose anything", () => {
     expect(convertText("12", "number")).toEqual({ value: { kind: "number", value: 12 } });
     expect(convertText("12", "text")).toEqual({ value: { kind: "text", value: "12" } });

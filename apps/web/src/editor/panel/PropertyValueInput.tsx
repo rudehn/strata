@@ -1,6 +1,6 @@
 // One property's value: how it is typed, read and shown, by kind.
 import { Input, Textarea, ToggleGroup } from "@rudehn/ui";
-import { propertyValueSchema } from "@strata/core";
+import { asText, propertyValueSchema } from "@strata/core";
 import type { PropertyValue } from "@strata/core";
 import { ExternalLink } from "lucide-react";
 import { useId } from "react";
@@ -62,11 +62,6 @@ export function parseValue(kind: PropertyKind, text: string): Read {
   const parsed = propertyValueSchema.safeParse({ kind, value: kind === "text" ? text : text.trim() });
   if (parsed.success) return { value: parsed.data };
   return { error: parsed.error.issues[0]?.message ?? "That cannot be saved." };
-}
-
-export function asText({ kind, value }: PropertyValue): string {
-  if (kind === "boolean") return value ? "yes" : "no";
-  return String(value);
 }
 
 /**

@@ -15,6 +15,14 @@ export function modelServer(initial: Graph = emptyGraph("Shop")) {
   /** The batches that changed the model, in order. */
   const log: ChangeRequest[] = [];
   const state = { deleted: false };
+  /** The batches that are refused however often they are sent. */
+  const condemned = new Map<string, ApiError>();
+  /** The summaries of the batches that were refused for what they are, and so are the only ones a tab may lose. */
+  const refused = new Set<string>();
+  const refuse = (request: ChangeRequest, error: ApiError) => {
+    if ([400, 413, 422].includes(error.status)) refused.add(request.summary);
+    return error;
+  };
 
   const document = (): ModelDocument =>
     structuredClone({
@@ -33,9 +41,14 @@ export function modelServer(initial: Graph = emptyGraph("Shop")) {
     if (request.expectedRevision !== undefined && request.expectedRevision !== revision) {
       throw new ApiError(409, "stale", "The model has changed.");
     }
-    if (!batchSchema.safeParse(request.operations).success) throw new ApiError(400, "malformed", "Bad request.");
+    if (!batchSchema.safeParse(request.operations).success) {
+      throw refuse(request, new ApiError(400, "malformed", "Bad request."));
+    }
     const result = applyBatch(graph, request.operations);
-    if (!result.ok) throw new ApiError(422, result.error.code, result.error.message, result.error.index);
+    if (!result.ok) {
+      const { code, message, index } = result.error;
+      throw refuse(request, new ApiError(422, code, message, index));
+    }
     graph = result.graph;
     revision += 1;
     const answer = { revision, effects: result.effects };
@@ -63,6 +76,8 @@ export function modelServer(initial: Graph = emptyGraph("Shop")) {
       loseReplies: 0,
       /** Refuses the next change with this, without applying it. */
       refuse: undefined as ApiError | undefined,
+      /** Refuses the next change the server does not have yet with this, and again each time it is sent. */
+      condemn: undefined as ApiError | undefined,
       /**
        * Keepalive changes all arrive at once, in the order sent, and the server fails on none of them. A browser
        * promises no order, and one that fails leaves those behind it to arrive without it.
@@ -97,7 +112,13 @@ export function modelServer(initial: Graph = emptyGraph("Shop")) {
         if (tab.offline) throw unreachable();
         const refusal = tab.refuse;
         if (!early) tab.refuse = undefined;
-        if (refusal && !early) throw refusal;
+        if (refusal && !early) throw refuse(request, refusal);
+        if (tab.condemn && !early && !applied.has(request.batchId) && !condemned.has(request.batchId)) {
+          condemned.set(request.batchId, tab.condemn);
+          tab.condemn = undefined;
+        }
+        const fate = condemned.get(request.batchId);
+        if (fate) throw refuse(request, fate);
         if (tab.serverErrors > 0 && !early) {
           tab.serverErrors -= 1;
           throw new ApiError(500, "internal", "Something went wrong.");
@@ -116,6 +137,7 @@ export function modelServer(initial: Graph = emptyGraph("Shop")) {
   return {
     state,
     log,
+    refused,
     client,
     document,
     change,

@@ -73,8 +73,9 @@ async function request<T>(
     throw unexpected(response.status);
   }
   if (response.ok) return json as T;
-  const error = (json as Partial<ErrorResponse> | undefined)?.error;
-  if (!error) throw unexpected(response.status);
+  const error = (json as Partial<ErrorResponse> | null | undefined)?.error;
+  // A gateway can answer in JSON too, and say "error" in its own way: only the server's answer names it by a code.
+  if (typeof error?.code !== "string") throw unexpected(response.status);
   throw new ApiError(response.status, error.code, error.message, error.index);
 }
 

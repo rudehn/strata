@@ -60,6 +60,13 @@ async function reload(page: Page): Promise<void> {
   await expect(page.locator(".react-flow__node").first()).toBeVisible();
 }
 
+/** Starts typing a node's name in its card. */
+async function nameOnCanvas(page: Page, name: string): Promise<void> {
+  await node(page, name).click();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".react-flow").getByRole("textbox", { name: "Name" })).toBeFocused();
+}
+
 async function addProperty(page: Page, name: string): Promise<void> {
   await panel(page).getByRole("button", { name: "Add property" }).click();
   await panel(page).getByRole("combobox", { name: "New property name" }).fill(name);
@@ -281,13 +288,13 @@ test("opening the panel moves the view only to uncover what was picked", async (
   expect(await transform(page)).toBe(moved);
 });
 
-test("a double click still renames a node that the panel would cover", async ({ page, seed }) => {
+test("a double click still opens a node that the panel would cover", async ({ page, seed }) => {
   await page.setViewportSize({ width: 1200, height: 700 });
   await open(page, seed, [addNode(WEB, "Web", 0, 0), addNode(API, "API", 900, 0)]);
 
   await node(page, "API").dblclick();
 
-  await expect(page.locator(".react-flow").getByRole("textbox", { name: "Name" })).toBeFocused();
+  await expect(page).toHaveURL(new RegExp(`/${API}$`));
 });
 
 test("a node dragged straight after a click stays under the pointer, where the panel will be", async ({ page, seed }) => {
@@ -371,7 +378,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 }
 
 test("a type is picked from the list or typed, and Escape leaves the field as it is", async ({ page, seed }) => {
-  const id = await open(page, seed);
+  const id = await open(page, seed, [...SHOP, { op: "updateNode", id: LEDGER, set: { type: "queue" } }]);
   await node(page, "API").click();
   const type = panel(page).getByRole("combobox", { name: "Type" });
   const typeOf = async () => (await nodeNamed(seed, id, API)).type;
@@ -427,7 +434,7 @@ for (const where of ["the panel", "the node"] as const) {
     if (where === "the panel") {
       await node(page, "API").click();
       await field(page, "Description").click();
-    } else await node(page, "API").dblclick();
+    } else await nameOnCanvas(page, "API");
     await page.keyboard.type("Some ");
 
     await seed.change(id, [{ op: "removeNode", id: API }]);
@@ -449,7 +456,7 @@ for (const where of ["the panel", "the node"] as const) {
 
 test("closing the tab while naming a node on the canvas keeps the name", async ({ page, seed }) => {
   const id = await open(page, seed);
-  await node(page, "API").dblclick();
+  await nameOnCanvas(page, "API");
   await page.keyboard.type("Gateway");
   const asked = leaving(page);
 

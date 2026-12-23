@@ -32,6 +32,8 @@ const AUTHOR = "You";
 // The container's health check allows 5 seconds.
 const PING_WITHIN = 3000;
 const CACHED_GRAPHS = 8;
+// From this many nodes, planning the checks of each removed one afresh costs more than all else in the deletion.
+const PLAN_ONCE_FROM = 1000;
 
 type ModelRow = Selectable<ModelTable>;
 
@@ -140,6 +142,16 @@ async function deleteRows(db: Kysely<Database>, table: "nodes" | "edges", modelI
   await sql`delete from ${sql.table(table)} where model_id = ${modelId} and id = any(${ids}::uuid[])`.execute(db);
 }
 
+/**
+ * For the rest of the transaction, has each foreign key check planned once instead of once for every row, for a
+ * deletion of many. The connection would keep such a plan and use it for its next large deletion, when a table that
+ * was tiny for this one may have grown and would be searched row by row, so it first forgets the plans it has.
+ */
+async function planChecksOnce(db: Kysely<Database>): Promise<void> {
+  await sql`discard plans`.execute(db);
+  await sql`set local plan_cache_mode = force_generic_plan`.execute(db);
+}
+
 /** Writes the nodes and edges that the effects mention, as the graph now holds them. */
 async function writeEffects(db: Kysely<Database>, modelId: string, graph: Graph, effects: Effect[]): Promise<void> {
   const touched = { node: new Set<string>(), edge: new Set<string>() };
@@ -158,6 +170,7 @@ async function writeEffects(db: Kysely<Database>, modelId: string, graph: Graph,
   };
   const nodes = split(touched.node, graph.nodes);
   const edges = split(touched.edge, graph.edges);
+  if (nodes.removed.length >= PLAN_ONCE_FROM) await planChecksOnce(db);
   await deleteRows(db, "edges", modelId, edges.removed);
   await deleteRows(db, "nodes", modelId, nodes.removed);
   await saveNodes(db, modelId, nodes.kept);

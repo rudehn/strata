@@ -23,7 +23,7 @@ export interface Outbox<Batch> {
   skipped(batch: Batch): void;
   /** The model was not at the revision the batch expected. It will be written again. */
   outdated(batch: Batch): void;
-  /** The server will not take the head of the queue, and the whole queue has been dropped. */
+  /** The server will not take the head of the queue. Lost are that batch, or with it the whole queue. */
   refused(error: ApiError, lost: Batch[]): void;
   /** The state may no longer be what it was. */
   changed(): void;
@@ -57,6 +57,12 @@ function passing({ status, code }: ApiError): boolean {
   return status === 0 || status >= 500 || status === 408 || status === 429;
 }
 
+/**
+ * Whether a refusal is for what the batch holds: it does not fit the model, is not valid or is too large. What is queued
+ * behind it may well be taken. Any other refusal is about the model or the caller, and would meet each batch in turn.
+ */
+const ofTheBatch = ({ status }: ApiError) => status === 400 || status === 413 || status === 422;
+
 /** The answer, if it is one. Anything else leaves open whether the server has the batch. */
 function checked(answer: ChangeResponse): ChangeResponse {
   const { revision, effects } = (answer ?? {}) as Partial<ChangeResponse>;
@@ -64,7 +70,7 @@ function checked(answer: ChangeResponse): ChangeResponse {
   throw new ApiError(200, "unexpected", "The server gave an unexpected answer.");
 }
 
-/** Sends batches one at a time, in order, until the server has each of them or refuses one. */
+/** Sends batches one at a time, in order, until the server has each of them or has refused it. */
 export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
   // The request is kept from the first time it is sent, so that a retry repeats it exactly.
   let queue: { batch: Batch; request?: ChangeRequest }[] = [];
@@ -155,7 +161,10 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
             update();
             break;
           } else {
-            const lost = queue.splice(0).map(({ batch }) => batch);
+            const lost = queue.splice(0, ofTheBatch(error) ? 1 : queue.length).map(({ batch }) => batch);
+            // The server has answered, so whatever stays need not wait.
+            held = undefined;
+            failures = 0;
             outbox.refused(error, lost);
             update();
           }

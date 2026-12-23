@@ -6,7 +6,7 @@ import { Mark } from "./Mark.tsx";
 /** The bar across the top, and the page under it. */
 export function Shell() {
   // The editor takes the whole window; other pages are a column in the middle of it.
-  const editing = useMatch("/models/:id") !== null;
+  const editing = useMatch("/models/:id/:node?") !== null;
   return (
     <div className={cn(editing && "flex h-dvh flex-col")}>
       <header className={cn("border-b border-border bg-card", editing && "max-sm:hidden")}>

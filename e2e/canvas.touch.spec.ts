@@ -4,45 +4,25 @@ import { randomUUID } from "node:crypto";
 import { devices } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
+import { finger } from "./finger.ts";
+import type { Point } from "./finger.ts";
 import { expect, test } from "./fixtures.ts";
 
 test.use(devices["Pixel 7"]);
-
-interface Point {
-  x: number;
-  y: number;
-}
 
 const nodeAt = (name: string, y: number): Operation => ({
   op: "addNode",
   node: { id: randomUUID(), parentId: null, type: "service", name, description: "", properties: {}, x: 0, y, width: 184, height: 64 },
 });
 
-/** One finger, given to the browser as the screen would give it. */
-async function finger(page: Page) {
-  const cdp = await page.context().newCDPSession(page);
-  const send = (type: "touchStart" | "touchMove" | "touchEnd", ...touchPoints: Point[]) =>
-    cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
-  return {
-    down: (at: Point) => send("touchStart", at),
-    async move(from: Point, to: Point) {
-      for (let step = 1; step <= 6; step++) {
-        await send("touchMove", { x: from.x + ((to.x - from.x) * step) / 6, y: from.y + ((to.y - from.y) * step) / 6 });
-      }
-    },
-    up: () => send("touchEnd"),
-    async tap(at: Point) {
-      await send("touchStart", at);
-      await send("touchEnd");
-    },
-  };
-}
-
 // Sooner than the panel opens after a tap it would cover.
 for (const after of [150, 250]) {
   test(`a card dragged ${after} ms after it was tapped stays under the finger`, async ({ page, seed }) => {
     const { id } = await seed.model("Shop");
     await seed.change(id, [nodeAt("Web", 0), nodeAt("API", 900)]);
+    // The page's time is the test's to move on: a busy machine can take longer between two touches than the panel
+    // waits for the second one, and it would then be the panel that the finger came down on.
+    await page.clock.install();
     await page.goto(`/models/${id}`);
     const api = page.getByRole("group", { name: "API, service" });
     const sheet = page.getByRole("complementary", { name: "Node" });
@@ -58,18 +38,22 @@ for (const after of [150, 250]) {
       return Math.hypot(x + width / 2 - to.x, y + height / 2 - to.y);
     };
 
+    await page.clock.pauseAt(Date.now() + 60_000);
     await touch.tap(from);
-    await page.waitForTimeout(after);
+    // Only a card that is picked can be dragged by a finger.
+    await expect(api).toHaveClass(/selected/);
+    await page.clock.runFor(after);
     await touch.down(from);
     await touch.move(from, to);
     // Held for well past the time the panel would have opened.
-    await page.waitForTimeout(800);
+    await page.clock.runFor(800);
 
     // A drag starts only once the finger has gone a little way, so the card trails it by that much.
     expect(await offFinger()).toBeLessThan(32);
     await expect(sheet).toHaveCount(0);
 
     await touch.up();
+    await page.clock.resume();
 
     await expect(sheet).toBeVisible();
     await expect.poll(async () => (await seed.read(id)).revision).toBe(2);
@@ -126,4 +110,29 @@ test("the view stays while one finger of a pinch is still down, though a tap cam
   await touch.send("touchEnd", []);
 
   await expect(sheet).toBeVisible();
+});
+
+test("a tap on a card partly off the screen moves nothing", async ({ page, seed }) => {
+  const { id } = await seed.model("Shop");
+  await seed.change(id, [nodeAt("Web", 0), nodeAt("API", 900)]);
+  await page.goto(`/models/${id}`);
+  const web = page.getByRole("group", { name: "Web, service" });
+  await expect(web).toBeVisible();
+  const start = (await web.boundingBox())!;
+  const touch = await finger(page);
+  // The empty canvas, dragged until half of the card is off the left.
+  const from = { x: page.viewportSize()!.width - 30, y: start.y + start.height + 60 };
+  const to = { x: from.x - start.x - start.width / 2, y: from.y };
+  await touch.down(from);
+  await touch.move(from, to);
+  await touch.up();
+  await expect.poll(async () => (await web.boundingBox())!.x).toBeLessThan(-start.width / 3);
+  const view = () => page.locator(".react-flow__viewport").getAttribute("style");
+  const before = await view();
+
+  const at = (await web.boundingBox())!;
+  await touch.tap({ x: at.x + at.width - 10, y: at.y + 10 });
+
+  await expect(page.getByRole("complementary", { name: "Node" })).toBeVisible();
+  expect(await view()).toBe(before);
 });

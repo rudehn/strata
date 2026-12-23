@@ -1,9 +1,11 @@
 import { Button, cn, Toolbar, Tooltip, TooltipProvider } from "@rudehn/ui";
-import { Check, CloudAlert, CloudOff, LoaderCircle, Maximize, PanelRight, Plus, Redo2, Undo2 } from "lucide-react";
+import { Check, CloudAlert, CloudOff, LoaderCircle, Maximize, PanelRight, Plus, Redo2, Search, Undo2 } from "lucide-react";
 import { Link } from "react-router";
 import { useStore } from "zustand";
 import { Mark } from "../shell/Mark.tsx";
+import { Breadcrumbs } from "./Breadcrumbs.tsx";
 import type { Commands } from "./canvas/commands.ts";
+import { ConnectionTypes } from "./ConnectionTypes.tsx";
 import { useEditor } from "./canvas/ui.ts";
 import type { SaveState } from "./store.ts";
 
@@ -24,7 +26,6 @@ const COMMAND = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
 export function EditorToolbar({ commands }: { commands: Commands }) {
   const { store, ui } = useEditor();
   const details = useStore(ui, (state) => state.details);
-  const name = useStore(store, (state) => state.graph.name);
   const saveState = useStore(store, (state) => state.saveState);
   const canUndo = useStore(store, (state) => state.canUndo);
   const canRedo = useStore(store, (state) => state.canRedo);
@@ -37,24 +38,24 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
     else commands.editDetails();
   }
 
+  // A phone has no room for the name beside the buttons, so they go on a row of their own.
   return (
-    <div className="flex items-center gap-x-4 border-b border-border bg-card px-4 py-2 max-sm:gap-x-2 max-sm:px-3 sm:flex-wrap sm:px-6">
+    <div className="flex flex-wrap items-center gap-x-4 border-b border-border bg-card px-4 py-2 max-sm:gap-x-2 max-sm:gap-y-0 max-sm:px-3 max-sm:pt-0.5 max-sm:pb-px sm:px-6">
       {/* On a phone this bar is the only one, so the way home is here. */}
       <Link
         to="/"
         aria-label="Strata, home"
-        className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:hidden"
+        // Easier to hit than it looks: the area around it is its own, up to the buttons below.
+        className="relative shrink-0 rounded-md after:absolute after:-right-2 after:-left-3 after:-top-1.5 after:bottom-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:hidden"
       >
         <Mark />
       </Link>
-      <div className="flex min-w-0 flex-1 items-center gap-x-3 max-sm:flex-col max-sm:items-start sm:flex-wrap">
-        <h1 title={name} className="max-w-full truncate text-base font-semibold tracking-tight">
-          {name}
-        </h1>
+      <div className="flex min-w-0 flex-1 items-center gap-x-3 max-sm:min-h-8 max-sm:justify-between max-sm:pl-2 sm:flex-wrap">
+        <Breadcrumbs commands={commands} />
         <p
           role="status"
           className={cn(
-            "flex max-w-full items-center gap-1 text-xs text-muted-foreground",
+            "flex max-w-full items-center gap-1 text-xs text-muted-foreground max-sm:shrink-0",
             (saveState === "offline" || saveState === "blocked") && "text-warning-text",
           )}
         >
@@ -67,11 +68,17 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
         </p>
       </div>
       <TooltipProvider>
-        <Toolbar label="Editing" className="shrink-0 gap-1 max-sm:gap-0">
+        {/* On a phone the bar's border is right under the buttons, so their focus ring is drawn inside them. */}
+        <Toolbar label="Editing" className="shrink-0 gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-sm:*:focus-visible:-outline-offset-2">
           <Tooltip content="Add node" shortcut="N" side="bottom">
             <Button variant="outline" size="sm" onClick={commands.addAtCentre} className="max-sm:aspect-square max-sm:px-0">
               <Plus aria-hidden="true" />
               <span className="max-sm:sr-only">Add node</span>
+            </Button>
+          </Tooltip>
+          <Tooltip content="Search" shortcut={`${COMMAND}K`} side="bottom">
+            <Button variant="ghost" size="icon" aria-label="Search" onClick={commands.search}>
+              <Search aria-hidden="true" />
             </Button>
           </Tooltip>
           <Tooltip content="Undo" shortcut={`${COMMAND}Z`} side="bottom">
@@ -84,6 +91,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
               <Redo2 aria-hidden="true" />
             </Button>
           </Tooltip>
+          <ConnectionTypes />
           <Tooltip content="Zoom to fit" shortcut="Shift+1" side="bottom">
             <Button variant="ghost" size="icon" aria-label="Zoom to fit" onClick={commands.fit}>
               <Maximize aria-hidden="true" />

@@ -1,21 +1,23 @@
 // What is selected, to read and edit: a node, a connection, a number of things, or the model itself.
 import { Button, SidePanel } from "@rudehn/ui";
-import { BUILT_IN_TYPES, modelSchema, operationSchema } from "@strata/core";
-import type { Graph, GraphEdge, GraphNode, PropertyPatch } from "@strata/core";
+import { modelSchema, operationSchema } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, LayerId, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
-import { ArrowLeft, ArrowRight, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Copy, CornerLeftUp, FolderInput, RefreshCw, SquareArrowOutDownRight, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
+import { compareNames } from "../../lib/order.ts";
 import { nameOf } from "../actions.ts";
 import { useCommands } from "../canvas/commands.ts";
 import { focusNode, useKeptKeys } from "../canvas/focus.ts";
 import { useEditor } from "../canvas/ui.ts";
+import { whereIs } from "../layer.ts";
 import type { EditorState, Selection } from "../store.ts";
 import { DescriptionField, NameField, TypeField } from "./fields.tsx";
-import { collator, PropertyList } from "./PropertyList.tsx";
+import { PropertyList } from "./PropertyList.tsx";
 import type { Suggestion } from "./PropertyList.tsx";
 import type { PropertyKind } from "./PropertyValueInput.tsx";
 import type { Parsed } from "./useDraft.ts";
@@ -25,17 +27,19 @@ type Subject = { kind: "node" | "edge"; id: string } | { kind: "several" } | { k
 
 const TITLES = { node: "Node", edge: "Connection", several: "Selection", model: "Model" };
 
-function subjectOf({ nodes, edges }: Selection, details: boolean): Subject | null {
+/** With nothing selected, asking for details gets those of the open node, or of the model at the top. */
+function subjectOf({ nodes, edges }: Selection, details: boolean, layer: LayerId): Subject | null {
   const total = nodes.size + edges.size;
   if (total > 1) return { kind: "several" };
   for (const id of nodes) return { kind: "node", id };
   for (const id of edges) return { kind: "edge", id };
-  return details ? { kind: "model" } : null;
+  if (!details) return null;
+  return layer === null ? { kind: "model" } : { kind: "node", id: layer };
 }
 
 const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
 
-const sorted = (values: Iterable<string>) => [...new Set(values)].filter(Boolean).sort((a, b) => a.localeCompare(b));
+const sorted = (values: Iterable<string>) => [...new Set(values)].filter(Boolean).sort(compareNames);
 
 /** The names on other things of the same type, each with the kind it most often has. */
 function suggestionsFor(things: Iterable<GraphNode | GraphEdge>, thing: GraphNode | GraphEdge): Suggestion[] {
@@ -49,7 +53,7 @@ function suggestionsFor(things: Iterable<GraphNode | GraphEdge>, thing: GraphNod
   }
   return [...uses]
     .map(([name, kinds]) => ({ name, kind: [...kinds].sort((a, b) => b[1] - a[1])[0]![0] }))
-    .sort((a, b) => collator.compare(a.name, b.name));
+    .sort((a, b) => compareNames(a.name, b.name));
 }
 
 /** A field of one node or connection, or a change to its properties. */
@@ -66,13 +70,37 @@ function useThing(store: StoreApi<EditorState>, entity: "node" | "edge", id: str
   }
 
   /** What typed text for the name, type or description comes to. */
-  const field = (key: "name" | "type" | "description", summary: string) => (text: string): Parsed => {
+  const field = (key: "name" | "type" | "description", summary: string) => (typed: string): Parsed => {
+    // Stray spaces would make a type that looks like none, or like a twin of another.
+    const text = key === "type" ? typed.trim() : typed;
     const checked = operationSchema.safeParse({ op, id, set: { [key]: text } });
     if (!checked.success) return { error: checked.error.issues[0]?.message ?? "That cannot be saved." };
     return { save: (visit) => change(summary, { set: { [key]: text } }, visit) };
   };
 
   return { thing, graph, change, field };
+}
+
+interface GoProps {
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}
+
+/** A row that leads to what it names. */
+function Go({ icon: Icon, label, onClick, children }: GoProps) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className="-mx-2 flex min-h-9 w-[calc(100%+1rem)] cursor-pointer items-start gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-secondary-hover focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
+    >
+      <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <span className="flex min-w-0 flex-col wrap-anywhere">{children}</span>
+    </button>
+  );
 }
 
 interface EndProps {
@@ -82,35 +110,32 @@ interface EndProps {
   /** Small text above the node's name, and below it. */
   before?: string;
   after?: string;
+  /** The type of the connection it is listed for, which going there is to show. */
+  type?: string;
 }
 
 /** A node at the other end of a connection, which choosing selects and brings into view. */
-function End({ node, label, icon: Icon, before, after }: EndProps) {
-  const { store } = useEditor();
-  const flow = useReactFlow();
-  function go() {
-    store.getState().select({ nodes: new Set([node.id]), edges: new Set() });
-    // Once the panel shows it, which settles how much room there is.
-    requestAnimationFrame(() => {
-      reveal(flow, node.id, true);
-      focusNode(node.id);
-    });
-  }
+function End({ node, label, icon, before, after, type }: EndProps) {
+  const { store, layer, hidden } = useEditor();
+  const commands = useCommands();
+  // Where the other end is, if that is not the layer on screen.
+  const elsewhere = useStore(store, (state) => (node.parentId === layer ? undefined : whereIs(state.graph, node)));
   return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={go}
-      className="-mx-2 flex min-h-9 w-[calc(100%+1rem)] cursor-pointer items-start gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-secondary-hover focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
+    // The label is "To Ledger: writes", and where it is comes between.
+    <Go
+      icon={icon}
+      label={elsewhere ? label.replace(nameOf(node), `${nameOf(node)}, ${elsewhere}`) : label}
+      onClick={() => {
+        if (type !== undefined) hidden.getState().show(type);
+        commands.showNode(node.id);
+      }}
     >
-      <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <span className="flex min-w-0 flex-col wrap-anywhere">
-        {/* The spaces keep the words apart for whoever reads the text rather than sees it. */}
-        {before && <span className="text-xs text-muted-foreground">{before} </span>}
-        <span>{nameOf(node)} </span>
-        {after && <span className="text-xs text-muted-foreground">{after}</span>}
-      </span>
-    </button>
+      {/* The spaces keep the words apart for whoever reads the text rather than sees it. */}
+      {before && <span className="text-xs text-muted-foreground">{before} </span>}
+      <span>{nameOf(node)} </span>
+      {elsewhere && <span className="text-xs text-muted-foreground">{elsewhere} </span>}
+      {after && <span className="text-xs text-muted-foreground">{after}</span>}
+    </Go>
   );
 }
 
@@ -130,8 +155,8 @@ function Connections({ graph, node }: { graph: Graph; node: GraphNode }) {
     .sort(
       (a, b) =>
         Number(a.out) - Number(b.out) ||
-        nameOf(a.other).localeCompare(nameOf(b.other)) ||
-        a.edge.name.localeCompare(b.edge.name),
+        compareNames(nameOf(a.other), nameOf(b.other)) ||
+        compareNames(a.edge.name, b.edge.name),
     );
   if (connections.length === 0) return null;
   return (
@@ -148,6 +173,7 @@ function Connections({ graph, node }: { graph: Graph; node: GraphNode }) {
                 icon={self ? RefreshCw : out ? ArrowRight : ArrowLeft}
                 label={edge.name ? `${to}: ${edge.name}` : to}
                 after={edge.name || undefined}
+                type={edge.type}
               />
             </li>
           );
@@ -157,11 +183,39 @@ function Connections({ graph, node }: { graph: Graph; node: GraphNode }) {
   );
 }
 
+/** What can be done with the selected nodes. */
+function NodeActions() {
+  const { layer } = useEditor();
+  const commands = useCommands();
+  return (
+    <>
+      <Button variant="outline" onClick={commands.duplicate}>
+        <Copy aria-hidden="true" />
+        Duplicate
+      </Button>
+      <Button variant="outline" onClick={commands.startMoving}>
+        <FolderInput aria-hidden="true" />
+        Move into…
+      </Button>
+      {layer !== null && (
+        <Button variant="outline" onClick={commands.moveOut}>
+          <CornerLeftUp aria-hidden="true" />
+          Move out
+        </Button>
+      )}
+    </>
+  );
+}
+
 function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }) {
   const { thing, graph, change, field } = useThing(store, "node", id);
+  const { layer } = useEditor();
+  const commands = useCommands();
   const node = thing as GraphNode | undefined;
   if (!node) return null;
   const name = nameOf(node);
+  let inside = 0;
+  for (const other of graph.nodes.values()) if (other.parentId === id) inside += 1;
   return (
     <>
       <NameField value={node.name} what={`The name of ${name}`} parse={field("name", `Rename ${name}`)} />
@@ -169,7 +223,7 @@ function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
         value={node.type}
         what={`The type of ${name}`}
         parse={field("type", `Change the type of ${name}`)}
-        types={sorted([...BUILT_IN_TYPES, ...[...graph.nodes.values()].map(({ type }) => type)])}
+        types={sorted([...graph.nodes.values()].map(({ type }) => type))}
       />
       <DescriptionField
         value={node.description}
@@ -182,6 +236,16 @@ function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
         suggestions={suggestionsFor(graph.nodes.values(), node)}
         change={(summary, properties, visit) => change(summary, { properties }, visit)}
       />
+      {/* Below the fields, so that going into the panel still starts at the name. */}
+      {id !== layer && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => commands.openNode(id)}>
+            <SquareArrowOutDownRight aria-hidden="true" />
+            {inside > 0 ? `Open · ${inside} inside` : "Open"}
+          </Button>
+          <NodeActions />
+        </div>
+      )}
       <Connections graph={graph} node={node} />
     </>
   );
@@ -243,6 +307,38 @@ function ModelDetails({ store }: { store: StoreApi<EditorState> }) {
   );
 }
 
+/** The selected connections, as when one line stands for several: each can be gone to. */
+function Selected({ store }: { store: StoreApi<EditorState> }) {
+  const graph = useStore(store, (state) => state.graph);
+  const picked = useStore(store, (state) => state.selection.edges);
+  const commands = useCommands();
+  return (
+    <ul aria-label="Selected connections">
+      {[...graph.edges.values()]
+        .filter(({ id }) => picked.has(id))
+        .map((edge) => {
+          const source = graph.nodes.get(edge.sourceId)!;
+          const target = graph.nodes.get(edge.targetId)!;
+          const ends = `From ${nameOf(source)} to ${nameOf(target)}`;
+          return (
+            <li key={edge.id}>
+              <Go
+                icon={source === target ? RefreshCw : ArrowRight}
+                label={edge.name ? `${ends}: ${edge.name}` : ends}
+                onClick={() => commands.showEdge(edge.id)}
+              >
+                <span>
+                  {nameOf(source)} to {nameOf(target)}{" "}
+                </span>
+                {edge.name && <span className="text-xs text-muted-foreground">{edge.name}</span>}
+              </Go>
+            </li>
+          );
+        })}
+    </ul>
+  );
+}
+
 function Several({ store }: { store: StoreApi<EditorState> }) {
   const nodes = useStore(store, (state) => state.selection.nodes.size);
   const edges = useStore(store, (state) => state.selection.edges.size);
@@ -251,10 +347,14 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
   return (
     <>
       <p className="text-sm">{parts.join(" and ")}</p>
-      <Button variant="outline" className="self-start text-destructive-text" onClick={commands.deleteSelected}>
-        <Trash2 aria-hidden="true" />
-        Delete
-      </Button>
+      {nodes === 0 && <Selected store={store} />}
+      <div className="flex flex-wrap gap-2">
+        {nodes > 0 && <NodeActions />}
+        <Button variant="outline" className="text-destructive-text" onClick={commands.deleteSelected}>
+          <Trash2 aria-hidden="true" />
+          Delete
+        </Button>
+      </div>
     </>
   );
 }
@@ -275,11 +375,12 @@ function Content({ children }: { children: ReactNode }) {
 }
 
 export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
-  const { ui } = useEditor();
+  const { ui, layer } = useEditor();
   const flow = useReactFlow();
   const selection = useStore(store, (state) => state.selection);
   const details = useStore(ui, (state) => state.details);
-  const subject = subjectOf(selection, details);
+  const subject = subjectOf(selection, details, layer);
+  const nothingSelected = selection.nodes.size + selection.edges.size === 0;
   const entering = useStore(ui, (state) => state.entering);
   const open = usePanelOpen(subject !== null, entering);
   const kind = subject?.kind;
@@ -317,7 +418,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
 
   function close(): void {
     back();
-    if (subject?.kind === "model") ui.setState({ details: false });
+    if (nothingSelected) ui.setState({ details: false });
     else store.getState().select({ nodes: new Set(), edges: new Set() });
   }
 
@@ -327,7 +428,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
     // The first Escape closes an open list.
     if (target.getAttribute("aria-expanded") === "true") return;
     event.preventDefault();
-    if (subject?.kind === "model") return close();
+    if (nothingSelected) return close();
     back();
   }
 

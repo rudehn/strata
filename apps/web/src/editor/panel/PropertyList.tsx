@@ -5,6 +5,7 @@ import type { Properties, PropertyPatch, PropertyValue } from "@strata/core";
 import { Plus } from "lucide-react";
 import { useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import type { FocusEvent, Ref } from "react";
+import { compareNames } from "../../lib/order.ts";
 import { randomId } from "../../lib/randomId.ts";
 import { afterPress } from "../press.ts";
 import { KINDS } from "./PropertyValueInput.tsx";
@@ -36,8 +37,7 @@ interface Props {
 }
 
 // "item 2" before "item 10".
-export const collator = new Intl.Collator(undefined, { numeric: true });
-const byName = (a: Row, b: Row) => collator.compare(a.name, b.name);
+const byName = (a: Row, b: Row) => compareNames(a.name, b.name);
 
 /**
  * The rows for the properties there are now. While one is being worked in, those there stay where they are and new ones

@@ -74,7 +74,9 @@ class Draft {
         const before = this.#node(operation.id);
         const parentId = operation.set?.parentId;
         if (parentId !== undefined) this.#checkParent(before.id, parentId);
-        this.#putNode(before.id, this.#update("node", before, operation.set, operation.properties));
+        const after = this.#update("node", before, operation.set, operation.properties);
+        if (after.parentId !== before.parentId) this.#recordPlace(before, after);
+        this.#putNode(before.id, after);
         return;
       }
       case "removeNode": {
@@ -167,6 +169,15 @@ class Draft {
     const after = this.#assign(entity, before.id, before, set ?? {});
     if (!patch) return after;
     return { ...after, properties: this.#patch(entity, before.id, before.properties, patch) };
+  }
+
+  // A position is relative to the parent, so a move to another one records it even where it stays the same: whoever
+  // takes the move back can then tell whether the node has since been put elsewhere.
+  #recordPlace(before: GraphNode, after: GraphNode): void {
+    for (const field of ["x", "y"] as const) {
+      if (after[field] !== before[field]) continue;
+      this.effects.push({ entity: "node", id: before.id, field, before: before[field], after: after[field] });
+    }
   }
 
   #assign<T extends object>(entity: "node" | "edge" | "model", id: string, before: T, set: Partial<T>): T {

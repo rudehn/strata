@@ -1,7 +1,7 @@
 // A field's text between the model and the person typing in it.
-import { useToast } from "@rudehn/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
+import { useRefuse } from "../notices.ts";
 import { afterPress, isPressed } from "../press.ts";
 
 /** How long typing rests before it is saved. */
@@ -42,7 +42,7 @@ interface Held {
  */
 export function useDraft(options: DraftOptions) {
   const { stored } = options;
-  const toast = useToast();
+  const sayRefused = useRefuse();
   const [held, setHeld] = useState<Held | null>(null);
   // The same, for what runs between a change and the next drawing.
   const now = useRef(held);
@@ -115,9 +115,9 @@ export function useDraft(options: DraftOptions) {
     () => () => {
       const error = committer.current();
       if (error === null) return;
-      toast.show({ title: `${latest.current.what} was not saved`, description: error, variant: "destructive" });
+      sayRefused(`${latest.current.what} was not saved`, error);
     },
-    [toast],
+    [sayRefused],
   );
 
   // The page may be closing. These listen on the way down, ahead of the store's own, which then has the text to send.

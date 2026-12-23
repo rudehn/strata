@@ -1,83 +1,11 @@
 import { applyBatch, LIMITS } from "@strata/core";
-import type { GraphEdge, GraphNode, Operation } from "@strata/core";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Operation } from "@strata/core";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.ts";
 import { randomId } from "../lib/randomId.ts";
-import { MODEL, modelServer } from "./fakeModelServer.ts";
-import { createEditorStore, findEditor, openEditor } from "./store.ts";
-import type { EditorStore } from "./store.ts";
-
-const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-
-const node = (n: number, fields: Partial<GraphNode> = {}): GraphNode => ({
-  id: id(n),
-  parentId: null,
-  type: "service",
-  name: `Node ${n}`,
-  description: "",
-  properties: {},
-  x: n * 10,
-  y: n * 20,
-  width: 184,
-  height: 64,
-  ...fields,
-});
-const edge = (n: number, source: number, target: number): GraphEdge => ({
-  id: id(n),
-  sourceId: id(source),
-  targetId: id(target),
-  type: "",
-  name: "",
-  properties: {},
-});
-const addNode = (n: number, fields?: Partial<GraphNode>): Operation => ({ op: "addNode", node: node(n, fields) });
-const addEdge = (n: number, source: number, target: number): Operation => ({
-  op: "addEdge",
-  edge: edge(n, source, target),
-});
-const rename = (n: number, name: string): Operation => ({ op: "updateNode", id: id(n), set: { name } });
-
-const describeAs = (n: number, description: string): Operation => ({
-  op: "updateNode",
-  id: id(n),
-  set: { description },
-});
-
-const stores: EditorStore[] = [];
-let server: ReturnType<typeof modelServer>;
-
-/** A tab with the model open. */
-function open() {
-  const tab = server.client();
-  const notices: string[] = [];
-  const store = createEditorStore(server.document(), tab.api, (message) => notices.push(message));
-  stores.push(store);
-  return {
-    tab,
-    notices,
-    store,
-    get state() {
-      return store.getState();
-    },
-    name: (n: number) => store.getState().graph.nodes.get(id(n))?.name,
-  };
-}
-
-const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
-
-/** Puts something in the model before any tab opens it. */
-const seed = (...operations: Operation[]) =>
-  server.change({ batchId: randomId(), sessionId: id(999), summary: "Seed", operations });
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  server = modelServer();
-});
-
-afterEach(() => {
-  for (const store of stores.splice(0)) store.dispose();
-  vi.useRealTimers();
-});
+import { MODEL } from "./fakeModelServer.ts";
+import { findEditor, openEditor } from "./store.ts";
+import { addEdge, addNode, describeAs, id, open, rename, seed, server, settle, stores } from "./storeTesting.ts";
 
 describe("editing", () => {
   it("shows an edit at once and saves it", async () => {
@@ -239,7 +167,7 @@ describe("saving", () => {
     expect(server.log.map(({ summary }) => summary)).toEqual(["Add 1", "Add 2", "Add 3"]);
   });
 
-  it("drops the queue on a 422, reloads and says what was lost", async () => {
+  it("drops what a 422 refuses, keeps the rest and says what was lost", async () => {
     seed(addNode(1));
     const a = open();
     a.tab.offline = true;
@@ -253,10 +181,11 @@ describe("saving", () => {
 
     expect(a.notices).toHaveLength(1);
     expect(a.notices[0]).toContain("“Rename API”");
-    expect(a.notices[0]).toContain("“Add database”");
-    expect(a.state.graph.nodes.size).toBe(0);
+    expect(a.notices[0]).not.toContain("“Add database”");
+    expect([...a.state.graph.nodes.keys()]).toEqual([id(2)]);
+    expect(a.state.graph).toEqual(server.graph);
     expect(a.state.saveState).toBe("saved");
-    expect(a.state.canUndo).toBe(false);
+    expect(a.state.undoLabel).toBe("Add database");
   });
 
   it("says that a change is too large", async () => {
@@ -295,7 +224,8 @@ describe("saving", () => {
     await settle();
 
     expect(a.state.gone).toBe(true);
-    expect(a.notices).toEqual([expect.stringMatching(/deleted/)]);
+    // Nothing was lost, so nothing is to be told that would stand once the model is restored.
+    expect(a.notices).toEqual([]);
   });
 
   it("keeps queued edits through a refresh", async () => {
@@ -590,7 +520,7 @@ describe("answers and reads that go wrong", () => {
 
     expect(server.graph.nodes.has(id(2))).toBe(false);
     expect(server.log.map(({ summary }) => summary)).toEqual(["Seed", "Delete in C"]);
-    expect(await undone).toEqual([]);
+    expect(await undone).toBeNull();
     expect(b.state.graph).toEqual(server.graph);
   });
 });
@@ -1028,7 +958,7 @@ describe("undo and redo", () => {
     const undone = a.state.undo();
     await settle();
 
-    expect(await undone).toEqual([]);
+    expect(await undone).toBeNull();
     expect(a.notices[0]).toContain("“Undo: Add API”");
     expect(a.state.canUndo).toBe(true);
     expect(a.state.canRedo).toBe(false);
@@ -1117,4 +1047,56 @@ describe("open editors", () => {
     // A guard for the tests above: the fake server really runs core.
     expect(applyBatch(server.graph, [rename(1, "x")]).ok).toBe(false);
   });
+});
+
+describe("more than the server takes at once", () => {
+  const TOO_LARGE_TO_DELETE = "That is too much to delete at once, because it could not be undone. Delete it in parts.";
+  const inside = (from: number, count: number) =>
+    Array.from({ length: count }, (_, n) => addNode(from + n, { parentId: id(1) }));
+  /** Puts in node 1 more than one batch can bring back. */
+  const fill = () => {
+    seed(...inside(100, LIMITS.batch / 2));
+    seed(...inside(100_000, LIMITS.batch / 2 + 1));
+  };
+  const remove: Operation = { op: "removeNode", id: id(1) };
+
+  it("refuses a deletion that could not be undone, and keeps what else is unsaved", async () => {
+    seed(addNode(1), addNode(2));
+    fill();
+    const a = open();
+    a.state.edit("Rename", [rename(2, "Kept")]);
+
+    expect(a.state.edit("Delete", [remove])).toMatchObject({ code: "invalid", message: TOO_LARGE_TO_DELETE });
+
+    await settle();
+    expect(a.name(2)).toBe("Kept");
+    expect(server.graph.nodes.get(id(2))?.name).toBe("Kept");
+    expect(server.graph.nodes.has(id(1))).toBe(true);
+    expect(a.state.undoLabel).toBe("Rename");
+  }, 60_000);
+
+  // Deleted here as one node; on the server others had filled it, which is only learnt from its answer.
+  for (const when of ["once saved", "while it waits to be"]) {
+    it(`gives up an undo that has grown too large ${when}, and keeps what else is unsaved`, async () => {
+      seed(addNode(1), addNode(2));
+      const a = open();
+      fill();
+      a.state.edit("Delete", [remove]);
+      let undone: Promise<unknown> | undefined;
+      if (when === "once saved") {
+        await settle();
+        undone = a.state.undo();
+      } else {
+        undone = a.state.undo();
+      }
+      a.state.edit("Rename", [rename(2, "Kept")]);
+      await settle(1000);
+
+      expect(await undone).toBeNull();
+      expect(a.notices).toEqual(["That is too much to undo at once. Nothing was changed."]);
+      expect(server.graph.nodes.get(id(2))?.name).toBe("Kept");
+      expect(server.graph.nodes.has(id(1))).toBe(false);
+      expect(a.state.saveState).toBe("saved");
+    }, 60_000);
+  }
 });

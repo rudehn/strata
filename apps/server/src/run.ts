@@ -6,6 +6,7 @@ import { createApp } from "./app.ts";
 import type { Config } from "./config.ts";
 import { connect } from "./db/connect.ts";
 import { migrate } from "./db/migrate.ts";
+import { forgetModelStatistics } from "./db/plannerStatistics.ts";
 import { ModelStore } from "./store/modelStore.ts";
 
 const PURGE_EVERY = 24 * 60 * 60 * 1000;
@@ -21,6 +22,10 @@ export interface Host {
 interface Limits {
   stopWithin?: number;
   connectWithin?: number;
+  /** Time between one purge and the next, in milliseconds. */
+  purgeEvery?: number;
+  /** How long to wait for tables in use before leaving a step for later, as Postgres writes a duration. */
+  lockWait?: string;
 }
 
 /** The messages of an error and of what caused it. */
@@ -35,12 +40,13 @@ function reasons(error: unknown): string {
  * given up and asked the host to exit.
  */
 export async function run(config: Config, host: Host, limits: Limits = {}): Promise<void> {
-  const { stopWithin = STOP_WITHIN, connectWithin } = limits;
+  const { stopWithin = STOP_WITHIN, connectWithin, purgeEvery = PURGE_EVERY, lockWait } = limits;
   const db = connect(config.databaseUrl, connectWithin);
   const store = new ModelStore(db);
   let server: ServerType | undefined;
   let purging: NodeJS.Timeout | undefined;
   let stopping = false;
+  let upkeepRuns = false;
 
   function stop(): void {
     if (stopping) return;
@@ -76,8 +82,18 @@ export async function run(config: Config, host: Host, limits: Limits = {}): Prom
     }
   }
 
+  /** What is done at the start and then once a day, never twice at once. */
+  async function upkeep(): Promise<void> {
+    if (upkeepRuns) return;
+    upkeepRuns = true;
+    await purge();
+    // A start that found the tables in use left this undone. It does nothing once done.
+    if (!stopping) await forgetModelStatistics(db, lockWait);
+    upkeepRuns = false;
+  }
+
   try {
-    await migrate(db);
+    await migrate(db, lockWait);
     if (stopping) return await db.destroy();
     const webDist = fileURLToPath(new URL("../../web/dist", import.meta.url));
     const webRoot = existsSync(`${webDist}/index.html`) ? webDist : undefined;
@@ -89,8 +105,8 @@ export async function run(config: Config, host: Host, limits: Limits = {}): Prom
       });
       starting.once("error", reject);
     });
-    void purge();
-    purging = setInterval(() => void purge(), PURGE_EVERY);
+    void upkeep();
+    purging = setInterval(() => void upkeep(), purgeEvery);
   } catch (error) {
     if (!stopping) {
       console.error(`Could not start: ${reasons(error)}`);

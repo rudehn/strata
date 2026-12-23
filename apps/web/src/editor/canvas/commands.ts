@@ -1,30 +1,41 @@
 // What can be done on the canvas, from the keyboard, the toolbar or a menu.
 import { useToast } from "@rudehn/ui";
 import { DEFAULT_NODE_SIZE } from "@strata/core";
-import type { Conflict } from "@strata/core";
+import type { LayerId } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
-import { addNode, connect, deletionOf, moveNodes } from "../actions.ts";
+import { useNavigate } from "react-router";
+import { addNode, connect, deletionOf, duplicate, moveInto, moveNodes, nameOf } from "../actions.ts";
 import type { Deletion, Point } from "../actions.ts";
-import { focusAfter, focusNode } from "./focus.ts";
+import { changeElsewhere } from "../elsewhere.ts";
+import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
+import type { Target } from "../layer.ts";
+import { useRefuse } from "../notices.ts";
+import { coveredTop, fitAll } from "../panel/usePanelPlacement.ts";
+import { focusAfter, focusDrawn, focusNode, show } from "./focus.ts";
 import { freeSpot } from "./freeSpot.ts";
-import { linesOf, shown, SNAP } from "./elements.ts";
+import { snap } from "./places.ts";
 import { useEditor } from "./ui.ts";
 
-const BLOCKED = "Nothing was undone, because newer changes are in the way.";
-const BLOCKED_REDO = "Nothing was redone, because newer changes are in the way.";
-
-export const FIT = { maxZoom: 1, padding: "10%" } as const;
-// Far enough out to see all of a model at the size limit.
-export const MIN_ZOOM = 0.02;
+const BLOCKED = {
+  undo: "Nothing was undone, because newer changes are in the way.",
+  redo: "Nothing was redone, because newer changes are in the way.",
+};
 
 export function useCommands() {
-  const { store, ui } = useEditor();
+  const { store, ui, modelId, layer, memory, hidden } = useEditor();
+  const navigate = useNavigate();
   const flow = useReactFlow();
   const toast = useToast();
+  const refused = useRefuse();
 
   return useMemo(() => {
+    // Not the layer these were made in, for the sake of a message's button pressed after it was left.
+    const here = () => memory.standing();
     const canvas = () => document.querySelector<HTMLElement>(".react-flow");
+    const unseen = () => hidden.getState().types;
+    const viewAt = (at: LayerId) => viewOf(store.getState().graph, at, unseen());
+    const reveal = (at: LayerId, target: Target) => show(flow, store.getState().graph, at, unseen(), target);
 
     /** Makes the move in hand part of the model. */
     function settle(): void {
@@ -35,7 +46,6 @@ export function useCommands() {
       ui.setState({ moving: new Map() });
     }
 
-    const snap = (value: number) => Math.round(value / SNAP) * SNAP;
     const cornerFor = ({ x, y }: Point) => ({
       x: snap(x - DEFAULT_NODE_SIZE.width / 2),
       y: snap(y - DEFAULT_NODE_SIZE.height / 2),
@@ -43,7 +53,7 @@ export function useCommands() {
 
     /** Adds a node with its corner there and starts naming it. */
     function add(corner: Point): string | undefined {
-      const id = addNode(store, corner);
+      const id = addNode(store, layer, corner);
       if (!id) return undefined;
       store.getState().select({ nodes: new Set([id]), edges: new Set() });
       ui.setState({ naming: id });
@@ -73,14 +83,23 @@ export function useCommands() {
         x: corner.x + DEFAULT_NODE_SIZE.width,
         y: corner.y + DEFAULT_NODE_SIZE.height,
       });
-      if (from.x < box.left || to.x > box.right || from.y < box.top || to.y > box.bottom) {
+      if (from.x < box.left || to.x > box.right || from.y < box.top + coveredTop() || to.y > box.bottom) {
         void flow.setCenter(corner.x + DEFAULT_NODE_SIZE.width / 2, corner.y + DEFAULT_NODE_SIZE.height / 2, {
           zoom: flow.getZoom(),
         });
       }
     }
 
+    function search(): void {
+      if (ui.getState().dragging) return;
+      settle();
+      // Noted now: the dialog takes the keyboard, and a name being typed on the canvas goes with it.
+      ui.setState({ searching: { from: document.activeElement } });
+    }
+
     function rename(id: string): void {
+      // In the first instant of a layer its cards are not yet known: the name field comes with the card.
+      ui.setState({ naming: id });
       const node = flow.getInternalNode(id);
       const box = canvas()?.getBoundingClientRect();
       if (!node || !box) return;
@@ -88,28 +107,63 @@ export function useCommands() {
       const { x, y } = node.internals.positionAbsolute;
       const middle = { x: x + (node.measured.width ?? 0) / 2, y: y + (node.measured.height ?? 0) / 2 };
       const on = flow.flowToScreenPosition(middle);
-      if (on.x < box.left || on.x > box.right || on.y < box.top || on.y > box.bottom) {
+      if (on.x < box.left || on.x > box.right || on.y < box.top + coveredTop() || on.y > box.bottom) {
         void flow.setCenter(middle.x, middle.y, { zoom: flow.getZoom() });
       }
-      ui.setState({ naming: id });
     }
 
-    async function reverse(change: () => Promise<Conflict[]>, blocked: string): Promise<void> {
+    async function reverse(which: "undo" | "redo"): Promise<void> {
       // Mid-drag there is nothing whole to take back yet.
       if (ui.getState().dragging) return;
       settle();
-      const conflicts = await change();
-      if (conflicts.length > 0) toast.show({ title: blocked, variant: "destructive" });
+      const { graph: before, undoLabel, redoLabel, [which]: change } = store.getState();
+      const answered = change();
+      // The change shows at once, unless it is somewhere else.
+      const elsewhere = changeElsewhere(before, store.getState().graph, here(), inPanel(), unseen());
+      // Taking away what was hidden shows nothing here, and leaves nowhere to go.
+      const nowhere = elsewhere && !elsewhere.target && elsewhere.layer === here();
+      const said =
+        elsewhere &&
+        toast.show({
+          title: which === "undo" ? `Undone: ${undoLabel}` : `Redone: ${redoLabel}`,
+          action: nowhere
+            ? undefined
+            : {
+                label: "Go there",
+                onClick: () => {
+                  // Left open it would keep the keyboard, which is wanted where this leads.
+                  said?.close();
+                  goThere(elsewhere.layer, elsewhere.target);
+                },
+              },
+        });
+      const conflicts = await answered;
+      // Not done after all, and why has been said.
+      if (conflicts === null) said?.close();
+      else if (conflicts.length > 0) {
+        said?.close();
+        refused(BLOCKED[which]);
+      }
     }
 
-    const undo = () => reverse(store.getState().undo, BLOCKED);
+    /** The ids of what the panel is about. */
+    function inPanel(): ReadonlySet<string> {
+      const { nodes, edges } = store.getState().selection;
+      const about = new Set([...nodes, ...edges]);
+      const open = here();
+      if (about.size === 0 && open !== null && ui.getState().details) about.add(open);
+      return about;
+    }
+
+    const undo = () => reverse("undo");
 
     /** Deletes, and says so with a way back. The focus goes to a node near what went. */
     function remove({ what, operations }: Deletion): void {
       const { graph, edit } = store.getState();
       const gone = operations.flatMap((operation) => (operation.op === "removeNode" ? [operation.id] : []));
       const next = focusAfter(graph, gone, flow.getNodes());
-      if (edit(`Delete ${what}`, operations)) return;
+      const error = edit(`Delete ${what}`, operations);
+      if (error) return refused(error.message);
       focusNode(next);
       const deleted = store.getState().latest;
       const said = toast.show({
@@ -130,6 +184,124 @@ export function useCommands() {
       });
     }
 
+    /** Makes what is in hand part of the model, before the layer it is in is left. */
+    function leave(): void {
+      settle();
+      // Leaving a field saves what was typed in it.
+      const field = document.activeElement;
+      if (field instanceof HTMLElement && field.matches("input, textarea")) field.blur();
+    }
+
+    /** Opens a layer, and selects and reveals the target there. */
+    function goTo(to: LayerId, target?: Target): void {
+      if (ui.getState().dragging) return;
+      leave();
+      const layer = here();
+      // What was chosen is to be seen, hidden or not.
+      const chosen = target && "edge" in target ? store.getState().graph.edges.get(target.edge) : undefined;
+      if (chosen) hidden.getState().show(chosen.type);
+      if (to !== layer) {
+        memory.ask(to, target);
+        void navigate(pathOfLayer(modelId, to));
+      } else if (target) {
+        store.getState().select(selectionOf(target));
+        const focused = focusDrawn(store.getState().graph, layer, unseen(), target);
+        if (!focused) memory.toFocus(target);
+        // Once the panel shows it, which settles how much room there is.
+        requestAnimationFrame(() => reveal(layer, target));
+      }
+    }
+
+    /** As goTo, for a message's button, whose target may have been deleted since. */
+    function goThere(to: LayerId, target?: Target): void {
+      const { graph } = store.getState();
+      if (target && !("node" in target ? graph.nodes.has(target.node) : graph.edges.has(target.edge))) return gone();
+      goTo(to, target);
+    }
+
+    const gone = () => void toast.show({ title: "It is no longer there." });
+
+    /**
+     * Says what has been done out of view, and offers to go there, until something else is done.
+     * @param find Where that is by then, or undefined if it has gone.
+     */
+    function offer(title: string, find: () => [LayerId, Target] | undefined, description?: string): void {
+      const done = store.getState().latest;
+      const said = toast.show({
+        title,
+        description,
+        action: {
+          label: "Go there",
+          onClick: () => {
+            said.close();
+            const there = find();
+            if (there) goThere(...there);
+            else gone();
+          },
+        },
+      });
+      const stop = store.subscribe(({ latest }) => {
+        if (latest === done) return;
+        stop();
+        said.close();
+      });
+    }
+
+    /** The selected nodes that are in this layer. */
+    function picked(): string[] {
+      const { graph, selection } = store.getState();
+      return [...selection.nodes].filter((id) => graph.nodes.get(id)?.parentId === here());
+    }
+
+    /**
+     * Puts nodes of this layer into another node, or at the top.
+     * @returns the node the keyboard goes to instead, if any is left.
+     */
+    function moveTo(ids: readonly string[], to: LayerId): string | undefined {
+      if (ui.getState().dragging) return undefined;
+      leave();
+      const { graph, latest } = store.getState();
+      const next = focusAfter(graph, ids, flow.getNodes());
+      moveInto(store, ids, to, { places: memory.places, refused });
+      if (store.getState().latest === latest) return undefined;
+      // At once, so that no key pressed meanwhile is about what can no longer be seen.
+      store.getState().select({ nodes: new Set(), edges: new Set() });
+      focusNode(next);
+      const what = ids.length === 1 ? nameOf(graph.nodes.get(ids[0]!)) : `${ids.length} nodes`;
+      const where = to === null ? "to the top of the model" : `into ${nameOf(graph.nodes.get(to))}`;
+      offer(`Moved ${what} ${where}`, () => {
+        const { graph } = store.getState();
+        const [first, ...others] = ids.filter((id) => graph.nodes.has(id));
+        if (first === undefined) return undefined;
+        const at = layerOf(graph, first);
+        return [at, { node: first, with: others.filter((id) => layerOf(graph, id) === at) }];
+      });
+      return next;
+    }
+
+    function duplicateSelected(): void {
+      if (ui.getState().dragging) return;
+      leave();
+      const [first, ...others] = duplicate(store, picked(), { places: memory.places, refused }) ?? [];
+      if (first === undefined) return;
+      const target = { node: first, with: others };
+      // The keyboard goes to a copy in the drawing that first shows it, and until then to the canvas.
+      document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
+      memory.toFocus(target);
+      // Once the copies are drawn, and the panel, which settles how much room there is.
+      requestAnimationFrame(() => requestAnimationFrame(() => reveal(here(), target)));
+      // Again then, as a menu closing puts the keyboard back where it was.
+      focusNode(first);
+    }
+
+    /** Opens a node of this layer. A stand-in opens where its node is, with it selected. */
+    function openNode(id: string): void {
+      const { graph } = store.getState();
+      const at = layerOf(graph, id);
+      if (at === here()) goTo(id);
+      else goTo(at, { node: id });
+    }
+
     /** Goes into the panel to name a connection, which has no field of its own on the canvas. */
     function nameConnection(id: string): void {
       settle();
@@ -137,19 +309,56 @@ export function useCommands() {
       ui.setState({ entering: true });
     }
 
+    /** As nameConnection, for a line on screen, which may stand for several: they are then all selected, to be read. */
+    function nameLine(id: string): void {
+      const line = viewAt(layer).lines.find((line) => line.id === id);
+      if (!line) return;
+      if (line.edges.length === 1) return nameConnection(line.edges[0]!.id);
+      settle();
+      store.getState().select({ nodes: new Set(), edges: new Set(line.edges.map((edge) => edge.id)) });
+      ui.setState({ entering: true });
+    }
+
+    /** Selects a line's connections. Pressed again with Enter, goes into the panel for them. */
+    function enterLine(id: string, enter: boolean): void {
+      const line = viewAt(layer).lines.find((line) => line.id === id);
+      if (!line) return;
+      const { selection, select } = store.getState();
+      const ids = line.edges.map((edge) => edge.id);
+      if (enter && ids.every((edge) => selection.edges.has(edge))) return nameLine(id);
+      select({ nodes: new Set(), edges: new Set(ids) });
+    }
+
     return {
+      leave,
+      goTo,
+      openNode,
+      /** Selects a node, in the layer it is in. */
+      showNode: (id: string) => goTo(layerOf(store.getState().graph, id), { node: id }),
+      showEdge: (id: string) => goTo(layerOfEdge(store.getState().graph, id, here(), unseen()), { edge: id }),
+      /** Opens the layer above this one. */
+      up: () => {
+        const layer = here();
+        if (layer !== null) goTo(layerOf(store.getState().graph, layer));
+      },
+      enterLine,
+      nameLine,
       nameConnection,
-      /** Starts naming what a double click or double tap was on. @returns whether it was on a node or connection. */
-      nameOfTarget: (target: Element): boolean => {
+      /**
+       * What a double click or double tap does: opens a node, or names a connection.
+       * @returns whether it was on either.
+       */
+      openTarget: (target: Element): boolean => {
         const node = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
         const edge =
           target.closest<HTMLElement>(".react-flow__edge")?.dataset.id ??
           target.closest<HTMLElement>("[data-edge]")?.dataset.edge;
-        if (node) rename(node);
-        else if (edge) nameConnection(edge);
+        if (node) openNode(node);
+        else if (edge) nameLine(edge);
         return Boolean(node || edge);
       },
       settle,
+      search,
       addAt,
       addAtCentre,
       rename,
@@ -159,14 +368,40 @@ export function useCommands() {
       },
       connect(sourceId: string, targetId: string) {
         settle();
-        connect(store, sourceId, targetId);
+        const id = connect(store, sourceId, targetId);
+        if (id === undefined) return;
+        const { graph } = store.getState();
+        if (viewAt(here()).lines.some(({ edges }) => edges.some((edge) => edge.id === id))) return;
+        const [source, target] = [graph.nodes.get(sourceId)!, graph.nodes.get(targetId)!];
+        offer(
+          `Connected ${nameOf(source)} to ${nameOf(target)}`,
+          () => {
+            const { graph } = store.getState();
+            return graph.edges.has(id) ? [layerOfEdge(graph, id, here(), unseen()), { edge: id }] : undefined;
+          },
+          `It is not drawn here: ${nameOf(target)} is ${whereIs(graph, target)}.`,
+        );
       },
+      moveTo,
+      /** Asks what the selected nodes are to be moved into. */
+      startMoving: () => {
+        settle();
+        const ids = picked();
+        if (ids.length > 0) ui.setState({ movingInto: ids });
+      },
+      /** Puts the selected nodes one layer up. */
+      moveOut: () => {
+        const layer = here();
+        const ids = picked();
+        if (layer !== null && ids.length > 0) moveTo(ids, layerOf(store.getState().graph, layer));
+      },
+      duplicate: duplicateSelected,
       /** Deletes the selection, asking first if that would take more than what is selected. */
       deleteSelected: () => {
         if (ui.getState().dragging) return;
         settle();
         const { graph, selection, refresh } = store.getState();
-        const deletion = deletionOf(graph, selection);
+        const deletion = deletionOf(graph, selection, viewAt(layer).lines, unseen());
         if (!deletion) return;
         if (!deletion.question) return remove(deletion);
         ui.setState({ asking: true });
@@ -175,10 +410,13 @@ export function useCommands() {
       },
       remove,
       selectAll: () => {
-        const { graph, selection, select } = store.getState();
+        // A stand-in is no part of the selection, so keys would mean nothing while it kept the keyboard.
+        canvas()?.closest<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
+        const { select } = store.getState();
+        const view = viewAt(layer);
         select({
-          nodes: new Set(shown(graph).map(({ id }) => id)),
-          edges: new Set(linesOf(graph, selection).map(({ id }) => id)),
+          nodes: new Set(view.nodes.map(({ id }) => id)),
+          edges: new Set(view.lines.flatMap(({ edges }) => edges.map(({ id }) => id))),
         });
       },
       /** Goes into the panel, which with nothing selected shows the model. */
@@ -188,10 +426,10 @@ export function useCommands() {
         ui.setState({ entering: true, ...(nodes.size + edges.size === 0 && { details: true }) });
       },
       undo,
-      redo: () => reverse(store.getState().redo, BLOCKED_REDO),
-      fit: () => void flow.fitView({ ...FIT, duration: 200 }),
+      redo: () => reverse("redo"),
+      fit: () => fitAll(flow),
     };
-  }, [store, ui, flow, toast]);
+  }, [store, ui, modelId, layer, memory, hidden, navigate, flow, toast, refused]);
 }
 
 export type Commands = ReturnType<typeof useCommands>;

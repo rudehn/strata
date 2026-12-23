@@ -1,0 +1,191 @@
+// Which layer of the model the editor is on, and what it shows.
+import { layerView, pathTo } from "@strata/core";
+import type { Graph, GraphNode, LayerId, LayerView } from "@strata/core";
+import type { Viewport } from "@xyflow/react";
+import { nameOf } from "./actions.ts";
+import type { Point } from "./actions.ts";
+import type { Selection } from "./store.ts";
+
+/** Something to select, and to bring into view: a node, with others of its layer if it is one of several. */
+export type Target = { node: string; with?: readonly string[] } | { edge: string };
+
+/** What the editor remembers of its layers for as long as the page is open. None of it is drawn. */
+export function createMemory() {
+  const viewports = new Map<LayerId, Viewport>();
+  // What each layer that has been open was inside, from the top down to itself, for when it has gone.
+  const trails = new Map<string, { id: string; name: string }[]>();
+  // What the next layer opened is to have selected, and what its canvas is then to bring into view.
+  let asked: { layer: LayerId; target: Target } | undefined;
+  let show: Target | undefined;
+  // What is to have the keyboard as soon as it is drawn.
+  let focus: Target | undefined;
+  let standing: LayerId = null;
+  return {
+    /** Where the nodes without a position were put. */
+    places: new Map<string, Point>(),
+    /**
+     * The layer to show for the one asked for: that one, or else the nearest container of it that is left, or the top.
+     * The containers are noted while it is there.
+     */
+    standingLayer(graph: Graph, asked: LayerId): LayerId {
+      if (asked === null) return null;
+      if (graph.nodes.has(asked)) {
+        trails.set(asked, pathTo(graph, asked).map((node) => ({ id: node.id, name: nameOf(node) })));
+        return asked;
+      }
+      return trails.get(asked)?.findLast(({ id }) => graph.nodes.has(id))?.id ?? null;
+    },
+    /** What a layer that has gone was called, if it was ever seen. */
+    lostName: (layer: string) => trails.get(layer)?.at(-1)?.name,
+    /** How the layer was left, if it has been. */
+    viewportOf: (layer: LayerId) => viewports.get(layer),
+    keepViewport(layer: LayerId, viewport: Viewport): void {
+      viewports.set(layer, viewport);
+    },
+    ask(layer: LayerId, target: Target | undefined): void {
+      asked = target && { layer, target };
+    },
+    /** What was asked for in the layer, once. */
+    takeAsked(layer: LayerId): Target | undefined {
+      const target = asked?.layer === layer ? asked.target : undefined;
+      asked = undefined;
+      return target;
+    },
+    stand(layer: LayerId): void {
+      standing = layer;
+    },
+    /** The layer on screen now, for what was made in one and is pressed in another, as a message's button is. */
+    standing: (): LayerId => standing,
+    toFocus(target: Target | undefined): void {
+      focus = target;
+    },
+    /** Whether what is being drawn is what waits for the keyboard; yes only once. */
+    claimFocus(is: (target: Target) => boolean): boolean {
+      if (!focus || !is(focus)) return false;
+      focus = undefined;
+      return true;
+    },
+    /** For the canvas about to be drawn. */
+    toShow(target: Target | undefined): void {
+      show = target;
+    },
+    /** Once. */
+    takeShown(): Target | undefined {
+      const target = show;
+      show = undefined;
+      return target;
+    },
+  };
+}
+
+export type Memory = ReturnType<typeof createMemory>;
+
+export const pathOfLayer = (modelId: string, layer: LayerId) => `/models/${modelId}${layer === null ? "" : `/${layer}`}`;
+
+export const selectionOf = (target: Target | undefined): Selection => ({
+  nodes: new Set(target && "node" in target ? [target.node, ...(target.with ?? [])] : []),
+  edges: new Set(target && "edge" in target ? [target.edge] : []),
+});
+
+/**
+ * The names of a node and what it is in, from the top down, such as "Rack / Server"; empty for null. Each is worked out
+ * once, so that a whole model takes one walk however deep it is.
+ */
+export function wayTo(graph: Graph): (id: LayerId) => string {
+  const known = new Map<string, string>();
+  return (id) => {
+    const above: GraphNode[] = [];
+    let at = id;
+    while (at !== null && !known.has(at)) {
+      const node = graph.nodes.get(at)!;
+      above.push(node);
+      at = node.parentId;
+    }
+    let way = at === null ? "" : known.get(at)!;
+    for (const node of above.reverse()) known.set(node.id, (way = way ? `${way} / ${nameOf(node)}` : nameOf(node)));
+    return way;
+  };
+}
+
+/** Where a node is, to be said after its name. */
+export function whereIs(graph: Graph, node: GraphNode): string {
+  const containers = wayTo(graph)(node.parentId);
+  return containers ? `in ${containers}` : "at the top";
+}
+
+/** What to select on coming up from `from`: the node of this layer that was, or held, the one left. */
+export function leftBehind(graph: Graph, from: LayerId, layer: LayerId): Target | undefined {
+  const node = pathTo(graph, from).find(({ parentId }) => parentId === layer);
+  return node && { node: node.id };
+}
+
+/**
+ * The layer to see a connection in: this one if it is drawn on its own here, or else where one of its ends is, on its
+ * own if it can be.
+ * @param hidden The types not drawn. The connection's own counts as drawn, as going to it shows it.
+ */
+export function layerOfEdge(graph: Graph, edgeId: string, layer: LayerId, hidden: ReadonlySet<string>): LayerId {
+  const edge = graph.edges.get(edgeId);
+  if (!edge) return layer;
+  const others = new Set(hidden);
+  others.delete(edge.type);
+  const ends = [layerOf(graph, edge.sourceId), layerOf(graph, edge.targetId)];
+  const alone = (at: LayerId) =>
+    layerView(graph, at, others).lines.some(({ edges }) => edges.length === 1 && edges[0]!.id === edgeId);
+  return [layer, ...ends].find(alone) ?? ends[0]!;
+}
+
+/** Where a node is seen: the layer it is in. */
+export const layerOf = (graph: Graph, nodeId: string): LayerId => graph.nodes.get(nodeId)?.parentId ?? null;
+
+interface Kept {
+  layer: LayerId;
+  nodes: Graph["nodes"];
+  edges: Graph["edges"];
+  hidden: ReadonlySet<string>;
+  view: LayerView;
+}
+
+// One layer is on screen at a time, so only the last is kept.
+let kept: Kept | undefined;
+
+function sameContainers(before: Graph["nodes"], after: Graph["nodes"]): boolean {
+  if (before.size !== after.size) return false;
+  for (const [id, node] of after) {
+    const was = before.get(id);
+    if (was !== node && was?.parentId !== node.parentId) return false;
+  }
+  return true;
+}
+
+/** The nodes as the model now has them, in the same list if none has changed. */
+function fresh(nodes: readonly GraphNode[], graph: Graph): readonly GraphNode[] {
+  const now = nodes.map(({ id }) => graph.nodes.get(id)!);
+  return now.every((node, index) => node === nodes[index]) ? nodes : now;
+}
+
+/**
+ * What the layer shows. It is worked out anew only when a node changes its container, comes or goes, a connection
+ * changes, or a type of connection is hidden or shown: renaming and moving nodes, which happens far more often, only
+ * swaps in their new selves.
+ */
+export function viewOf(graph: Graph, layer: LayerId, hidden: ReadonlySet<string>): LayerView {
+  const same = kept?.layer === layer && kept.edges === graph.edges && kept.hidden === hidden;
+  if (same && kept!.nodes === graph.nodes) return kept!.view;
+  if (!same || !sameContainers(kept!.nodes, graph.nodes)) {
+    kept = { layer, nodes: graph.nodes, edges: graph.edges, hidden, view: layerView(graph, layer, hidden) };
+  } else {
+    const { view } = kept!;
+    const nodes = fresh(view.nodes, graph);
+    const standIns = fresh(view.standIns, graph);
+    const unchanged = nodes === view.nodes && standIns === view.standIns;
+    kept = { ...kept!, nodes: graph.nodes, view: unchanged ? view : { ...view, nodes, standIns } };
+  }
+  return kept.view;
+}
+
+/** Whether neither is of the layer, so that a connection between them would not be shown in it. */
+export function bothOutside(graph: Graph, layer: LayerId, hidden: ReadonlySet<string>, a: string, b: string): boolean {
+  const { nodes } = viewOf(graph, layer, hidden);
+  return !nodes.some(({ id }) => id === a || id === b);
+}

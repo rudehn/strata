@@ -1,11 +1,19 @@
-import { useEffect, useRef } from "react";
-import { positionOf } from "./elements.ts";
+import { useLayoutEffect, useRef } from "react";
+import { positionOf } from "./places.ts";
 import type { Commands } from "./commands.ts";
 import { useEditor } from "./ui.ts";
 import type { Point } from "../actions.ts";
+import { layerOf } from "../layer.ts";
 
-// Where typing belongs to something else: a field, or a dialog or menu over the canvas.
-const ELSEWHERE = "input, textarea, select, [contenteditable], [role=dialog], [role=menu], [role=listbox]";
+// Where typing belongs to the thing typed in, a list of choices included.
+const TYPED_IN = "input, textarea, select, [contenteditable], [role=listbox]";
+const FIELD = "input, textarea, [contenteditable]";
+// A dialog or menu that is open, not one that is fading out. The panel is neither, on a phone too.
+const OPEN_OVER = "[role=dialog][data-open], [role=alertdialog][data-open], [role=menu][data-open]";
+const DIALOG_OR_MENU = "[role=dialog], [role=alertdialog], [role=menu]";
+// What closes a dialog or menu, or chooses in it: the same press must not then act on the canvas.
+const CLOSING_KEYS = ["Escape", "Enter", " "];
+const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 // What Enter and Space press.
 const PRESSABLE = "a, button, [role=button], [role=radio], [role=tab]";
 const ARROWS: Record<string, Point | undefined> = {
@@ -20,10 +28,12 @@ const BIG_STEP = 32;
 const PAUSE = 600;
 
 export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Point>): void {
-  const { store, ui } = useEditor();
+  const { store, ui, layer } = useEditor();
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  useEffect(() => {
+  // From the drawing itself, so that no key pressed as a layer appears is lost, and so that a move by held arrow is
+  // settled before the next layer lets go of what is in hand.
+  useLayoutEffect(() => {
     let nudging = false;
 
     function stop() {
@@ -51,28 +61,92 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       return true;
     }
 
+    /**
+     * Whether a dialog or menu is open, or has been asked for and is still to be drawn: what is typed is then meant for
+     * it, wherever the keyboard is for the moment.
+     */
+    function isCovered(): boolean {
+      const { connecting, movingInto, searching, asking } = ui.getState();
+      const asked = connecting !== null || movingInto !== null || searching !== null || asking;
+      return asked || document.querySelector(OPEN_OVER) !== null;
+    }
+
+    /** Whether the key is being typed into something, which a field on its way out with its dialog is not. */
+    function isTyped(event: KeyboardEvent, target: Element): boolean {
+      const over = target.closest(DIALOG_OR_MENU);
+      if (over && !over.hasAttribute("data-open")) return CLOSING_KEYS.includes(event.key);
+      return over !== null || target.closest(TYPED_IN) !== null;
+    }
+
+    const isStandIn = (id: string) => layerOf(store.getState().graph, id) !== layer;
+
+    /** The stand-in with the keyboard's focus, or else the one node selected: what a letter is about. */
+    function chosen(target: Element): string | undefined {
+      const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+      if (focused && isStandIn(focused)) return focused;
+      const { nodes } = store.getState().selection;
+      return nodes.size === 1 ? [...nodes][0] : undefined;
+    }
+
     /** What Enter or Space does with the node or edge in focus, or with the one node selected. */
     function open(key: string, target: Element): boolean {
       const { selection, select } = store.getState();
       const node = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
       const edge = target.closest<HTMLElement>(".react-flow__edge")?.dataset.id;
-      if (node && !selection.nodes.has(node)) select({ nodes: new Set([node]), edges: new Set() });
-      else if (edge && key === "Enter" && selection.edges.has(edge)) commands.nameConnection(edge);
-      else if (edge) select({ nodes: new Set(), edges: new Set([edge]) });
+      // A stand-in cannot be selected: Enter goes to where its node is.
+      if (node && isStandIn(node)) {
+        if (key !== "Enter") return false;
+        commands.openNode(node);
+      } else if (node && !selection.nodes.has(node)) select({ nodes: new Set([node]), edges: new Set() });
+      else if (edge) commands.enterLine(edge, key === "Enter");
       else if (key === "Enter" && selection.nodes.size === 1) commands.rename([...selection.nodes][0]!);
       else return false;
       return true;
     }
 
+    /** Cmd+K, Ctrl+K or a slash. The first two work while typing too, where a slash is a slash. */
+    function asksToSearch(event: KeyboardEvent, target: Element): boolean {
+      if (event.altKey) return false;
+      if (event.metaKey || event.ctrlKey) return !event.shiftKey && event.key.toLowerCase() === "k";
+      // Not where a field was taken away: what was meant for it may well hold a slash.
+      return event.key === "/" && !isTyped(event, target) && !target.closest("[data-key-sink]");
+    }
+
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target instanceof Element ? event.target : document.body;
-      if (event.defaultPrevented || target.closest(ELSEWHERE)) return;
+      const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+      const command = event.metaKey || event.ctrlKey;
+      // Duplicate is the browser's own shortcut for a bookmark, which it must not get from anywhere in the editor.
+      if (command && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "d") {
+        if (target.closest(FIELD)) {
+          // Ctrl+D is no bookmark on a Mac, and in a field there it deletes the next letter.
+          if (event.metaKey || !MAC) event.preventDefault();
+          return;
+        }
+        event.preventDefault();
+        if (event.repeat || isCovered() || isTyped(event, target) || (focused && isStandIn(focused))) return;
+        stop();
+        commands.duplicate();
+        return;
+      }
+      if (event.defaultPrevented) return;
+      if (asksToSearch(event, target)) {
+        // The browser has a search of its own on these keys.
+        event.preventDefault();
+        // Over a dialog or a menu there is nothing to open, and the key is still not the browser's.
+        if (isCovered()) return;
+        stop();
+        commands.search();
+        return;
+      }
+      if (isCovered() || isTyped(event, target)) return;
       const onCanvas = target === document.body || target.closest("[data-canvas]") !== null;
       const key = event.key;
-      const command = event.metaKey || event.ctrlKey;
       const undoing = command && !event.altKey && key.toLowerCase() === "z";
       // In the panel, or where a field was taken away, letters mean nothing: only undo and redo are asked for.
       if (!undoing && target.closest("[data-no-letters]")) return;
+      // These are about the selection, which is not what has the keyboard when a stand-in does.
+      const aboutSelection = ["delete", "backspace", "e", "m"].includes(key.toLowerCase()) || key in ARROWS;
       let done = true;
 
       if (undoing) {
@@ -80,15 +154,18 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         void (event.shiftKey ? commands.redo() : commands.undo());
       } else if (command && !event.altKey && key.toLowerCase() === "a") commands.selectAll();
       else if (command || event.altKey) return;
+      else if (aboutSelection && focused && isStandIn(focused)) done = true;
       else if (event.shiftKey && event.code === "Digit1") commands.fit();
       else if (key.toLowerCase() === "n" && !event.repeat) commands.addAtCentre();
       else if (key.toLowerCase() === "e" && !event.repeat) commands.editDetails();
-      else if (key.toLowerCase() === "c" && !event.repeat) {
-        const { selection } = store.getState();
-        const [only] = selection.nodes;
-        if (only && selection.nodes.size === 1) commands.startConnecting(only);
-        else done = false;
-      } else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
+      else if (key.toLowerCase() === "m" && !event.repeat) commands.startMoving();
+      else if ((key.toLowerCase() === "c" || key.toLowerCase() === "o") && !event.repeat) {
+        const node = chosen(target);
+        if (!node) done = false;
+        else if (key.toLowerCase() === "c") commands.startConnecting(node);
+        else commands.openNode(node);
+      } else if (key.toLowerCase() === "u" && !event.repeat) commands.up();
+      else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
       else if (key === "Escape" && ui.getState().dragging) ui.setState({ dragging: false, moving: new Map() });
       else if (key === "Escape") {
         ui.setState({ details: false });
@@ -114,5 +191,5 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       window.removeEventListener("blur", stop);
       stop();
     };
-  }, [commands, places, store, ui]);
+  }, [commands, layer, places, store, ui]);
 }

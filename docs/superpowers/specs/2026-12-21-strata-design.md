@@ -2,8 +2,11 @@
 
 **Date:** 2026-12-21
 **Status:** Approved by the owner, 2026-12-21.
-The first version, the core editor, is built; publishing and the first deploy are what remain of it.
-Nothing marked *(second)* or *(third)* is built.
+The first version, the core editor, is built and published.
+
+The second version, designed in [layers](2026-12-22-layers-design.md), is built too; that design wins where the two differ.
+Its history panel moves to a later version.
+Of the rest marked *(second)* below, search is built, and nothing marked *(third)* is.
 
 "Strata" is a working name.
 
@@ -112,7 +115,7 @@ Rules:
 - A parent must be in the same model, and parents cannot form a loop.
 - Positions are relative to the node's own layer. A node may have no position yet.
 - Properties are a flat set of named values: text, number, yes/no, date or link.
-- A type is free text. A built-in set (person, system, service, data store, queue, external) gets its own icon and color; anything else gets a neutral look.
+- A type is optional free text. The app knows none of its own; each model has the types used in it.
 - Deleting a node deletes what is inside it and every edge attached to any of it. The interface says how much that is before doing it.
 
 ### One way to change a model

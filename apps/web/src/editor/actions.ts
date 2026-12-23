@@ -1,7 +1,9 @@
 // The edits the canvas makes, each with the words history will show for it.
 import { DEFAULT_NODE_SIZE, deletionImpact } from "@strata/core";
-import type { Graph, GraphNode, Operation } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, LayerId, LayerLine, Operation } from "@strata/core";
 import { randomId } from "../lib/randomId.ts";
+import { roomFor } from "./canvas/freeSpot.ts";
+import { placesOf, positionOf, snap } from "./canvas/places.ts";
 import type { EditorStore, Selection } from "./store.ts";
 
 export interface Point {
@@ -15,12 +17,12 @@ export const nameOf = (node: GraphNode | undefined) => node?.name.trim() || "unn
 const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
 
 /** @returns the new node's id, or undefined if it could not be added. */
-export function addNode(store: EditorStore, { x, y }: Point): string | undefined {
+export function addNode(store: EditorStore, layer: LayerId, { x, y }: Point): string | undefined {
   const node: GraphNode = {
     ...DEFAULT_NODE_SIZE,
     id: randomId(),
-    parentId: null,
-    type: "service",
+    parentId: layer,
+    type: "",
     name: "New node",
     description: "",
     properties: {},
@@ -52,12 +54,13 @@ export function moveNodes(store: EditorStore, moves: ReadonlyMap<string, Point>)
   );
 }
 
-export function connect(store: EditorStore, sourceId: string, targetId: string): void {
+/** @returns the new connection's id, or undefined if it could not be made. */
+export function connect(store: EditorStore, sourceId: string, targetId: string): string | undefined {
   const { graph, edit } = store.getState();
   const [source, target] = [graph.nodes.get(sourceId), graph.nodes.get(targetId)];
-  if (!source || !target) return;
+  if (!source || !target) return undefined;
   const edge = { id: randomId(), sourceId, targetId, type: "", name: "", properties: {} };
-  edit(`Connect ${nameOf(source)} to ${nameOf(target)}`, [{ op: "addEdge", edge }]);
+  return edit(`Connect ${nameOf(source)} to ${nameOf(target)}`, [{ op: "addEdge", edge }]) ? undefined : edge.id;
 }
 
 export interface Deletion {
@@ -75,8 +78,68 @@ function hasAncestorIn(graph: Graph, node: GraphNode, ids: ReadonlySet<string>):
   return false;
 }
 
-/** What deleting the selection would do, or undefined if nothing is selected. */
-export function deletionOf(graph: Graph, selection: Selection): Deletion | undefined {
+/** "2 connections", with how many of them are hidden. */
+function connectionsGoing(total: number, hidden: number): string {
+  if (hidden === 0) return count(total, "connection");
+  if (hidden === total) return count(total, "hidden connection");
+  return `${count(total, "connection")}, ${hidden} of them hidden,`;
+}
+
+interface Going {
+  /** How many of the selected nodes go, not counting those inside another of them. */
+  nodes: number;
+  /** The selected connections. */
+  edges: readonly string[];
+  containedNodes: number;
+  /** Connections that go beyond what is seen to be selected, and how many of those are hidden. */
+  others: number;
+  unseen: number;
+  selection: Selection;
+  going: ReadonlySet<string>;
+  lines: readonly LayerLine[];
+}
+
+/** What is to be said before agreeing to a deletion, if it takes more than what is selected. */
+function askedAbout({ nodes, edges, containedNodes, others, unseen, selection, going, lines }: Going): string | undefined {
+  // Connections alone take nothing with them: only hidden ones among those selected are news.
+  if (nodes === 0 && unseen > 0) {
+    if (edges.length === 1) return "It is hidden.";
+    return `${unseen} of them ${unseen === 1 ? "is" : "are"} hidden.`;
+  }
+  const extra = [
+    ...(containedNodes > 0 ? [count(containedNodes, "node") + " inside"] : []),
+    ...(others > 0 ? [connectionsGoing(others, unseen)] : []),
+  ];
+  if (extra.length > 0) {
+    const verb = containedNodes + others === 1 ? "goes" : "go";
+    return `${extra.join(" and ")} ${verb} with ${nodes === 1 ? "it" : "them"}.`;
+  }
+  // Those that go with a node anyway have been counted, or are between what was selected.
+  const combined = lines.some(
+    (line) =>
+      line.edges.length > 1 &&
+      line.edges.every(({ id, sourceId, targetId }) => {
+        return selection.edges.has(id) && !going.has(sourceId) && !going.has(targetId);
+      }),
+  );
+  if (!combined) return undefined;
+  const whole = lines.filter((line) => line.edges.every(({ id }) => selection.edges.has(id)));
+  return nodes === 0 && whole.length === 1
+    ? "They are drawn as one line here."
+    : "Some of the connections are drawn as one line here.";
+}
+
+/**
+ * What deleting the selection would do, or undefined if nothing is selected.
+ * @param lines The lines on screen: one that stands for several connections is asked about before they go.
+ * @param hidden The types of connection that are not drawn: none of those goes without it being said.
+ */
+export function deletionOf(
+  graph: Graph,
+  selection: Selection,
+  lines: readonly LayerLine[] = [],
+  hidden: ReadonlySet<string> = new Set(),
+): Deletion | undefined {
   // Removing a container removes what is in it, and removing that again would fail.
   const nodes = [...selection.nodes].flatMap((id) => {
     const node = graph.nodes.get(id);
@@ -98,16 +161,16 @@ export function deletionOf(graph: Graph, selection: Selection): Deletion | undef
   for (const node of graph.nodes.values()) {
     if (hasAncestorIn(graph, node, selection.nodes)) going.add(node.id);
   }
+  // What goes beyond what is seen to be selected: the connections of the nodes, and any that are hidden.
   let others = 0;
-  for (const { id, sourceId, targetId } of graph.edges.values()) {
-    if (!selection.edges.has(id) && (going.has(sourceId) || going.has(targetId))) others += 1;
+  let unseen = 0;
+  for (const { id, sourceId, targetId, type } of graph.edges.values()) {
+    const selected = selection.edges.has(id);
+    if (selected ? !hidden.has(type) : !going.has(sourceId) && !going.has(targetId)) continue;
+    others += 1;
+    if (hidden.has(type)) unseen += 1;
   }
-  const extra = [
-    ...(containedNodes > 0 ? [count(containedNodes, "node") + " inside"] : []),
-    ...(others > 0 ? [count(others, "connection")] : []),
-  ];
-  const verb = containedNodes + others === 1 ? "goes" : "go";
-  const them = nodes.length === 1 ? "it" : "them";
+  const asked = askedAbout({ nodes: nodes.length, edges, containedNodes, others, unseen, selection, going, lines });
 
   return {
     what,
@@ -115,6 +178,148 @@ export function deletionOf(graph: Graph, selection: Selection): Deletion | undef
       ...edges.map((id): Operation => ({ op: "removeEdge", id })),
       ...ids.map((id): Operation => ({ op: "removeNode", id })),
     ],
-    question: extra.length > 0 ? `Delete ${what}? ${extra.join(" and ")} ${verb} with ${them}.` : undefined,
+    question: asked && `Delete ${what}? ${asked}`,
   };
+}
+
+/** The ids of these nodes and of everything inside them, each container before what is in it. */
+export function withContents(graph: Graph, ids: Iterable<string>): Set<string> {
+  const contents = new Map<string, string[]>();
+  for (const { id, parentId } of graph.nodes.values()) {
+    if (parentId === null) continue;
+    const inside = contents.get(parentId);
+    if (inside) inside.push(id);
+    else contents.set(parentId, [id]);
+  }
+  const all = new Set<string>();
+  const add = (id: string) => all.add(id);
+  for (const id of ids) if (graph.nodes.has(id)) add(id);
+  // A set's iterator also visits what is added while it runs, which walks every depth.
+  for (const id of all) contents.get(id)?.forEach(add);
+  return all;
+}
+
+/** The nodes asked for, without those that are inside another of them and so come along with it. */
+function outermost(graph: Graph, ids: readonly string[]): GraphNode[] {
+  const asked = new Set(ids);
+  return [...asked].flatMap((id) => {
+    const node = graph.nodes.get(id);
+    return node && !hasAncestorIn(graph, node, asked) ? [node] : [];
+  });
+}
+
+export interface PlacingOptions {
+  /** Where the nodes without a position are drawn, which is added to for those that have not been. */
+  places?: Map<string, Point>;
+  /** Told why nothing was changed. */
+  refused?: (message: string) => void;
+}
+
+const childrenOf = (graph: Graph, layer: LayerId) => [...graph.nodes.values()].filter((node) => node.parentId === layer);
+
+/** Where each of these nodes is drawn, in the layer it is in. */
+function drawnAt(graph: Graph, nodes: readonly GraphNode[], places: Map<string, Point>): Point[] {
+  for (const layer of new Set(nodes.map(({ parentId }) => parentId))) placesOf(childrenOf(graph, layer), places);
+  return nodes.map((node) => positionOf(node, places));
+}
+
+/**
+ * Where the nodes go in a layer: in free space of it, on the grid, keeping their arrangement.
+ * @param near Where to look from: where they are wanted, given the size they take up and what is there.
+ */
+function arranged(
+  graph: Graph,
+  nodes: readonly GraphNode[],
+  layer: LayerId,
+  places: Map<string, Point>,
+  near: (corner: Point, size: { width: number; height: number }, taken: readonly GraphNode[]) => Point,
+): Point[] {
+  const at = drawnAt(graph, nodes, places);
+  const corner = { x: Math.min(...at.map(({ x }) => x)), y: Math.min(...at.map(({ y }) => y)) };
+  const size = {
+    width: Math.max(...at.map(({ x }, index) => x + nodes[index]!.width)) - corner.x,
+    height: Math.max(...at.map(({ y }, index) => y + nodes[index]!.height)) - corner.y,
+  };
+  const there = childrenOf(graph, layer);
+  placesOf(there, places);
+  const taken = there.map((node) => ({ ...node, ...positionOf(node, places) }));
+  const wanted = near(corner, size, taken);
+  const spot = roomFor({ x: snap(wanted.x), y: snap(wanted.y) }, size, taken);
+  // Only the corner is on the grid: snapping each would shift those that are off it against one another.
+  return at.map(({ x, y }) => ({ x: spot.x + (x - corner.x), y: spot.y + (y - corner.y) }));
+}
+
+/** The middle of what is there, so that what arrives is put by it. */
+function amid(corner: Point, size: { width: number; height: number }, taken: readonly GraphNode[]): Point {
+  if (taken.length === 0) return corner;
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { x, y, width, height } of taken) {
+    [left, top] = [Math.min(left, x!), Math.min(top, y!)];
+    [right, bottom] = [Math.max(right, x! + width), Math.max(bottom, y! + height)];
+  }
+  return { x: (left + right - size.width) / 2, y: (top + bottom - size.height) / 2 };
+}
+
+/** What a change to these nodes is called. */
+const whatIs = (nodes: readonly GraphNode[]) => (nodes.length === 1 ? nameOf(nodes[0]) : count(nodes.length, "node"));
+
+/** Puts the nodes in another node, or at the top, with all their connections. */
+export function moveInto(
+  store: EditorStore,
+  ids: readonly string[],
+  layer: LayerId,
+  { places = new Map(), refused }: PlacingOptions = {},
+): void {
+  const { graph, edit } = store.getState();
+  const nodes = outermost(graph, ids).filter((node) => node.parentId !== layer);
+  if (nodes.length === 0) return;
+  const to = arranged(graph, nodes, layer, places, amid);
+  const where = layer === null ? "to the top" : `into ${nameOf(graph.nodes.get(layer))}`;
+  const error = edit(
+    `Move ${whatIs(nodes)} ${where}`,
+    nodes.map(({ id }, index): Operation => ({ op: "updateNode", id, set: { parentId: layer, ...to[index]! } })),
+  );
+  if (error) refused?.(error.message);
+}
+
+/**
+ * Copies the nodes with everything inside them, and the connections whose ends are both copied. The copies are placed
+ * in free space nearby and selected, as are the copies of the selected connections.
+ * @returns the ids of the copies of `ids`, or undefined if they could not be made.
+ */
+export function duplicate(
+  store: EditorStore,
+  ids: readonly string[],
+  { places = new Map(), refused }: PlacingOptions = {},
+): string[] | undefined {
+  const { graph, edit, selection } = store.getState();
+  const nodes = outermost(graph, ids);
+  const [first] = nodes;
+  if (!first) return undefined;
+  const to = arranged(graph, nodes, first.parentId, places, (corner) => corner);
+  const placed = new Map(nodes.map(({ id }, index) => [id, to[index]!]));
+  const copies = new Map([...withContents(graph, placed.keys())].map((id) => [id, randomId()]));
+  const operations: Operation[] = [...copies].map(([id, copy]) => {
+    const node = graph.nodes.get(id)!;
+    const parentId = node.parentId === null ? null : (copies.get(node.parentId) ?? node.parentId);
+    return { op: "addNode", node: { ...node, ...placed.get(id), id: copy, parentId } };
+  });
+  const edges = new Map<string, GraphEdge>();
+  for (const edge of graph.edges.values()) {
+    const [sourceId, targetId] = [copies.get(edge.sourceId), copies.get(edge.targetId)];
+    if (sourceId === undefined || targetId === undefined) continue;
+    edges.set(edge.id, { ...edge, id: randomId(), sourceId, targetId });
+  }
+  for (const edge of edges.values()) operations.push({ op: "addEdge", edge });
+  const error = edit(`Duplicate ${whatIs(nodes)}`, operations);
+  if (error) {
+    refused?.(error.message);
+    return undefined;
+  }
+  const made = nodes.map(({ id }) => copies.get(id)!);
+  store.getState().select({
+    nodes: new Set(made),
+    edges: new Set([...selection.edges].flatMap((id) => edges.get(id)?.id ?? [])),
+  });
+  return made;
 }

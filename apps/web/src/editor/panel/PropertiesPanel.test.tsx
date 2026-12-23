@@ -4,12 +4,15 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { ReactFlowProvider } from "@xyflow/react";
 import { StrictMode } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomId } from "../../lib/randomId.ts";
 import { createUi, EditorContext } from "../canvas/ui.ts";
+import { createMemory } from "../layer.ts";
 import { modelServer } from "../fakeModelServer.ts";
 import { createEditorStore } from "../store.ts";
 import type { EditorStore } from "../store.ts";
+import { hiddenTypes } from "../hiddenTypes.ts";
 import { PropertiesPanel } from "./PropertiesPanel.tsx";
 
 const WEB = "00000000-0000-4000-8000-000000000001";
@@ -44,11 +47,13 @@ function show(select: { nodes?: string[]; edges?: string[] } = { nodes: [API] },
   render(
     <Mode>
       <ToastProvider>
-        <ReactFlowProvider>
-          <EditorContext value={{ store, ui }}>
-            <PropertiesPanel store={store} />
-          </EditorContext>
-        </ReactFlowProvider>
+        <MemoryRouter>
+          <ReactFlowProvider>
+            <EditorContext value={{ store, ui, modelId: server.document().id, layer: null, memory: createMemory(), hidden: hiddenTypes(server.document().id) }}>
+              <PropertiesPanel store={store} />
+            </EditorContext>
+          </ReactFlowProvider>
+        </MemoryRouter>
       </ToastProvider>
     </Mode>,
   );
@@ -72,6 +77,48 @@ beforeEach(() => {
 afterEach(() => store.dispose());
 
 describe("a node", () => {
+  const typeOptions = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("combobox", { name: "Type" }));
+    return screen.queryAllByRole("option").map((option) => option.textContent);
+  };
+  const typed = (id: string, type: string): Operation => ({ op: "updateNode", id, set: { type } });
+
+  it("suggests no type in a model whose nodes have none", async () => {
+    change(typed(WEB, ""), typed(API, ""), typed(LEDGER, ""));
+    const { user } = show();
+
+    expect(await typeOptions(user)).toEqual([]);
+  });
+
+  it("suggests the types of the model's nodes, and none of its connections'", async () => {
+    change(typed(WEB, "router"), typed(API, ""), typed(LEDGER, ""), {
+      op: "updateEdge",
+      id: CALLS,
+      set: { type: "cable" },
+    });
+    const { user } = show();
+
+    expect(await typeOptions(user)).toEqual(["router"]);
+  });
+
+  it.each([
+    ["  appliance ", "appliance"],
+    ["   ", ""],
+  ])("saves the type typed as %j as %j", async (text, saved) => {
+    const { user } = show();
+    await user.clear(screen.getByRole("combobox", { name: "Type" }));
+    await user.type(screen.getByRole("combobox", { name: "Type" }), `${text}{Enter}`);
+
+    expect(stored().type).toBe(saved);
+  });
+
+  it("trims a connection's type too", async () => {
+    const { user } = show({ edges: [CALLS] });
+    await user.type(screen.getByRole("combobox", { name: "Type" }), " cable {Enter}");
+
+    expect(server.graph.edges.get(CALLS)!.type).toBe("cable");
+  });
+
   it("shows its name, type, description and connections, with parallel ones each listed", () => {
     change(edge(randomId(), API, LEDGER, "writes"), edge(randomId(), API, LEDGER, "reads"));
     show();
@@ -86,6 +133,24 @@ describe("a node", () => {
       "To Ledger: reads",
       "To Ledger: writes",
     ]);
+  });
+
+  it("orders connections and suggested types as other lists do, with numbers in names as numbers", async () => {
+    change(
+      { op: "updateNode", id: WEB, set: { name: "Disk 10", type: "disk 10" } },
+      { op: "updateNode", id: LEDGER, set: { name: "Disk 2", type: "disk 2" } },
+      edge(randomId(), LEDGER, API, "port 10"),
+      edge(randomId(), LEDGER, API, "port 2"),
+    );
+    const { user } = show();
+
+    const list = screen.getByRole("list", { name: "Connections" });
+    expect(within(list).getAllByRole("button").map((item) => item.getAttribute("aria-label"))).toEqual([
+      "From Disk 2: port 2",
+      "From Disk 2: port 10",
+      "From Disk 10: calls",
+    ]);
+    expect(await typeOptions(user)).toEqual(["disk 2", "disk 10", "service"]);
   });
 
   it("selects the other end of a connection that is chosen", async () => {

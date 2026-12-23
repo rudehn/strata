@@ -1,35 +1,44 @@
 # Strata
 
-Strata is a self-hosted editor for architecture models.
-A model is a property graph: nodes such as people, services and data stores, the connections between them, and typed properties on both.
+Strata is a self-hosted editor for models made of nodes and the connections between them.
+Both can carry typed properties, which makes a model a property graph.
 You draw it on a canvas, and it saves as you work.
 
-![A made-up model of a web shop in the editor, in the light theme.](docs/images/editor-light.png)
+![A made-up home network in the editor: a gateway, three subnets and what is on them, in the light theme.](docs/images/editor-light.png)
 
-![The same model in the dark theme.](docs/images/editor-dark.png)
+![The same model inside the gateway, in the dark theme: its switch and radios, joined to faded stand-ins for what is outside.](docs/images/editor-dark.png)
+
+## Layers
+
+Any node can hold other nodes, to any depth: a server holds its disks and a virtual machine, which holds its containers.
+Open a node to see what is inside it, and follow the breadcrumbs back up.
+A connection to something deeper is drawn to the node on screen that holds it, so each layer stays small and readable.
+Inside a node, what lies outside it shows as faded stand-ins that you can connect to and open.
 
 ## What it does
 
 - Create, rename, duplicate and delete models.
   A deleted model stays in the trash for 30 days, where it can be restored.
-- Add, connect, move, rename and delete on a canvas, with autosave and undo.
+- Add, connect, move, rename, duplicate and delete on a canvas, with autosave and undo.
+- Connect to any node in the model, and move nodes into another node or back out, keeping their connections.
 - Edit names, types, descriptions and properties in a side panel.
   A property is text, a number, yes or no, a date or a link.
-- The types person, system, service, data store, queue and external have their own icon and color.
-  Any other text works as a type and looks neutral.
+- Give a node or a connection a type in your own words, or none.
+  Strata has no types of its own, and suggests those the model already uses.
+- Search the whole model by name, type, description or property, and go to what is found.
+- Hide connections by type, to read one kind of thing at a time.
+  It is a choice of view, kept in your browser, and changes nothing in the model.
 - Light and dark themes, keyboard control, and reading and simple edits on a phone.
 
 ## State of the project
 
-The core editor is what exists.
-
-Layers, meaning nodes inside other nodes that you drill into, are not built, and neither are search and a history panel.
-The data already gives each node a parent, so adding them needs no change to stored models.
+The editor exists, with layers, search and hiding connections by type.
+A history panel is not built.
 
 Agent access is not built either: there is no MCP server, automatic layout or live updating between windows.
 The REST API that the web app uses is the only programmatic way in.
 
-The [design](docs/superpowers/specs/2026-12-21-strata-design.md) describes all of it.
+The [design](docs/superpowers/specs/2026-12-21-strata-design.md) describes all of it, and [layers](docs/superpowers/specs/2026-12-22-layers-design.md) the second version.
 
 ## Security
 
@@ -112,10 +121,13 @@ A request under any other host name is refused, except the health check at `/api
 
 | Keys | Action |
 |---|---|
+| `⌘K` or `/` | Search the whole model; `⌘K` also while typing |
 | `N` | Add a node in the middle of the view |
-| `C` | Connect the selected node to another |
-| `E` | Edit details of the selection, or of the model |
-| `Enter` | Name the selected node or connection |
+| `C` | Connect the selected node to any other |
+| `M` | Move the selected nodes into another node, or to the top |
+| `⌘D` | Duplicate the selected nodes, with what is inside them |
+| `E` | Edit details of the selection, or of the open node or the model |
+| `Enter` | Name the selected node or connection, or open a stand-in |
 | `Space` | Select the node or connection that has the focus |
 | `Tab`, `Shift+Tab` | Move the focus between nodes and connections |
 | Arrow keys | Move the selected nodes; with `Shift`, further |
@@ -123,10 +135,13 @@ A request under any other host name is refused, except the health check at `/api
 | `⌘Z`, `Shift+⌘Z` | Undo, redo |
 | `⌘A` | Select everything |
 | `Shift+1` | Zoom to fit |
+| `O` | Open the selected node |
+| `U` | Go up a layer |
 | `Shift+F10` | Open the menu of actions |
 | `Escape` | Cancel a drag or what is being typed, then clear the selection |
 
-With a mouse, double-click empty space to add a node, or a node or connection to name it.
+With a mouse, double-click empty space to add a node, a node to open it, or a connection to name it.
+A double tap opens and names in the same way.
 Right-click opens the menu of actions, as a long press does on a touch screen.
 `Shift`, `⌘` or `Ctrl` with a click adds to the selection, and `Shift` with a drag selects an area.
 
@@ -145,9 +160,11 @@ The server brings the database's tables up to date by itself when it starts.
 With the Compose file above, this writes the whole database to one file, while Strata keeps running:
 
 ```sh
-docker compose exec -T db pg_dump --username=strata --format=custom strata > strata.dump
+docker compose exec -T db pg_dump --username=strata --format=custom strata > strata.dump.new &&
+mv strata.dump.new strata.dump
 ```
 
+A dump that fails leaves the last good one as it was.
 Keep copies somewhere other than the machine that runs Strata.
 
 A dump can be restored by the version of Strata that made it or a newer one, not by an older one.

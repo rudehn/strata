@@ -1,10 +1,10 @@
 // A property: its name, its kind, its value and the way to remove it.
 import { Button, Menu, MenuRadioGroup, MenuRadioItem, Textarea } from "@rudehn/ui";
-import { propertyKeySchema } from "@strata/core";
+import { asText, propertyKeySchema } from "@strata/core";
 import type { PropertyValue } from "@strata/core";
 import { ChevronDown, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef } from "react";
-import { asText, convertText, GROWS, KINDS, parseValue, PropertyValueInput } from "./PropertyValueInput.tsx";
+import { convertText, GROWS, KINDS, parseValue, PropertyValueInput } from "./PropertyValueInput.tsx";
 import type { PropertyKind } from "./PropertyValueInput.tsx";
 import { Refusal } from "./Refusal.tsx";
 import { useDraft } from "./useDraft.ts";

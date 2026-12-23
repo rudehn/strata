@@ -52,6 +52,18 @@ describe("api", () => {
     expect(sent).toHaveLength(4);
   });
 
+  // What a gateway in front of the server may say, which is not to be taken for the server's own answer.
+  it.each([
+    [401, { statusCode: 401, error: "Unauthorized", message: "x" }],
+    [404, { error: "Not Found" }],
+    [400, { error: "Bad Request" }],
+  ])("takes a %i in JSON from something in between as unexpected", async (status, body) => {
+    fakeServer({ "POST /api/models/m1/changes": { status, body } });
+    const change = { batchId: "b", sessionId: "s", summary: "Edit", operations: [] };
+
+    expect(await failure(api.changeModel("m1", change))).toMatchObject({ status, code: "unexpected" });
+  });
+
   it("throws what the server says went wrong", async () => {
     fakeServer({
       "POST /api/models/m1/changes": {

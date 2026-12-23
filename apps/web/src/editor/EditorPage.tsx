@@ -1,8 +1,9 @@
-import { Button } from "@rudehn/ui";
+import { Button, useToast } from "@rudehn/ui";
 import { TRASH_DAYS } from "@strata/core";
+import type { LayerId } from "@strata/core";
 import { ReactFlowProvider } from "@xyflow/react";
-import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
 import { useStore } from "zustand";
 import { api } from "../api/client.ts";
 import { LoadError } from "../lib/LoadError.tsx";
@@ -14,23 +15,37 @@ import { Canvas } from "./canvas/Canvas.tsx";
 import { useCommands } from "./canvas/commands.ts";
 import { ConnectDialog } from "./canvas/ConnectDialog.tsx";
 import { DeleteDialog } from "./canvas/DeleteDialog.tsx";
+import { MoveDialog } from "./canvas/MoveDialog.tsx";
 import { loadLabelFont } from "./canvas/labels.ts";
-import { createUi, EditorContext } from "./canvas/ui.ts";
+import { createUi, EditorContext, resting, useEditor } from "./canvas/ui.ts";
 import { EditorToolbar } from "./EditorToolbar.tsx";
-import { notices, say } from "./notices.ts";
+import { hiddenTypes } from "./hiddenTypes.ts";
+import { nameOf } from "./actions.ts";
+import { createMemory, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
+import type { Memory } from "./layer.ts";
+import { LostAlert } from "./LostAlert.tsx";
+import { closeRefusal, losses, reportLoss, say } from "./notices.ts";
 import { PropertiesPanel } from "./panel/PropertiesPanel.tsx";
+import { SearchDialog } from "./SearchDialog.tsx";
 import { findEditor, openEditor } from "./store.ts";
 import type { EditorStore } from "./store.ts";
 
 export function EditorPage() {
-  const { id = "" } = useParams();
+  const { id = "", node } = useParams();
   const editor = useLoad(
     useCallback(async () => {
       const open = findEditor(id);
       if (!open) {
         // The font names are measured in comes along, so that they are placed once. Without it they still are.
         const [model] = await Promise.all([api.getModel(id), loadLabelFont().catch(() => {})]);
-        return openEditor(model, api, (message) => say(id, message));
+        // A new history: nothing can bring back a type that the model has no connection of, so it is not one to hide.
+        hiddenTypes(model.id).getState().keep(new Set(model.edges.map(({ type }) => type)));
+        const opened: EditorStore = openEditor(model, api, (message, ofATry) => {
+          if (ofATry) say(id, message);
+          // By the model's own id: the address may spell it in capitals, and another visit not.
+          else reportLoss(model.id, opened.getState().graph.name, message);
+        });
+        return opened;
       }
       void open.getState().refresh();
       return open;
@@ -42,14 +57,19 @@ export function EditorPage() {
     return <LoadError error={editor.error} retrying={editor.loading} onRetry={() => void editor.reload()} />;
   }
   if (!editor.data) return <Loading />;
-  return <Editor key={id} id={id} store={editor.data} />;
+  return <Editor key={id} id={id} asked={node?.toLowerCase() ?? null} store={editor.data} />;
 }
 
 /** In place of a model that the server does not give. It says that the trash has it only once the trash says so. */
 function NoModel({ id, notice }: { id: string; notice?: string }) {
   const trash = useLoad(api.listTrash);
-  if (trash.loading && !trash.data) return <Loading />;
   const trashed = trash.data?.some((model) => model.id === id.toLowerCase());
+  // Only once the model is known to be gone for good is there nothing left to have a view of. One in the trash may be
+  // restored, and one that the trash could not be asked about may be in it.
+  useEffect(() => {
+    if (trashed === false) hiddenTypes(id).getState().showAll();
+  }, [id, trashed]);
+  if (trash.loading && !trash.data) return <Loading />;
   return (
     <div className="px-4 py-8 sm:px-6">
       {trashed ? (
@@ -65,19 +85,22 @@ function NoModel({ id, notice }: { id: string; notice?: string }) {
   );
 }
 
-function Editor({ id, store }: { id: string; store: EditorStore }) {
+function Editor({ id, asked, store }: { id: string; asked: LayerId; store: EditorStore }) {
   const name = useStore(store, (state) => state.graph.name);
   const gone = useStore(store, (state) => state.gone);
-  const notice = useStore(notices, (all) => all[id]);
+  const lost = useStore(losses, (all) => all[id.toLowerCase()]);
   const [ui] = useState(createUi);
+  const [memory] = useState(createMemory);
+  const layer = useStandingLayer(id, asked, store, memory);
   // A model that has gone gives up the title as well.
   useTitle(gone ? undefined : name);
   useEffect(() => store.watch(), [store]);
+  useEffect(() => store.onTry(closeRefusal), [store]);
 
-  if (gone) return <NoModel id={id} notice={notice?.message} />;
+  if (gone) return <NoModel id={id} notice={lost?.messages.join(" ")} />;
 
   return (
-    <EditorContext value={{ store, ui }}>
+    <EditorContext value={{ store, ui, modelId: id, layer, memory, hidden: hiddenTypes(id) }}>
       <ReactFlowProvider>
         <Workspace store={store} />
       </ReactFlowProvider>
@@ -85,19 +108,91 @@ function Editor({ id, store }: { id: string; store: EditorStore }) {
   );
 }
 
+/** The layer on screen. When the one in the address is not there, goes to what is, and says so. */
+function useStandingLayer(id: string, asked: LayerId, store: EditorStore, memory: Memory): LayerId {
+  const layer = useStore(store, (state) => memory.standingLayer(state.graph, asked));
+  const gone = useStore(store, (state) => state.gone);
+  const navigate = useNavigate();
+  const toast = useToast();
+  // Once for each address.
+  const told = useRef<string>(undefined);
+  const said = useRef<{ close: () => void }>(undefined);
+
+  useEffect(() => {
+    if (gone || asked === null || layer === asked || told.current === asked) return;
+    told.current = asked;
+    const { graph } = store.getState();
+    const lost = memory.lostName(asked);
+    // One such message at a time: going back through several such addresses is one piece of news.
+    said.current?.close();
+    said.current = toast.show({
+      title: lost ? `“${lost}” is no longer there` : "There is no such node",
+      description: `Showing ${layer === null ? "the top of the model" : nameOf(graph.nodes.get(layer))}.`,
+    });
+    void navigate(pathOfLayer(id, layer), { replace: true });
+  }, [id, asked, layer, gone, store, memory, navigate, toast]);
+  // Come back to later, the same address is news again.
+  useEffect(() => {
+    if (layer === asked) told.current = undefined;
+  }, [layer, asked]);
+
+  return layer;
+}
+
+/**
+ * On coming to another layer, however that happened, nothing is left in hand and nothing selected but what was asked
+ * for, or the node that was come up from.
+ */
+function useArrival(): void {
+  const { store, ui, layer, memory } = useEditor();
+  const before = useRef(layer);
+  useLayoutEffect(() => {
+    memory.stand(layer);
+    const from = before.current;
+    if (from === layer) return;
+    before.current = layer;
+    const { graph } = store.getState();
+    const target = memory.takeAsked(layer) ?? leftBehind(graph, from, layer);
+    memory.toShow(target);
+    memory.toFocus(target);
+    // At once to the new canvas, until there is a card to take it: whatever had it belongs to the layer that was left.
+    // Not from a field, nor when the layer was taken away: what is being typed there must go nowhere.
+    // The sink has the keyboard when what was being typed in has gone, and keeps it.
+    const typing = document.activeElement?.matches("input, textarea, [data-key-sink]");
+    const { connecting, movingInto, searching } = ui.getState();
+    if (connecting !== null || movingInto !== null || searching !== null) {
+      // Something was being chosen, and what is typed on was meant for that.
+      document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
+    } else if (!typing && (from === null || graph.nodes.has(from))) {
+      document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
+    }
+    ui.setState(resting());
+    store.getState().select(selectionOf(target));
+  }, [store, ui, layer, memory]);
+}
+
 function Workspace({ store }: { store: EditorStore }) {
+  const { layer, modelId } = useEditor();
+  useArrival();
   const commands = useCommands();
   return (
     <>
       <EditorToolbar commands={commands} />
       <div className="flex min-h-0 flex-1">
-        <Canvas />
+        <div className="relative flex min-w-0 flex-1">
+          {/* Before the canvas, for the Tab key to come to it first. */}
+          <LostAlert modelId={modelId.toLowerCase()} />
+          {/* Each layer has a canvas of its own. */}
+          <Canvas key={layer ?? ""} />
+        </div>
         <PropertiesPanel store={store} />
       </div>
       {/* Where the keyboard goes when what was being typed in is taken away. */}
       <div data-key-sink data-no-letters tabIndex={-1} className="sr-only" />
       <ConnectDialog commands={commands} />
+      <MoveDialog commands={commands} />
       <DeleteDialog commands={commands} />
+      <SearchDialog commands={commands} />
     </>
   );
 }

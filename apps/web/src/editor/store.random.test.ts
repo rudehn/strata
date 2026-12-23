@@ -1,8 +1,9 @@
-// Random edits, undos, lost replies, failures, time offline and refreshes, against one server running core.
+// Random edits, undos, lost replies, failures, refusals, time offline and refreshes, against one server running core.
 import { applyBatch, emptyGraph } from "@strata/core";
 import type { Graph, GraphNode, Operation } from "@strata/core";
 import * as fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client.ts";
 import { modelServer } from "./fakeModelServer.ts";
 import { createEditorStore } from "./store.ts";
 
@@ -97,10 +98,23 @@ const command = fc.oneof(
   { weight: 4, arbitrary: fc.record({ do: fc.constant("wait"), ms: fc.constantFrom(0, 1, 10, 100, 1000, 20_000) }) },
 );
 
+/** As above, but only the second tab goes offline, and now and then the server refuses a change for what it is. */
+const refusing = fc.oneof(
+  { weight: 9, arbitrary: typing },
+  { weight: 12, arbitrary: fc.record({ do: fc.constant("edit"), tab, changes: fc.array(change, { minLength: 1, maxLength: 2 }) }) },
+  { weight: 8, arbitrary: fc.record({ do: fc.constantFrom("undo", "redo"), tab }) },
+  { weight: 4, arbitrary: fc.record({ do: fc.constantFrom("offline", "online"), tab: fc.constant(1) }) },
+  { weight: 4, arbitrary: fc.record({ do: fc.constant("condemn"), tab, status: fc.constantFrom(400, 413, 422) }) },
+  { weight: 3, arbitrary: fc.record({ do: fc.constantFrom("lose", "fail", "refresh", "hide"), tab }) },
+  { weight: 4, arbitrary: fc.record({ do: fc.constant("wait"), ms: fc.constantFrom(0, 1, 10, 100, 1000, 20_000) }) },
+);
+
 type Command = typeof command extends fc.Arbitrary<infer T> ? T : never;
+type Refusing = typeof refusing extends fc.Arbitrary<infer T> ? T : never;
 type Edit = Extract<Command, { changes: unknown }>;
 
 const commands = fc.array(command, { minLength: 1, maxLength: 80, size: "max" });
+const refusedCommands = fc.array(refusing, { minLength: 1, maxLength: 60, size: "max" });
 const delays = fc.array(fc.constantFrom(0, 1, 5, 50, 500), { minLength: 1, maxLength: 8 });
 
 /** A server with three nodes and an edge, and as many tabs on it as asked for. */
@@ -160,7 +174,7 @@ function visits() {
 const visitOf = (summary: string) => /visit \d\.\d/.exec(summary)?.[0];
 
 /** Does what a command says to a tab's connection, or nothing for the other commands. */
-function connection({ client, store }: Tab, step: Command): void {
+function connection({ client, store }: Tab, step: Command | Refusing): void {
   if (step.do === "offline" || step.do === "online") {
     client.offline = step.do === "offline";
     if (!client.offline) window.dispatchEvent(new Event("online"));
@@ -168,6 +182,7 @@ function connection({ client, store }: Tab, step: Command): void {
   else if (step.do === "fail") client.serverErrors += 1;
   else if (step.do === "refresh") void store.getState().refresh();
   else if (step.do === "hide") window.dispatchEvent(new Event("pagehide"));
+  else if (step.do === "condemn") client.condemn = new ApiError((step as { status: number }).status, "not-found", "No.");
 }
 
 /** Lets every queue empty. Nothing is refreshed by hand or by the browser from here on. */
@@ -177,6 +192,7 @@ async function reconnect(tabs: Tab[]): Promise<void> {
     client.offline = false;
     client.loseReplies = 0;
     client.serverErrors = 0;
+    client.condemn = undefined;
   }
   window.dispatchEvent(new Event("online"));
   await vi.advanceTimersByTimeAsync(10 * 60_000);
@@ -262,7 +278,7 @@ function checkReversals(log: { summary: string; operations: Operation[] }[]): vo
  * Two tabs on one model. With `race`, the second only adds and changes, and at the end the first undoes all it did:
  * nothing the second had saved may be missing then.
  */
-async function twoTabs(steps: Command[], pauses: number[], race: boolean) {
+async function twoTabs(steps: (Command | Refusing)[], pauses: number[], race: boolean) {
   // Out of order, a removal sent as the page is hidden can land before an earlier edit of what it removes. The queue
   // is then refused with the removal done and no way to undo it, which is accepted: the browser warns first.
   const { server, tabs } = setUp(2, pauses, race);
@@ -345,8 +361,22 @@ async function twoTabs(steps: Command[], pauses: number[], race: boolean) {
     for (const [of, name] of names) expect(server.graph.nodes.get(of)?.name).toBe(name);
   }
 
+  // What is left to undo can be, and leaves each tab showing what the server has: no refused edit left a step behind.
+  if (!race) {
+    for (const { store } of tabs) {
+      while (store.getState().canUndo) {
+        void store.getState().undo();
+        await vi.advanceTimersByTimeAsync(60_000);
+      }
+      expect(store.getState().saveState).toBe("saved");
+      expect(store.getState().graph).toEqual(server.graph);
+    }
+  }
+
   const summaries = server.log.map(({ summary }) => summary);
   for (const { name, by } of edits) {
+    // Nothing is lost that the server would have taken: it refused what is missing, for what that itself was.
+    if (!summaries.includes(name)) expect(server.refused, `${name} was dropped unrefused`).toContain(name);
     // Saved, or said to be lost. Never neither.
     const notices = tabs[by]!.notices.join();
     const told = notices.includes(`“${name}”`) || notices.includes(" more");
@@ -448,6 +478,13 @@ describe("random editing", () => {
   it("in two tabs, ends with both showing what the server has, and no edit silently lost", async () => {
     await fc.assert(
       fc.asyncProperty(commands, delays, (steps, pauses) => twoTabs(steps, pauses, false)),
+      RUNS,
+    );
+  }, TIMEOUT);
+
+  it("in two tabs, one going offline and on, loses only what the server refuses, one by one", async () => {
+    await fc.assert(
+      fc.asyncProperty(refusedCommands, delays, (steps, pauses) => twoTabs(steps, pauses, false)),
       RUNS,
     );
   }, TIMEOUT);

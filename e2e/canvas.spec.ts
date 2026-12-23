@@ -44,6 +44,8 @@ async function open(page: Page, seed: Seeding, operations: Operation[] = SHOP): 
 }
 
 const node = (page: Page, name: string) => page.getByRole("group", { name: `${name}, service`, exact: true });
+/** One added here, which has no type. */
+const untyped = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 const connection = (page: Page, ends: string) => page.getByRole("group", { name: `Connection from ${ends}` });
 // The one in the node, not the panel's.
 const nameField = (page: Page) => page.locator(".react-flow").getByRole("textbox", { name: "Name" });
@@ -99,10 +101,10 @@ test.describe("adding and naming", () => {
     await expect(nameField(page)).toHaveValue("New node");
     await nameField(page).fill("Gateway");
     await nameField(page).press("Enter");
-    await expect(node(page, "Gateway")).toBeFocused();
+    await expect(untyped(page, "Gateway")).toBeFocused();
 
     await reload(page);
-    await expect(node(page, "Gateway")).toBeVisible();
+    await expect(untyped(page, "Gateway")).toBeVisible();
     const [added] = (await seed.read(id)).nodes;
     expect([added!.x! % 8, added!.y! % 8].map(Math.abs)).toEqual([0, 0]);
   });
@@ -119,17 +121,36 @@ test.describe("adding and naming", () => {
     await page.getByRole("heading", { name: "Shop" }).click();
 
     await reload(page);
-    await expect(node(page, "First")).toBeVisible();
-    await expect(node(page, "Second")).toBeVisible();
+    await expect(untyped(page, "First")).toBeVisible();
+    await expect(untyped(page, "Second")).toBeVisible();
     const [one, two] = (await seed.read(id)).nodes.sort((a, b) => a.x! - b.x!);
     // Clear of one another, with room between.
     expect(Math.abs(two!.x! - one!.x!) >= 200 || Math.abs(two!.y! - one!.y!) >= 80).toBe(true);
   });
 
-  test("a double-click or Enter renames, and Escape leaves the name as it was", async ({ page, seed }) => {
+  test("a name stays where it is when renaming starts", async ({ page, seed }) => {
+    await open(page, seed);
+    /** Where the text begins on screen, past the element's own border and padding. */
+    const textStart = (element: HTMLElement) => {
+      const { x, width } = element.getBoundingClientRect();
+      const { borderLeftWidth, paddingLeft } = getComputedStyle(element);
+      return x + (parseFloat(borderLeftWidth) + parseFloat(paddingLeft)) * (width / element.offsetWidth);
+    };
+    const before = await node(page, "API").getByText("API").evaluate(textStart);
+
+    await node(page, "API").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+
+    await expect(nameField(page)).toBeFocused();
+    expect(await nameField(page).evaluate(textStart)).toBeCloseTo(before, 0);
+  });
+
+  test("Rename in the menu or Enter renames, and Escape leaves the name as it was", async ({ page, seed }) => {
     await open(page, seed);
 
-    await node(page, "API").getByText("API").dblclick();
+    await node(page, "API").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await expect(nameField(page)).toBeFocused();
     await nameField(page).fill("Gateway");
     await nameField(page).press("Enter");
     await expect(node(page, "Gateway")).toBeVisible();
@@ -169,6 +190,59 @@ test.describe("adding and naming", () => {
   });
 });
 
+test("a drag begun the moment another was let go is kept", async ({ page, seed }) => {
+  const id = await open(page, seed);
+  const ledger = async () => (await seed.read(id)).nodes.find(({ name }) => name === "Ledger")!;
+  const at = (await ledger()) as { x: number; y: number };
+  const { x, y, width, height } = await box(node(page, "Ledger"));
+
+  // Sent from inside the page, with the timers the first lift sets held back until the second drag has begun: the
+  // order in which a quick hand can have them, with nothing left to chance.
+  await node(page, "Ledger").evaluate(
+    async (card, { x, y }) => {
+      const send = (target: EventTarget, type: string, clientX: number, clientY: number) =>
+        target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX, clientY }));
+      const drawn = async () => {
+        for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+      };
+      /** A drag begins with its first move, and what moves is what comes after. */
+      const begin = (atX: number, atY: number) => {
+        send(card, "mousedown", atX, atY);
+        send(window, "mousemove", atX + 8, atY);
+      };
+
+      begin(x, y);
+      send(window, "mousemove", x + 104, y);
+      await drawn();
+      const set = window.setTimeout.bind(window);
+      const clear = window.clearTimeout.bind(window);
+      const held = new Map<number, () => void>();
+      let last = 0;
+      window.setTimeout = ((run: () => void) => {
+        held.set(--last, run);
+        return last;
+      }) as typeof window.setTimeout;
+      window.clearTimeout = (timer) => {
+        if (!held.delete(timer as number)) clear(timer);
+      };
+      send(window, "mouseup", x + 104, y);
+      window.setTimeout = set;
+      await drawn();
+      begin(x + 96, y);
+      window.clearTimeout = clear;
+      for (const run of held.values()) run();
+      send(window, "mousemove", x + 104, y + 96);
+      await drawn();
+      send(window, "mouseup", x + 104, y + 96);
+    },
+    { x: x + width / 2, y: y + height / 2 },
+  );
+
+  // Both drags were saved, not only drawn.
+  await expect(status(page)).toHaveText("Saved");
+  expect(await ledger()).toMatchObject({ x: at.x + 96, y: at.y + 96 });
+});
+
 test.describe("connecting", () => {
   test("a drag from a node's edge to another node connects them", async ({ page, seed }) => {
     await open(page, seed);
@@ -182,6 +256,23 @@ test.describe("connecting", () => {
     await expect(connection(page, "Ledger to Web")).toBeVisible();
     await reload(page);
     await expect(connection(page, "Ledger to Web")).toBeVisible();
+  });
+
+  test("once a drag has connected them, the dots go with the pointer and do not stay behind", async ({ page, seed }) => {
+    await open(page, seed);
+    const dots = node(page, "Ledger").locator('[data-handleid="left"]');
+    await node(page, "Ledger").hover();
+    await drag(page, await middle(dots), await middle(node(page, "Web")));
+    await expect(connection(page, "Ledger to Web")).toBeVisible();
+
+    await page.mouse.move(0, 0);
+
+    await expect(dots).toHaveCSS("opacity", "0");
+    // The keyboard still shows them where it is.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(node(page, "Ledger")).toBeFocused();
+    await expect(dots).toHaveCSS("opacity", "1");
   });
 
   test("letting go on empty canvas, or on the dot it started from, connects nothing", async ({ page, seed }) => {
@@ -542,10 +633,10 @@ test("an edit made offline stays on screen and is saved when the network returns
   await nameField(page).press("Enter");
 
   await expect(status(page)).toHaveText("Offline - changes will be saved when you reconnect");
-  await expect(node(page, "Offline")).toBeVisible();
+  await expect(untyped(page, "Offline")).toBeVisible();
   await context.setOffline(false);
   await reload(page);
-  await expect(node(page, "Offline")).toBeVisible();
+  await expect(untyped(page, "Offline")).toBeVisible();
   expect((await seed.read(id)).nodes).toHaveLength(4);
 });
 
@@ -592,7 +683,9 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 test("a name being typed stays when its node is zoomed out of view, and no key runs as a shortcut", async ({ page, seed }) => {
   const id = await open(page, seed);
-  await node(page, "Web").getByText("Web").dblclick();
+  await node(page, "Web").click();
+  await page.keyboard.press("Enter");
+  await expect(nameField(page)).toBeFocused();
   await page.keyboard.type("Pay");
 
   // Zooming in on the far corner takes the node off the screen.

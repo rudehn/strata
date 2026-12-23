@@ -98,7 +98,14 @@
     outline-offset: 2px;
   }
 
-  /* The dots a connection is dragged from: there when pointed at, focused or selected. */
+  /* Faded, but its outline still has to be seen for what it is, and no line is to run through its name. */
+  .strata-stand-in {
+    border-color: var(--gray-8);
+    background: var(--background);
+  }
+
+  /* The dots a connection is dragged from: there when pointed at, in the keyboard's focus or selected. Not for a
+     focus the pointer left behind, after a drag from a card that is otherwise done with. */
   .react-flow__handle {
     width: 10px;
     height: 10px;
@@ -115,16 +122,22 @@
     inset: -6px;
     border-radius: var(--radius-full);
   }
-  .react-flow__node:hover .react-flow__handle,
-  .react-flow__node:focus-within .react-flow__handle,
+  .react-flow__node:is(:focus-visible, :has(:focus-visible)) .react-flow__handle,
   .react-flow__node.selected .react-flow__handle,
   .react-flow__handle.connectingfrom,
   .react-flow__handle.connectingto {
     opacity: 1;
   }
 
+  /* A touch screen takes where a finger last was for where a pointer rests. */
+  @media (hover: hover) {
+    .react-flow__node:hover .react-flow__handle {
+      opacity: 1;
+    }
+  }
+
   /* Several selected cannot be connected from, and their dots would be everywhere. */
-  [data-several] .react-flow__node.selected:not(:hover, :focus-within) .react-flow__handle {
+  [data-several] .react-flow__node.selected:not(:hover, :focus-visible, :has(:focus-visible)) .react-flow__handle {
     opacity: 0;
     pointer-events: none;
   }
@@ -185,5 +198,21 @@
     border-color: transparent;
     background: transparent;
     box-shadow: none;
+  }
+}
+
+/* The panel fades in beside the canvas, which takes its new size at once. */
+@layer components {
+  @media (prefers-reduced-motion: no-preference) {
+    .strata-panel {
+      /* Unseen at first: a second click may follow, and open what was clicked, so that the panel only flashes. */
+      animation: strata-panel-in 100ms ease-in 120ms backwards;
+    }
+  }
+}
+
+@keyframes strata-panel-in {
+  from {
+    opacity: 0;
   }
 }
