@@ -8,6 +8,8 @@ import type { CardNode } from "./elements.ts";
 export interface Size {
   width: number;
   height: number;
+  /** How much of the top something lies over. */
+  covered?: number;
 }
 
 // A phone would have to shrink most models past reading to get all of one in.
@@ -23,7 +25,11 @@ const MARGIN = 16;
  * All of the model. On a phone, where that would make it unreadable, its top left at a size that can be read, so that
  * nothing is cut off on both sides. It is worked out before the model is drawn, so that it is drawn once.
  */
-export function openingViewport(nodes: CardNode[], { width, height }: Size): Viewport {
+export function openingViewport(nodes: CardNode[], { width, height, covered = 0 }: Size): Viewport {
+  if (covered > 0) {
+    const below = openingViewport(nodes, { width, height: height - covered });
+    return { ...below, y: below.y + covered };
+  }
   if (nodes.length === 0 || width === 0) return { x: 0, y: 0, zoom: 1 };
   const bounds = getNodesBounds(nodes);
   const phone = window.matchMedia?.(PHONE).matches;

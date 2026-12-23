@@ -60,8 +60,9 @@ export function lostMessage(refused: Refused[], never: Set<string>): string {
   const names = unique.slice(0, NAMED).map((summary) => `“${summary}”`);
   if (unique.length > NAMED) names.push(`and ${unique.length - NAMED} more`);
   const which = lost.length === 1 ? "This change was not saved" : "These changes were not saved";
-  const list = lost.length === 0 ? "" : ` ${which}: ${names.join(", ")}.`;
-  if (refused.some(({ error }) => isDeleted(error))) return `This model has been deleted.${list}`;
+  const list = ` ${which}: ${names.join(", ")}.`;
+  // In the past: it is kept until dismissed, by when the model may have been restored.
+  if (refused.some(({ error }) => isDeleted(error))) return `This model had been deleted.${list}`;
 
   const reasons = new Set<string>();
   for (const { error, batches } of refused) {

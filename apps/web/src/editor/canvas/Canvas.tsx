@@ -19,6 +19,7 @@ import { NodeCard } from "./NodeCard.tsx";
 import { placesOf, SNAP } from "./places.ts";
 import { openingViewport } from "./opening.ts";
 import type { Size } from "./opening.ts";
+import { coveredTop } from "../panel/usePanelPlacement.ts";
 import { StandIn } from "./StandIn.tsx";
 import { placeStandIns, STAND_IN } from "./standIns.ts";
 import { show } from "./focus.ts";
@@ -106,7 +107,7 @@ export function Canvas() {
   const [opening, setOpening] = useState({ viewport: { x: 0, y: 0, zoom: 1 }, size: { width: 0, height: 0 } });
   useLayoutEffect(() => {
     const { clientWidth: width, clientHeight: height } = room.current!;
-    setSize({ width, height });
+    setSize({ width, height, covered: coveredTop() });
   }, []);
   if (size && opening.size !== size) {
     setOpening({ viewport: memory.viewportOf(layer) ?? openingViewport(nodes, size), size });

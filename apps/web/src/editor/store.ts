@@ -305,10 +305,10 @@ export function createEditorStore(
 
   /** Gives up on the batches, which the server is never going to have. */
   function lose(error: ApiError, lost: Batch[]): void {
-    const news = !gone || lost.length > 0;
     if (isDeleted(error)) gone = true;
     for (const batch of lost.toReversed()) batch.revert(error);
-    if (news) {
+    // With nothing lost there is nothing to keep a record of: that the model has gone shows by itself.
+    if (lost.length > 0) {
       if (untold.length === 0) awaited = new Set(saver.batches());
       untold.push({ error, batches: lost });
     }

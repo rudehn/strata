@@ -2,6 +2,7 @@
 import { getViewportForBounds } from "@xyflow/react";
 import type { ReactFlowInstance } from "@xyflow/react";
 import { useLayoutEffect, useState } from "react";
+import { FIT } from "../canvas/commands.ts";
 import { MIN_ZOOM } from "../canvas/elements.ts";
 import { afterPress, lastPress } from "../press.ts";
 
@@ -50,27 +51,45 @@ export function usePanelOpen(wanted: boolean, now: boolean): boolean {
   return open && wanted;
 }
 
-/** The canvas, and how far down it can be seen: on a phone the panel lies over the bottom of it. */
-function inSight(): { box: DOMRect; bottom: number } | undefined {
+/** How much of the top of the canvas the alert about lost changes lies over. */
+export const coveredTop = () => document.querySelector<HTMLElement>("[data-lost]")?.offsetHeight ?? 0;
+
+/** Shows all of the model, below what lies over the top of the canvas. */
+export function fitAll(flow: ReactFlowInstance): void {
+  const box = canvas()?.getBoundingClientRect();
+  const covered = coveredTop();
+  if (!box || covered === 0) return void flow.fitView({ ...FIT, duration: 200 });
+  const bounds = flow.getNodesBounds(flow.getNodes());
+  const view = getViewportForBounds(bounds, box.width, box.height - covered, MIN_ZOOM, FIT.maxZoom, FIT.padding);
+  void flow.setViewport({ ...view, y: view.y + covered }, { duration: 200 });
+}
+
+/**
+ * The canvas, and what of it can be seen from top to bottom: on a phone the panel lies over the bottom of it, and the
+ * alert about lost changes over the top.
+ */
+function inSight(): { box: DOMRect; top: number; bottom: number } | undefined {
   const box = canvas()?.getBoundingClientRect();
   if (!box) return undefined;
   const panel = document.querySelector('[data-slot="side-panel"]')?.getBoundingClientRect();
-  return { box, bottom: panel && panel.left < box.right && panel.top < box.bottom ? panel.top : box.bottom };
+  const bottom = panel && panel.left < box.right && panel.top < box.bottom ? panel.top : box.bottom;
+  return { box, top: box.top + coveredTop(), bottom };
 }
 
 /** Shows all of these nodes, if any is out of sight: centred, and no closer than the view already is. */
 export function revealAll(flow: ReactFlowInstance, ids: readonly string[]): void {
   const sight = inSight();
   if (!sight) return;
-  const { box, bottom } = sight;
+  const { box, top, bottom } = sight;
   const nodes = ids.flatMap((id) => flow.getInternalNode(id) ?? []);
   if (nodes.length === 0) return;
   const bounds = flow.getNodesBounds(nodes);
   const from = flow.flowToScreenPosition(bounds);
   const to = flow.flowToScreenPosition({ x: bounds.x + bounds.width, y: bounds.y + bounds.height });
-  if (from.x >= box.left && to.x <= box.right && from.y >= box.top && to.y <= bottom) return;
+  if (from.x >= box.left && to.x <= box.right && from.y >= top && to.y <= bottom) return;
   const { zoom } = flow.getViewport();
-  void flow.setViewport(getViewportForBounds(bounds, box.width, bottom - box.top, MIN_ZOOM, zoom, "10%"));
+  const view = getViewportForBounds(bounds, box.width, bottom - top, MIN_ZOOM, zoom, "10%");
+  void flow.setViewport({ ...view, y: view.y + top - box.top });
 }
 
 /**
@@ -81,7 +100,7 @@ export function reveal(flow: ReactFlowInstance, id: string, anywhere = false): v
   const node = flow.getInternalNode(id);
   const sight = inSight();
   if (!node || !sight) return;
-  const { box, bottom } = sight;
+  const { box, top, bottom } = sight;
   const { x, y } = node.internals.positionAbsolute;
   const from = flow.flowToScreenPosition({ x, y });
   const to = flow.flowToScreenPosition({ x: x + (node.measured.width ?? 0), y: y + (node.measured.height ?? 0) });
@@ -93,7 +112,7 @@ export function reveal(flow: ReactFlowInstance, id: string, anywhere = false): v
   }
   const dx = shift(from.x, to.x, box.left, box.right, anywhere);
   const covered = bottom < box.bottom;
-  const dy = covered || anywhere ? shift(from.y, to.y, box.top, bottom, anywhere) : 0;
+  const dy = covered || anywhere ? shift(from.y, to.y, top, bottom, anywhere) : 0;
   if (dx === 0 && dy === 0) return;
   const view = flow.getViewport();
   void flow.setViewport({ x: view.x + dx, y: view.y + dy, zoom: view.zoom });

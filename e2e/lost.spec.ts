@@ -1,8 +1,9 @@
 // One edit the server refuses must not take the other unsaved ones with it.
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, expectAccessible, test } from "./fixtures.ts";
 import { card, node, openRack } from "./rack.ts";
+import type { Seeding } from "./rack.ts";
 
 const status = (page: Page) => page.getByRole("main").getByRole("status");
 // The one in the node, not the panel's.
@@ -138,4 +139,151 @@ test("a sign-in gateway that answers in JSON loses nothing", async ({ page, seed
   await expect(lost(page)).toHaveCount(0);
   await expect(card(page, "Desk")).toBeVisible();
   expect(names(await seed.read(id))).toEqual(["Desk", "Printer"]);
+});
+
+/** A model with a node to lose a rename of, and two that stay. */
+async function openThree(page: Page, seed: Seeding) {
+  const [printer, desk, chair] = [randomUUID(), randomUUID(), randomUUID()];
+  const id = await openRack(page, seed, undefined, [
+    node(printer, "Printer", 0, 0),
+    node(desk, "Desk", 320, 0),
+    node(chair, "Chair", 320, 240),
+  ]);
+  return { id, printer, desk, chair };
+}
+
+async function box(of: Locator) {
+  const bounds = await of.boundingBox();
+  if (!bounds) throw new Error("It is not on screen.");
+  return bounds;
+}
+
+test("says on another page that changes were lost, and leads to them", async ({ page, seed, context, problems }) => {
+  problems.allow(/ERR_INTERNET_DISCONNECTED|422/);
+  const { id, printer } = await openThree(page, seed);
+  await context.setOffline(true);
+  await rename(page, "Printer", "Plotter");
+  await page.getByRole("link", { name: "Strata" }).click();
+  await seed.change(id, [{ op: "removeNode", id: printer }]);
+  await context.setOffline(false);
+
+  const said = page.locator("[data-toast]").filter({ hasText: "Some changes to “Home” were not saved." });
+  await expect(said).toBeVisible();
+  await said.getByRole("button", { name: "Open" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/models/${id}$`));
+  await expect(lost(page)).toContainText("“Rename Printer to Plotter”.");
+  await expect(said).toHaveCount(0);
+});
+
+test("a model deleted and restored with nothing unsaved claims no loss", async ({ page, seed, problems }) => {
+  problems.allow(/404/);
+  const { id } = await openThree(page, seed);
+  await seed.trash(id);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByRole("main").getByRole("link", { name: "Open the trash" }).click();
+  await page.getByRole("button", { name: /^Restore/ }).click();
+  await page.getByRole("link", { name: "Strata" }).click();
+  await page.getByRole("link", { name: "Home" }).click();
+
+  await expect(card(page, "Printer")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a restored model keeps what was lost, without saying it is deleted", async ({ page, seed, context, problems }) => {
+  problems.allow(/ERR_INTERNET_DISCONNECTED|404/);
+  const { id } = await openThree(page, seed);
+  await context.setOffline(true);
+  await rename(page, "Printer", "Plotter");
+  await seed.trash(id);
+  await context.setOffline(false);
+  await expect(page.getByRole("heading", { name: "This model is in the trash" })).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Open the trash" }).click();
+  await page.getByRole("button", { name: /^Restore/ }).click();
+  await page.getByRole("link", { name: "Strata" }).click();
+  await page.getByRole("link", { name: "Home" }).click();
+
+  await expect(card(page, "Printer")).toBeVisible();
+  await expect(lost(page)).toContainText("“Rename Printer to Plotter”.");
+  await expect(lost(page)).not.toContainText("has been deleted");
+});
+
+test("shows what was lost under an address in capitals", async ({ page, seed, context, problems }) => {
+  problems.allow(/ERR_INTERNET_DISCONNECTED|422/);
+  const { id, printer } = await openThree(page, seed);
+  // Opened under capitals, and come back to by the list's own link.
+  await page.goto(`/models/${id.toUpperCase()}`);
+  await expect(card(page, "Printer")).toBeVisible();
+  await page.getByRole("link", { name: "Strata" }).click();
+  await page.getByRole("link", { name: "Home" }).click();
+  await context.setOffline(true);
+  await rename(page, "Printer", "Plotter");
+  await seed.change(id, [{ op: "removeNode", id: printer }]);
+  await context.setOffline(false);
+
+  await expect(lost(page)).toContainText("“Rename Printer to Plotter”.");
+});
+
+for (const [width, height] of [[1280, 720], [390, 740]] as const) {
+  test(`the alert moves nothing on the canvas, also during a drag, at ${width} px`, async ({ page, seed, context, problems }) => {
+    problems.allow(/ERR_INTERNET_DISCONNECTED|422/);
+    await page.setViewportSize({ width, height });
+    const { id, printer } = await openThree(page, seed);
+    await context.setOffline(true);
+    await rename(page, "Printer", "Plotter");
+    await seed.change(id, [{ op: "removeNode", id: printer }]);
+    await page.keyboard.press("Escape");
+    const chair = card(page, "Chair");
+    const still = await box(card(page, "Desk"));
+    const start = await box(chair);
+    const from = { x: start.x + start.width / 2, y: start.y + start.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x, from.y + 40, { steps: 5 });
+    const held = await box(chair);
+
+    await context.setOffline(false);
+    await expect(lost(page)).toBeVisible();
+
+    expect(await box(chair)).toEqual(held);
+    expect((await box(card(page, "Desk"))).y).toBe(still.y);
+    await page.mouse.move(from.x, from.y + 80, { steps: 5 });
+    expect(Math.abs((await box(chair)).y - held.y - 40)).toBeLessThanOrEqual(8);
+    await page.mouse.up();
+    // It tells a screen reader of each loss as it is added, not of all of them again.
+    await expect(lost(page)).toHaveAttribute("aria-atomic", "false");
+    await dismiss(page).click();
+    expect((await box(card(page, "Desk"))).y).toBe(still.y);
+  });
+}
+
+test("opening a layer and zooming to fit leave nothing under the alert", async ({ page, seed, context, problems }) => {
+  problems.allow(/ERR_INTERNET_DISCONNECTED|422/);
+  // Narrow, where the alert is taller than the margin a model is shown with.
+  await page.setViewportSize({ width: 390, height: 740 });
+  const [printer, shelf] = [randomUUID(), randomUUID()];
+  const id = await openRack(page, seed, undefined, [
+    node(printer, "Printer", 0, 0),
+    node(shelf, "Shelf", 320, 0),
+    // Tall enough that all of it fills the canvas from top to bottom.
+    node(randomUUID(), "Upper", 0, 0, shelf),
+    node(randomUUID(), "Lower", 0, 1200, shelf),
+  ]);
+  await context.setOffline(true);
+  await rename(page, "Printer", "Plotter");
+  await seed.change(id, [{ op: "removeNode", id: printer }]);
+  await context.setOffline(false);
+  await expect(lost(page)).toBeVisible();
+  const clear = async () => {
+    const alert = await box(lost(page));
+    await expect.poll(async () => (await box(card(page, "Upper"))).y).toBeGreaterThanOrEqual(alert.y + alert.height);
+  };
+
+  await card(page, "Shelf, 2 inside").dblclick();
+  await expect(card(page, "Upper")).toBeVisible();
+  await clear();
+  await page.mouse.wheel(0, 600);
+  await page.getByRole("button", { name: "Zoom to fit" }).click();
+  await page.waitForTimeout(400);
+  await clear();
 });

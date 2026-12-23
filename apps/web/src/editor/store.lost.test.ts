@@ -131,7 +131,7 @@ describe("one edit the server refuses", () => {
   });
 
   it.each([
-    [404, "not-found", /^This model has been deleted\./],
+    [404, "not-found", /^This model had been deleted\./],
     [415, "unsupported-media-type", /^The server refused a change\./],
   ])("is not alone on a %i, which is about more than the edit", async (status, code, why) => {
     const a = open();

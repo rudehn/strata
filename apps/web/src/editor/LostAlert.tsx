@@ -1,11 +1,12 @@
-// What could not be saved, under the toolbar and in the way of nothing, until it is dismissed.
+// What could not be saved, until it is dismissed. It lies over the top of the canvas rather than pushing it down, which
+// would move everything on it, in the middle of a drag too.
 import { Alert, Button } from "@rudehn/ui";
 import { X } from "lucide-react";
 import { useStore } from "zustand";
 import { dismissLosses, losses } from "./notices.ts";
 
 export function LostAlert({ modelId }: { modelId: string }) {
-  const messages = useStore(losses, (all) => all[modelId]);
+  const messages = useStore(losses, (all) => all[modelId]?.messages);
   if (!messages) return null;
 
   function dismiss(): void {
@@ -17,7 +18,10 @@ export function LostAlert({ modelId }: { modelId: string }) {
   return (
     <Alert
       variant="destructive"
-      className="max-w-none shrink-0 flex-nowrap items-start rounded-none border-x-0 border-t-0 pr-2"
+      data-lost
+      // A screen reader is told of what is added, not of all of it again.
+      aria-atomic="false"
+      className="absolute inset-x-0 top-0 z-10 max-w-none flex-nowrap items-start rounded-none border-x-0 border-t-0 pr-2"
       // The button is taller than a line of the text, and centred on the first.
       action={
         <Button variant="ghost" size="icon" aria-label="Dismiss" className="-my-2 pointer-coarse:-my-3" onClick={dismiss}>

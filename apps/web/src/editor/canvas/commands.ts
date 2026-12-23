@@ -11,6 +11,7 @@ import { changeElsewhere } from "../elsewhere.ts";
 import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
 import type { Target } from "../layer.ts";
 import { useRefuse } from "../notices.ts";
+import { coveredTop, fitAll } from "../panel/usePanelPlacement.ts";
 import { focusAfter, focusDrawn, focusNode, show } from "./focus.ts";
 import { freeSpot } from "./freeSpot.ts";
 import { snap } from "./places.ts";
@@ -84,7 +85,7 @@ export function useCommands() {
         x: corner.x + DEFAULT_NODE_SIZE.width,
         y: corner.y + DEFAULT_NODE_SIZE.height,
       });
-      if (from.x < box.left || to.x > box.right || from.y < box.top || to.y > box.bottom) {
+      if (from.x < box.left || to.x > box.right || from.y < box.top + coveredTop() || to.y > box.bottom) {
         void flow.setCenter(corner.x + DEFAULT_NODE_SIZE.width / 2, corner.y + DEFAULT_NODE_SIZE.height / 2, {
           zoom: flow.getZoom(),
         });
@@ -108,7 +109,7 @@ export function useCommands() {
       const { x, y } = node.internals.positionAbsolute;
       const middle = { x: x + (node.measured.width ?? 0) / 2, y: y + (node.measured.height ?? 0) / 2 };
       const on = flow.flowToScreenPosition(middle);
-      if (on.x < box.left || on.x > box.right || on.y < box.top || on.y > box.bottom) {
+      if (on.x < box.left || on.x > box.right || on.y < box.top + coveredTop() || on.y > box.bottom) {
         void flow.setCenter(middle.x, middle.y, { zoom: flow.getZoom() });
       }
     }
@@ -428,7 +429,7 @@ export function useCommands() {
       },
       undo,
       redo: () => reverse("redo"),
-      fit: () => void flow.fitView({ ...FIT, duration: 200 }),
+      fit: () => fitAll(flow),
     };
   }, [store, ui, modelId, layer, memory, hidden, navigate, flow, toast, refused]);
 }

@@ -40,7 +40,12 @@ export function EditorPage() {
         const [model] = await Promise.all([api.getModel(id), loadLabelFont().catch(() => {})]);
         // A new history: nothing can bring back a type that the model has no connection of, so it is not one to hide.
         hiddenTypes(model.id).getState().keep(new Set(model.edges.map(({ type }) => type)));
-        return openEditor(model, api, (message, ofATry) => (ofATry ? say : reportLoss)(id, message));
+        const opened: EditorStore = openEditor(model, api, (message, ofATry) => {
+          if (ofATry) say(id, message);
+          // By the model's own id: the address may spell it in capitals, and another visit not.
+          else reportLoss(model.id, opened.getState().graph.name, message);
+        });
+        return opened;
       }
       void open.getState().refresh();
       return open;
@@ -83,7 +88,7 @@ function NoModel({ id, notice }: { id: string; notice?: string }) {
 function Editor({ id, asked, store }: { id: string; asked: LayerId; store: EditorStore }) {
   const name = useStore(store, (state) => state.graph.name);
   const gone = useStore(store, (state) => state.gone);
-  const lost = useStore(losses, (all) => all[id]);
+  const lost = useStore(losses, (all) => all[id.toLowerCase()]);
   const [ui] = useState(createUi);
   const [memory] = useState(createMemory);
   const layer = useStandingLayer(id, asked, store, memory);
@@ -92,7 +97,7 @@ function Editor({ id, asked, store }: { id: string; asked: LayerId; store: Edito
   useEffect(() => store.watch(), [store]);
   useEffect(() => store.onTry(closeRefusal), [store]);
 
-  if (gone) return <NoModel id={id} notice={lost?.join(" ")} />;
+  if (gone) return <NoModel id={id} notice={lost?.messages.join(" ")} />;
 
   return (
     <EditorContext value={{ store, ui, modelId: id, layer, memory, hidden: hiddenTypes(id) }}>
@@ -173,10 +178,13 @@ function Workspace({ store }: { store: EditorStore }) {
   return (
     <>
       <EditorToolbar commands={commands} />
-      <LostAlert modelId={modelId} />
       <div className="flex min-h-0 flex-1">
-        {/* Each layer has a canvas of its own. */}
-        <Canvas key={layer ?? ""} />
+        <div className="relative flex min-w-0 flex-1">
+          {/* Before the canvas, for the Tab key to come to it first. */}
+          <LostAlert modelId={modelId.toLowerCase()} />
+          {/* Each layer has a canvas of its own. */}
+          <Canvas key={layer ?? ""} />
+        </div>
         <PropertiesPanel store={store} />
       </div>
       {/* Where the keyboard goes when what was being typed in is taken away. */}

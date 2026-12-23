@@ -224,7 +224,8 @@ describe("saving", () => {
     await settle();
 
     expect(a.state.gone).toBe(true);
-    expect(a.notices).toEqual([expect.stringMatching(/deleted/)]);
+    // Nothing was lost, so nothing is to be told that would stand once the model is restored.
+    expect(a.notices).toEqual([]);
   });
 
   it("keeps queued edits through a refresh", async () => {
