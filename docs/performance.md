@@ -20,9 +20,15 @@ The test fails when a median misses a target:
 - 500 nodes and 1,000 edges open, from the start of the server's answer to the frame that shows them all, in under 200 ms.
 - Their 95th percentile frame while panning, and while zooming, is under 20 ms, both with all of them in view and in close with edge names showing.
 - A one-node edit of 10,000 nodes and 20,000 edges is accepted by the API in under 100 ms.
-- In a model of that size with 500 nodes in every layer, the top and a layer inside it open in under 200 ms, from their addresses and, for a layer, from the key that opens it or goes back up.
-  Panning inside a layer has a 95th percentile frame under 20 ms.
+- In a model of that size with 500 nodes in every layer, the top and a layer inside it open in under 200 ms, from their addresses (from the start of the server's answer) and, for a layer, from the key that opens it or goes back up.
+  Panning at the top and inside a layer has a 95th percentile frame under 20 ms.
 - Search in that model shows its results in under 100 ms.
+
+The limits on opening from an address cover only what comes after the server begins to answer: parsing the answer, and working out and drawing what it shows.
+The design asks for both together, server time and drawing, in under 200 ms.
+The server's part is not under any limit here.
+It is recorded, with the whole time from the start of the request, for every opening from an address, so that the two can be set against the design.
+Opening a layer by key and going back up ask nothing of the server, so their limit covers all of it.
 
 The other numbers are recorded but have no limit, so that a busy moment does not fail the test over something that was never promised.
 The limits are those of the machine below.
@@ -42,7 +48,7 @@ It does not include saving, which happens after and does not hold the screen up.
 The browser is Chromium's full headless build at 1440 by 900 with a device pixel ratio of 2, drawing with the graphics processor (ANGLE Metal).
 
 The layered model has 20 layers of 500 nodes: the top, and one inside each of its first 19 nodes.
-Most connections stay in their layer, and about one in twenty leads to another, so a layer also draws stand-ins and combined connections, and more than 1,000 lines.
+Most connections stay in their layer, and about one in twenty leads to another, so the top also draws combined connections and the layers inside it draw stand-ins, and each has more than 1,000 lines.
 Opening a layer and going up are timed from the key going down to the first frame that shows all of the layer it leads to.
 
 ## Results
@@ -96,13 +102,15 @@ Not yet measured on a quiet machine.
 
 ## What limits a model of 10,000 nodes
 
+These are about 10,000 nodes in one layer, which the canvas then has all of.
+
 The aim is for an edit to show within 50 ms.
 Some edits are a little over it, because a few steps of each one still grow with the model.
 Core copies the maps of all nodes and edges to apply a batch.
 The store compares every record to keep the unchanged ones identical.
 The canvas lists every node and edge again.
 React Flow then takes in every node and edge again, which is its own work and not ours to shorten.
-Getting well under 50 ms would mean a canvas that is given only what is in view, which belongs with layers: they let a model this size be read at all, and keep each view small.
+Layers are the way round it: the canvas is given only the open layer, so a model this size that is divided into layers keeps each view small.
 
 With all 10,000 nodes in view, panning and zooming stall, because nodes enter and leave the drawn set as the view moves.
 Nothing can be read at that distance, and the targets ask for 500 visible nodes.
