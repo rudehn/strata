@@ -1,6 +1,8 @@
 // When the panel opens, and moving the view so that it covers nothing that was picked.
+import { getViewportForBounds } from "@xyflow/react";
 import type { ReactFlowInstance } from "@xyflow/react";
 import { useLayoutEffect, useState } from "react";
+import { MIN_ZOOM } from "../canvas/elements.ts";
 import { afterPress, lastPress } from "../press.ts";
 
 // The panel's width, where it stands beside the canvas.
@@ -48,17 +50,38 @@ export function usePanelOpen(wanted: boolean, now: boolean): boolean {
   return open && wanted;
 }
 
+/** The canvas, and how far down it can be seen: on a phone the panel lies over the bottom of it. */
+function inSight(): { box: DOMRect; bottom: number } | undefined {
+  const box = canvas()?.getBoundingClientRect();
+  if (!box) return undefined;
+  const panel = document.querySelector('[data-slot="side-panel"]')?.getBoundingClientRect();
+  return { box, bottom: panel && panel.left < box.right && panel.top < box.bottom ? panel.top : box.bottom };
+}
+
+/** Shows all of these nodes, if any is out of sight: centred, and no closer than the view already is. */
+export function revealAll(flow: ReactFlowInstance, ids: readonly string[]): void {
+  const sight = inSight();
+  if (!sight) return;
+  const { box, bottom } = sight;
+  const nodes = ids.flatMap((id) => flow.getInternalNode(id) ?? []);
+  if (nodes.length === 0) return;
+  const bounds = flow.getNodesBounds(nodes);
+  const from = flow.flowToScreenPosition(bounds);
+  const to = flow.flowToScreenPosition({ x: bounds.x + bounds.width, y: bounds.y + bounds.height });
+  if (from.x >= box.left && to.x <= box.right && from.y >= box.top && to.y <= bottom) return;
+  const { zoom } = flow.getViewport();
+  void flow.setViewport(getViewportForBounds(bounds, box.width, bottom - box.top, MIN_ZOOM, zoom, "10%"));
+}
+
 /**
  * Moves the view just enough to bring the node out from under the panel, keeping the zoom.
  * @param anywhere Also from out of view on the other sides, for a node that was chosen without being pointed at.
  */
 export function reveal(flow: ReactFlowInstance, id: string, anywhere = false): void {
   const node = flow.getInternalNode(id);
-  const box = canvas()?.getBoundingClientRect();
-  if (!node || !box) return;
-  const panel = document.querySelector('[data-slot="side-panel"]')?.getBoundingClientRect();
-  // On a phone the panel lies over the bottom of the canvas.
-  const bottom = panel && panel.left < box.right && panel.top < box.bottom ? panel.top : box.bottom;
+  const sight = inSight();
+  if (!node || !sight) return;
+  const { box, bottom } = sight;
   const { x, y } = node.internals.positionAbsolute;
   const from = flow.flowToScreenPosition({ x, y });
   const to = flow.flowToScreenPosition({ x: x + (node.measured.width ?? 0), y: y + (node.measured.height ?? 0) });

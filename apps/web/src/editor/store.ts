@@ -64,6 +64,11 @@ export interface EditorStore extends StoreApi<EditorState> {
 }
 
 const UNDO_LIMIT = 100;
+// Room in a request for what is sent with the operations.
+const ENVELOPE = 4096;
+// No batch of fewer operations comes near the size limit, short of one made to.
+const MEASURED_FROM = 1000;
+const TOO_MUCH = "That is too much to change at once. Nothing was changed.";
 // The server's limit on a batch's summary.
 const SUMMARY_LIMIT = 200;
 // How many editors that nothing shows are kept, for their history.
@@ -139,6 +144,12 @@ interface Batch {
   /** Tells whoever waits for the answer that none is coming. */
   abandon(error: Error): void;
 }
+
+/** Whether the server would refuse the batch for its size. */
+const tooMuch = (operations: Operation[]) =>
+  operations.length > LIMITS.batch ||
+  (operations.length >= MEASURED_FROM &&
+    new TextEncoder().encode(JSON.stringify(operations)).length > LIMITS.requestBytes - ENVELOPE);
 
 /** Why an edit cannot be made, for a person: core's own words name operations and ids. */
 const PLAINLY: Record<ErrorCode, string> = {
@@ -379,6 +390,7 @@ export function createEditorStore(
     if (disposed) return { index: 0, code: "closed", message: closed().message };
     if (gone) return { index: 0, code: "not-found", message: "This model has been deleted." };
     if (operations.length === 0) return null;
+    if (tooMuch(operations)) return { index: 0, code: "invalid", message: TOO_MUCH };
     // The server would refuse an invalid value and take the whole queue with it.
     const parsed = batchSchema.safeParse(operations);
     if (!parsed.success) {

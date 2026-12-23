@@ -1,7 +1,7 @@
 import { ContextMenu, MenuItem, MenuSeparator } from "@rudehn/ui";
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow } from "@xyflow/react";
 import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow/react";
-import { Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
+import { Copy, CornerLeftUp, FolderInput, Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, TouchEvent } from "react";
 import type { LayerView } from "@strata/core";
@@ -10,10 +10,10 @@ import { nameOf } from "../actions.ts";
 import type { Point } from "../actions.ts";
 import { bothOutside, viewOf } from "../layer.ts";
 import type { Selection } from "../store.ts";
-import { MIN_ZOOM, useCommands } from "./commands.ts";
+import { useCommands } from "./commands.ts";
 import { ConnectionPreview } from "./ConnectionPreview.tsx";
 import { ArrowHeads, EdgeLine } from "./EdgeLine.tsx";
-import { boxesOf, cardsOf, isSelected, labelled, linesOf, placesOf, SNAP } from "./elements.ts";
+import { boxesOf, cardsOf, isSelected, labelled, linesOf, MIN_ZOOM, placesOf, SNAP } from "./elements.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 import { NodeCard } from "./NodeCard.tsx";
 import { openingViewport } from "./opening.ts";
@@ -270,6 +270,9 @@ export function Canvas() {
 
   const isStandIn = (id: string) => view.standIns.some((node) => node.id === id);
   const several = selection.nodes.size + selection.edges.size > 1;
+  // Whether what the menu is about has nodes in it, which a connection opened on its own does not.
+  const onEdge = "edge" in target && !view.lines.find(({ id }) => id === target.edge)?.edges.every(({ id }) => selection.edges.has(id));
+  const ofNodes = !onEdge && ("node" in target ? !isStandIn(target.node) : selection.nodes.size > 0);
   const items =
     "at" in target && !several ? (
       <>
@@ -299,6 +302,22 @@ export function Canvas() {
             <MenuItem icon={Spline} onClick={() => commands.startConnecting(target.node)}>
               Connect to…
             </MenuItem>
+            <MenuSeparator />
+          </>
+        )}
+        {ofNodes && (
+          <>
+            <MenuItem icon={Copy} onClick={commands.duplicate}>
+              Duplicate
+            </MenuItem>
+            <MenuItem icon={FolderInput} onClick={commands.startMoving}>
+              Move into…
+            </MenuItem>
+            {layer !== null && (
+              <MenuItem icon={CornerLeftUp} onClick={commands.moveOut}>
+                Move out
+              </MenuItem>
+            )}
             <MenuSeparator />
           </>
         )}

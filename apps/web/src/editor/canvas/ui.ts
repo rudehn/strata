@@ -11,6 +11,8 @@ export interface CanvasUi {
   naming: string | null;
   /** The node being connected from, while its picker is open. */
   connecting: string | null;
+  /** The nodes being moved into another, while its picker is open. */
+  movingInto: readonly string[] | null;
   /** Whether a deletion of the selection is waiting to be agreed to. */
   asking: boolean;
   /** Where nodes are while a drag or a held arrow key moves them: not yet part of the model. */
@@ -31,6 +33,7 @@ export interface CanvasUi {
 export const resting = (): CanvasUi => ({
   naming: null,
   connecting: null,
+  movingInto: null,
   asking: false,
   moving: new Map(),
   dragging: false,

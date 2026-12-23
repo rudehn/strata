@@ -5,7 +5,7 @@ import { useLayoutEffect } from "react";
 import type { RefObject } from "react";
 import { viewOf } from "../layer.ts";
 import type { Target } from "../layer.ts";
-import { reveal } from "../panel/usePanelPlacement.ts";
+import { reveal, revealAll } from "../panel/usePanelPlacement.ts";
 import { useEditor } from "./ui.ts";
 
 const element = (id: string | undefined) =>
@@ -51,9 +51,16 @@ export function returnFocus(element: HTMLElement | null): boolean {
   return !element;
 }
 
+// A name being typed on the canvas, or a field of a dialog: opened since, and not to lose the keyboard.
+const TAKEN_SINCE = ".react-flow input, [role=dialog] input";
+
 /** Once it has been drawn, and whatever was closing has given the focus back. */
 export function focusNode(id: string | undefined): void {
-  requestAnimationFrame(() => requestAnimationFrame(() => focusTarget(id)?.focus({ preventScroll: true })));
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (!document.activeElement?.matches(TAKEN_SINCE)) focusTarget(id)?.focus({ preventScroll: true });
+    }),
+  );
 }
 
 const WRAPPERS = ".react-flow__node, .react-flow__edge";
@@ -67,10 +74,10 @@ export function useArrivalFocus(ref: RefObject<Element | null>, is: (target: Tar
   const { ui, memory } = useEditor();
   useLayoutEffect(() => {
     if (!ref.current || !memory.claimFocus(is)) return;
-    const { naming, connecting, asking } = ui.getState();
+    const { naming, connecting, movingInto, asking } = ui.getState();
     const now = document.activeElement;
     const free = !now || now === document.body || now.matches("[data-canvas]");
-    if (free && naming === null && connecting === null && !asking) {
+    if (free && naming === null && connecting === null && movingInto === null && !asking) {
       ref.current.closest<HTMLElement>(WRAPPERS)?.focus({ preventScroll: true });
     }
   });
@@ -91,7 +98,10 @@ export function focusDrawn(graph: Graph, layer: LayerId, target: Target): boolea
 
 /** Brings the target into view. */
 export function show(flow: ReactFlowInstance, graph: Graph, layer: LayerId, target: Target): void {
-  if ("node" in target) return reveal(flow, target.node, true);
+  if ("node" in target) {
+    if (target.with?.length) return revealAll(flow, [target.node, ...target.with]);
+    return reveal(flow, target.node, true);
+  }
   const line = lineOf(graph, layer, target.edge);
   if (!line) return;
   // Both ends, as far as they fit, the one it leads to having the last word.

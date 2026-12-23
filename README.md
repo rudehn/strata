@@ -115,7 +115,9 @@ A request under any other host name is refused, except the health check at `/api
 | Keys | Action |
 |---|---|
 | `N` | Add a node in the middle of the view |
-| `C` | Connect the selected node to another |
+| `C` | Connect the selected node to any other |
+| `M` | Move the selected nodes into another node, or to the top |
+| `⌘D` | Duplicate the selected nodes, with what is inside them |
 | `E` | Edit details of the selection, or of the model |
 | `Enter` | Name the selected node or connection, or open a stand-in |
 | `Space` | Select the node or connection that has the focus |

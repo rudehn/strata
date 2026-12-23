@@ -6,8 +6,8 @@ import { nameOf } from "./actions.ts";
 import type { Point } from "./actions.ts";
 import type { Selection } from "./store.ts";
 
-/** Something to select, and to bring into view. */
-export type Target = { node: string } | { edge: string };
+/** Something to select, and to bring into view: a node, with others of its layer if it is one of several. */
+export type Target = { node: string; with?: readonly string[] } | { edge: string };
 
 /** What the editor remembers of its layers for as long as the page is open. None of it is drawn. */
 export function createMemory() {
@@ -83,9 +83,35 @@ export type Memory = ReturnType<typeof createMemory>;
 export const pathOfLayer = (modelId: string, layer: LayerId) => `/models/${modelId}${layer === null ? "" : `/${layer}`}`;
 
 export const selectionOf = (target: Target | undefined): Selection => ({
-  nodes: new Set(target && "node" in target ? [target.node] : []),
+  nodes: new Set(target && "node" in target ? [target.node, ...(target.with ?? [])] : []),
   edges: new Set(target && "edge" in target ? [target.edge] : []),
 });
+
+/**
+ * The names of a node and what it is in, from the top down, such as "Rack / Server"; empty for null. Each is worked out
+ * once, so that a whole model takes one walk however deep it is.
+ */
+export function wayTo(graph: Graph): (id: LayerId) => string {
+  const known = new Map<string, string>();
+  return (id) => {
+    const above: GraphNode[] = [];
+    let at = id;
+    while (at !== null && !known.has(at)) {
+      const node = graph.nodes.get(at)!;
+      above.push(node);
+      at = node.parentId;
+    }
+    let way = at === null ? "" : known.get(at)!;
+    for (const node of above.reverse()) known.set(node.id, (way = way ? `${way} / ${nameOf(node)}` : nameOf(node)));
+    return way;
+  };
+}
+
+/** Where a node is, to be said after its name. */
+export function whereIs(graph: Graph, node: GraphNode): string {
+  const containers = wayTo(graph)(node.parentId);
+  return containers ? `in ${containers}` : "at the top";
+}
 
 /** What to select on coming up from `from`: the node of this layer that was, or held, the one left. */
 export function leftBehind(graph: Graph, from: LayerId, layer: LayerId): Target | undefined {

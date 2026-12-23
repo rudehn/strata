@@ -7,6 +7,8 @@ import { layerOf } from "../layer.ts";
 
 // Where typing belongs to something else: a field, or a dialog or menu over the canvas.
 const ELSEWHERE = "input, textarea, select, [contenteditable], [role=dialog], [role=menu], [role=listbox]";
+const FIELD = "input, textarea, [contenteditable]";
+const MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
 // What Enter and Space press.
 const PRESSABLE = "a, button, [role=button], [role=radio], [role=tab]";
 const ARROWS: Record<string, Point | undefined> = {
@@ -82,16 +84,29 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
 
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target instanceof Element ? event.target : document.body;
+      const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+      const command = event.metaKey || event.ctrlKey;
+      // Duplicate is the browser's own shortcut for a bookmark, which it must not get from anywhere in the editor.
+      if (command && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "d") {
+        if (target.closest(FIELD)) {
+          // Ctrl+D is no bookmark on a Mac, and in a field there it deletes the next letter.
+          if (event.metaKey || !MAC) event.preventDefault();
+          return;
+        }
+        event.preventDefault();
+        if (event.repeat || target.closest(ELSEWHERE) || (focused && isStandIn(focused))) return;
+        stop();
+        commands.duplicate();
+        return;
+      }
       if (event.defaultPrevented || target.closest(ELSEWHERE)) return;
       const onCanvas = target === document.body || target.closest("[data-canvas]") !== null;
       const key = event.key;
-      const command = event.metaKey || event.ctrlKey;
       const undoing = command && !event.altKey && key.toLowerCase() === "z";
       // In the panel, or where a field was taken away, letters mean nothing: only undo and redo are asked for.
       if (!undoing && target.closest("[data-no-letters]")) return;
-      const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
       // These are about the selection, which is not what has the keyboard when a stand-in does.
-      const aboutSelection = key === "Delete" || key === "Backspace" || key.toLowerCase() === "e" || key in ARROWS;
+      const aboutSelection = ["delete", "backspace", "e", "m"].includes(key.toLowerCase()) || key in ARROWS;
       let done = true;
 
       if (undoing) {
@@ -103,6 +118,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       else if (event.shiftKey && event.code === "Digit1") commands.fit();
       else if (key.toLowerCase() === "n" && !event.repeat) commands.addAtCentre();
       else if (key.toLowerCase() === "e" && !event.repeat) commands.editDetails();
+      else if (key.toLowerCase() === "m" && !event.repeat) commands.startMoving();
       else if ((key.toLowerCase() === "c" || key.toLowerCase() === "o") && !event.repeat) {
         const node = chosen(target);
         if (!node) done = false;

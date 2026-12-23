@@ -1,7 +1,8 @@
 // How a model is first shown.
 import { getNodesBounds, getViewportForBounds } from "@xyflow/react";
 import type { Viewport } from "@xyflow/react";
-import { FIT, MIN_ZOOM } from "./commands.ts";
+import { FIT } from "./commands.ts";
+import { MIN_ZOOM } from "./elements.ts";
 import type { CardNode } from "./elements.ts";
 
 export interface Size {

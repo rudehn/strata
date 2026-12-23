@@ -1,7 +1,9 @@
 // The edits the canvas makes, each with the words history will show for it.
 import { DEFAULT_NODE_SIZE, deletionImpact } from "@strata/core";
-import type { Graph, GraphNode, LayerId, LayerLine, Operation } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, LayerId, LayerLine, Operation } from "@strata/core";
 import { randomId } from "../lib/randomId.ts";
+import { roomFor } from "./canvas/freeSpot.ts";
+import { placesOf, positionOf, snap } from "./canvas/places.ts";
 import type { EditorStore, Selection } from "./store.ts";
 
 export interface Point {
@@ -52,12 +54,13 @@ export function moveNodes(store: EditorStore, moves: ReadonlyMap<string, Point>)
   );
 }
 
-export function connect(store: EditorStore, sourceId: string, targetId: string): void {
+/** @returns the new connection's id, or undefined if it could not be made. */
+export function connect(store: EditorStore, sourceId: string, targetId: string): string | undefined {
   const { graph, edit } = store.getState();
   const [source, target] = [graph.nodes.get(sourceId), graph.nodes.get(targetId)];
-  if (!source || !target) return;
+  if (!source || !target) return undefined;
   const edge = { id: randomId(), sourceId, targetId, type: "", name: "", properties: {} };
-  edit(`Connect ${nameOf(source)} to ${nameOf(target)}`, [{ op: "addEdge", edge }]);
+  return edit(`Connect ${nameOf(source)} to ${nameOf(target)}`, [{ op: "addEdge", edge }]) ? undefined : edge.id;
 }
 
 export interface Deletion {
@@ -136,4 +139,145 @@ export function deletionOf(graph: Graph, selection: Selection, lines: readonly L
     ],
     question: asked && `Delete ${what}? ${asked}`,
   };
+}
+
+/** The ids of these nodes and of everything inside them, each container before what is in it. */
+export function withContents(graph: Graph, ids: Iterable<string>): Set<string> {
+  const contents = new Map<string, string[]>();
+  for (const { id, parentId } of graph.nodes.values()) {
+    if (parentId === null) continue;
+    const inside = contents.get(parentId);
+    if (inside) inside.push(id);
+    else contents.set(parentId, [id]);
+  }
+  const all = new Set<string>();
+  const add = (id: string) => all.add(id);
+  for (const id of ids) if (graph.nodes.has(id)) add(id);
+  // A set's iterator also visits what is added while it runs, which walks every depth.
+  for (const id of all) contents.get(id)?.forEach(add);
+  return all;
+}
+
+/** The nodes asked for, without those that are inside another of them and so come along with it. */
+function outermost(graph: Graph, ids: readonly string[]): GraphNode[] {
+  const asked = new Set(ids);
+  return [...asked].flatMap((id) => {
+    const node = graph.nodes.get(id);
+    return node && !hasAncestorIn(graph, node, asked) ? [node] : [];
+  });
+}
+
+export interface PlacingOptions {
+  /** Where the nodes without a position are drawn, which is added to for those that have not been. */
+  places?: Map<string, Point>;
+  /** Told why nothing was changed. */
+  refused?: (message: string) => void;
+}
+
+const childrenOf = (graph: Graph, layer: LayerId) => [...graph.nodes.values()].filter((node) => node.parentId === layer);
+
+/** Where each of these nodes is drawn, in the layer it is in. */
+function drawnAt(graph: Graph, nodes: readonly GraphNode[], places: Map<string, Point>): Point[] {
+  for (const layer of new Set(nodes.map(({ parentId }) => parentId))) placesOf(childrenOf(graph, layer), places);
+  return nodes.map((node) => positionOf(node, places));
+}
+
+/**
+ * Where the nodes go in a layer: in free space of it, on the grid, keeping their arrangement.
+ * @param near Where to look from: where they are wanted, given the size they take up and what is there.
+ */
+function arranged(
+  graph: Graph,
+  nodes: readonly GraphNode[],
+  layer: LayerId,
+  places: Map<string, Point>,
+  near: (corner: Point, size: { width: number; height: number }, taken: readonly GraphNode[]) => Point,
+): Point[] {
+  const at = drawnAt(graph, nodes, places);
+  const corner = { x: Math.min(...at.map(({ x }) => x)), y: Math.min(...at.map(({ y }) => y)) };
+  const size = {
+    width: Math.max(...at.map(({ x }, index) => x + nodes[index]!.width)) - corner.x,
+    height: Math.max(...at.map(({ y }, index) => y + nodes[index]!.height)) - corner.y,
+  };
+  const there = childrenOf(graph, layer);
+  placesOf(there, places);
+  const taken = there.map((node) => ({ ...node, ...positionOf(node, places) }));
+  const wanted = near(corner, size, taken);
+  const spot = roomFor({ x: snap(wanted.x), y: snap(wanted.y) }, size, taken);
+  return at.map(({ x, y }) => ({ x: spot.x + snap(x - corner.x), y: spot.y + snap(y - corner.y) }));
+}
+
+/** The middle of what is there, so that what arrives is put by it. */
+function amid(corner: Point, size: { width: number; height: number }, taken: readonly GraphNode[]): Point {
+  if (taken.length === 0) return corner;
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { x, y, width, height } of taken) {
+    [left, top] = [Math.min(left, x!), Math.min(top, y!)];
+    [right, bottom] = [Math.max(right, x! + width), Math.max(bottom, y! + height)];
+  }
+  return { x: (left + right - size.width) / 2, y: (top + bottom - size.height) / 2 };
+}
+
+/** What a change to these nodes is called. */
+const whatIs = (nodes: readonly GraphNode[]) => (nodes.length === 1 ? nameOf(nodes[0]) : count(nodes.length, "node"));
+
+/** Puts the nodes in another node, or at the top, with all their connections. */
+export function moveInto(
+  store: EditorStore,
+  ids: readonly string[],
+  layer: LayerId,
+  { places = new Map(), refused }: PlacingOptions = {},
+): void {
+  const { graph, edit } = store.getState();
+  const nodes = outermost(graph, ids).filter((node) => node.parentId !== layer);
+  if (nodes.length === 0) return;
+  const to = arranged(graph, nodes, layer, places, amid);
+  const where = layer === null ? "to the top" : `into ${nameOf(graph.nodes.get(layer))}`;
+  const error = edit(
+    `Move ${whatIs(nodes)} ${where}`,
+    nodes.map(({ id }, index): Operation => ({ op: "updateNode", id, set: { parentId: layer, ...to[index]! } })),
+  );
+  if (error) refused?.(error.message);
+}
+
+/**
+ * Copies the nodes with everything inside them, and the connections whose ends are both copied. The copies are placed
+ * in free space nearby and selected, as are the copies of the selected connections.
+ * @returns the ids of the copies of `ids`, or undefined if they could not be made.
+ */
+export function duplicate(
+  store: EditorStore,
+  ids: readonly string[],
+  { places = new Map(), refused }: PlacingOptions = {},
+): string[] | undefined {
+  const { graph, edit, selection } = store.getState();
+  const nodes = outermost(graph, ids);
+  const [first] = nodes;
+  if (!first) return undefined;
+  const to = arranged(graph, nodes, first.parentId, places, (corner) => corner);
+  const placed = new Map(nodes.map(({ id }, index) => [id, to[index]!]));
+  const copies = new Map([...withContents(graph, placed.keys())].map((id) => [id, randomId()]));
+  const operations: Operation[] = [...copies].map(([id, copy]) => {
+    const node = graph.nodes.get(id)!;
+    const parentId = node.parentId === null ? null : (copies.get(node.parentId) ?? node.parentId);
+    return { op: "addNode", node: { ...node, ...placed.get(id), id: copy, parentId } };
+  });
+  const edges = new Map<string, GraphEdge>();
+  for (const edge of graph.edges.values()) {
+    const [sourceId, targetId] = [copies.get(edge.sourceId), copies.get(edge.targetId)];
+    if (sourceId === undefined || targetId === undefined) continue;
+    edges.set(edge.id, { ...edge, id: randomId(), sourceId, targetId });
+  }
+  for (const edge of edges.values()) operations.push({ op: "addEdge", edge });
+  const error = edit(`Duplicate ${whatIs(nodes)}`, operations);
+  if (error) {
+    refused?.(error.message);
+    return undefined;
+  }
+  const made = nodes.map(({ id }) => copies.get(id)!);
+  store.getState().select({
+    nodes: new Set(made),
+    edges: new Set([...selection.edges].flatMap((id) => edges.get(id)?.id ?? [])),
+  });
+  return made;
 }

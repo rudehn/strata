@@ -57,13 +57,14 @@ export const LIMITS = {
   propertyKey: 100,
   propertyText: 10_000,
   properties: 100,
+  // Operations in one batch. Undoing the removal of a model at the target size takes about 30,000.
+  batch: 50_000,
+  // Bytes in one request to the server, which is room for the largest batch of ordinary things.
+  requestBytes: 32 * 1024 * 1024,
 };
 
 /** How long a deleted model is kept. */
 export const TRASH_DAYS = 30;
-
-// Undoing the removal of a model at the target size takes about 30,000 operations.
-const BATCH_LIMIT = 50_000;
 
 export const DEFAULT_NODE_SIZE = { width: 184, height: 64 };
 
@@ -179,4 +180,4 @@ export const operationSchema: z.ZodType<Operation> = z.discriminatedUnion("op", 
   z.strictObject({ op: z.literal("removeEdge"), id: idSchema }),
 ]);
 
-export const batchSchema = z.array(operationSchema).min(1).max(BATCH_LIMIT);
+export const batchSchema = z.array(operationSchema).min(1).max(LIMITS.batch);

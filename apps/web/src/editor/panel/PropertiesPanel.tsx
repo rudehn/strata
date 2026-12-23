@@ -1,9 +1,9 @@
 // What is selected, to read and edit: a node, a connection, a number of things, or the model itself.
 import { Button, SidePanel } from "@rudehn/ui";
-import { modelSchema, operationSchema, pathTo } from "@strata/core";
+import { modelSchema, operationSchema } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
-import { ArrowLeft, ArrowRight, RefreshCw, SquareArrowOutDownRight, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Copy, CornerLeftUp, FolderInput, RefreshCw, SquareArrowOutDownRight, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
@@ -13,6 +13,7 @@ import { nameOf } from "../actions.ts";
 import { useCommands } from "../canvas/commands.ts";
 import { focusNode, useKeptKeys } from "../canvas/focus.ts";
 import { useEditor } from "../canvas/ui.ts";
+import { whereIs } from "../layer.ts";
 import type { EditorState, Selection } from "../store.ts";
 import { DescriptionField, NameField, TypeField } from "./fields.tsx";
 import { collator, PropertyList } from "./PropertyList.tsx";
@@ -110,18 +111,12 @@ interface EndProps {
   after?: string;
 }
 
-/** Where a node is, to say it, if that is not the layer on screen. */
-function whereIs(graph: Graph, node: GraphNode, layer: LayerId): string | undefined {
-  if (node.parentId === layer) return undefined;
-  const containers = pathTo(graph, node.id).slice(0, -1);
-  return containers.length === 0 ? "at the top" : `in ${containers.map(nameOf).join(" / ")}`;
-}
-
 /** A node at the other end of a connection, which choosing selects and brings into view. */
 function End({ node, label, icon, before, after }: EndProps) {
   const { store, layer } = useEditor();
   const commands = useCommands();
-  const elsewhere = useStore(store, (state) => whereIs(state.graph, node, layer));
+  // Where the other end is, if that is not the layer on screen.
+  const elsewhere = useStore(store, (state) => (node.parentId === layer ? undefined : whereIs(state.graph, node)));
   return (
     // The label is "To Ledger: writes", and where it is comes between.
     <Go
@@ -181,6 +176,30 @@ function Connections({ graph, node }: { graph: Graph; node: GraphNode }) {
   );
 }
 
+/** What can be done with the selected nodes. */
+function NodeActions() {
+  const { layer } = useEditor();
+  const commands = useCommands();
+  return (
+    <>
+      <Button variant="outline" onClick={commands.duplicate}>
+        <Copy aria-hidden="true" />
+        Duplicate
+      </Button>
+      <Button variant="outline" onClick={commands.startMoving}>
+        <FolderInput aria-hidden="true" />
+        Move into…
+      </Button>
+      {layer !== null && (
+        <Button variant="outline" onClick={commands.moveOut}>
+          <CornerLeftUp aria-hidden="true" />
+          Move out
+        </Button>
+      )}
+    </>
+  );
+}
+
 function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }) {
   const { thing, graph, change, field } = useThing(store, "node", id);
   const { layer } = useEditor();
@@ -212,10 +231,13 @@ function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
       />
       {/* Below the fields, so that going into the panel still starts at the name. */}
       {id !== layer && (
-        <Button variant="outline" className="self-start" onClick={() => commands.openNode(id)}>
-          <SquareArrowOutDownRight aria-hidden="true" />
-          {inside > 0 ? `Open · ${inside} inside` : "Open"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => commands.openNode(id)}>
+            <SquareArrowOutDownRight aria-hidden="true" />
+            {inside > 0 ? `Open · ${inside} inside` : "Open"}
+          </Button>
+          <NodeActions />
+        </div>
       )}
       <Connections graph={graph} node={node} />
     </>
@@ -319,10 +341,13 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
     <>
       <p className="text-sm">{parts.join(" and ")}</p>
       {nodes === 0 && <Selected store={store} />}
-      <Button variant="outline" className="self-start text-destructive-text" onClick={commands.deleteSelected}>
-        <Trash2 aria-hidden="true" />
-        Delete
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        {nodes > 0 && <NodeActions />}
+        <Button variant="outline" className="text-destructive-text" onClick={commands.deleteSelected}>
+          <Trash2 aria-hidden="true" />
+          Delete
+        </Button>
+      </div>
     </>
   );
 }

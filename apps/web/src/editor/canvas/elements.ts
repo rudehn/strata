@@ -8,45 +8,17 @@ import type { Selection } from "../store.ts";
 import { fanOut } from "./edgePaths.ts";
 import type { Rect } from "./edgePaths.ts";
 import type { Label } from "./labels.ts";
+import { placesOf, positionOf, SNAP } from "./places.ts";
 import { STAND_IN } from "./standIns.ts";
 
-export const SNAP = 8;
+// Far enough out to see all of a model at the size limit.
+export const MIN_ZOOM = 0.02;
+
+export { placesOf, positionOf, SNAP };
 
 /** A node of the layer, or a stand-in for one outside it. */
 export type CardNode = Node<{ inside?: number }, "card" | "standIn">;
 export type LineEdge = Edge<{ name: string; offset: number; label?: Label }, "line">;
-
-const COLUMN = 240;
-const ROW = 112;
-
-/**
- * Where to draw the nodes that have no position: in a block below the others. A node keeps the place it was first
- * given, in `known`, so that moving one does not move the rest.
- */
-export function placesOf(nodes: readonly GraphNode[], known: Map<string, Point>): ReadonlyMap<string, Point> {
-  const lost = nodes.filter((node) => (node.x === null || node.y === null) && !known.has(node.id));
-  if (lost.length === 0) return known;
-  const taken = [
-    ...nodes.flatMap(({ x, y, height }) => (x === null || y === null ? [] : [{ x, bottom: y + height }])),
-    ...nodes.flatMap(({ id }) => {
-      const place = known.get(id);
-      return place ? [{ x: place.x, bottom: place.y + ROW }] : [];
-    }),
-  ];
-  const snap = (value: number) => Math.round(value / SNAP) * SNAP;
-  const left = taken.length > 0 ? snap(Math.min(...taken.map(({ x }) => x))) : 0;
-  const top = taken.length > 0 ? snap(Math.max(...taken.map(({ bottom }) => bottom)) + SNAP * 6) : 0;
-  const columns = Math.ceil(Math.sqrt(lost.length));
-  for (const [index, { id }] of lost.entries()) {
-    known.set(id, { x: left + (index % columns) * COLUMN, y: top + Math.floor(index / columns) * ROW });
-  }
-  return known;
-}
-
-export function positionOf(node: GraphNode, places: ReadonlyMap<string, Point>): Point {
-  if (node.x !== null && node.y !== null) return { x: node.x, y: node.y };
-  return places.get(node.id) ?? { x: 0, y: 0 };
-}
 
 /** Where each node of the layer is when nothing is being moved. */
 export function boxesOf(nodes: readonly GraphNode[], places: ReadonlyMap<string, Point>): Map<string, Rect> {

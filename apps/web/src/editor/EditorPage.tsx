@@ -15,6 +15,7 @@ import { Canvas } from "./canvas/Canvas.tsx";
 import { useCommands } from "./canvas/commands.ts";
 import { ConnectDialog } from "./canvas/ConnectDialog.tsx";
 import { DeleteDialog } from "./canvas/DeleteDialog.tsx";
+import { MoveDialog } from "./canvas/MoveDialog.tsx";
 import { loadLabelFont } from "./canvas/labels.ts";
 import { createUi, EditorContext, resting, useEditor } from "./canvas/ui.ts";
 import { EditorToolbar } from "./EditorToolbar.tsx";
@@ -140,8 +141,13 @@ function useArrival(): void {
     memory.toFocus(target);
     // At once to the new canvas, until there is a card to take it: whatever had it belongs to the layer that was left.
     // Not from a field, nor when the layer was taken away: what is being typed there must go nowhere.
-    const typing = document.activeElement?.matches("input, textarea");
-    if (!typing && (from === null || graph.nodes.has(from))) {
+    // The sink has the keyboard when what was being typed in has gone, and keeps it.
+    const typing = document.activeElement?.matches("input, textarea, [data-key-sink]");
+    const { connecting, movingInto } = ui.getState();
+    if (connecting !== null || movingInto !== null) {
+      // A node was being chosen, and what is typed on was meant for that.
+      document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
+    } else if (!typing && (from === null || graph.nodes.has(from))) {
       document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
     }
     ui.setState(resting());
@@ -164,6 +170,7 @@ function Workspace({ store }: { store: EditorStore }) {
       {/* Where the keyboard goes when what was being typed in is taken away. */}
       <div data-key-sink data-no-letters tabIndex={-1} className="sr-only" />
       <ConnectDialog commands={commands} />
+      <MoveDialog commands={commands} />
       <DeleteDialog commands={commands} />
     </>
   );
