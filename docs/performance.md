@@ -113,7 +113,8 @@ Core copies the maps of all nodes and edges to apply a batch.
 The store compares every record to keep the unchanged ones identical.
 The canvas lists every node and edge again.
 React Flow then takes in every node and edge again, which is its own work and not ours to shorten.
-Layers are the way round it: the canvas is given only the open layer, so a model this size that is divided into layers keeps each view small.
+Layers take away the canvas's part: it is given only the open layer, so a model this size that is divided into layers keeps each view small.
+Copying the maps and comparing every record still grow with the whole model, however it is divided.
 
 With all 10,000 nodes in view, panning and zooming stall, because nodes enter and leave the drawn set as the view moves.
 Nothing can be read at that distance, and the targets ask for 500 visible nodes.
