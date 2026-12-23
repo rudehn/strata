@@ -79,15 +79,6 @@ function useThing(store: StoreApi<EditorState>, entity: "node" | "edge", id: str
   return { thing, graph, change, field };
 }
 
-interface EndProps {
-  node: GraphNode;
-  label: string;
-  icon: LucideIcon;
-  /** Small text above the node's name, and below it. */
-  before?: string;
-  after?: string;
-}
-
 interface GoProps {
   icon: LucideIcon;
   label: string;

@@ -29,10 +29,13 @@ export function openingViewport(nodes: CardNode[], { width, height }: Size): Vie
   const padding = phone ? PHONE_PADDING : FIT.padding;
   const whole = getViewportForBounds(bounds, width, height, MIN_ZOOM, FIT.maxZoom, padding);
   if (!phone || whole.zoom >= READABLE) return whole;
+  // From what is inside: the stand-ins to its left are what is outside, and can be panned to.
+  const inside = nodes.filter(({ type }) => type === "card");
+  const left = inside.length > 0 ? getNodesBounds(inside).x : bounds.x;
   const tall = bounds.height * CLOSE;
   return {
     zoom: CLOSE,
-    x: MARGIN - bounds.x * CLOSE,
+    x: MARGIN - left * CLOSE,
     y: (tall < height - MARGIN * 2 ? (height - tall) / 2 : MARGIN) - bounds.y * CLOSE,
   };
 }

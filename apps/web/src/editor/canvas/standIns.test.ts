@@ -73,3 +73,23 @@ describe("placeStandIns", () => {
     expect(placeStandIns(view, new Map()).size).toBe(0);
   });
 });
+
+describe("stand-ins that reach the same height", () => {
+  it("stand as a group centred on it", () => {
+    const places = place(["one", "two", "three"], [edge("one", "b"), edge("two", "b"), edge("three", "b")]);
+
+    const middles = [...places.values()].map(({ y }) => y + STAND_IN.height / 2).sort((a, b) => a - b);
+    // What they reach has its middle at 632.
+    expect(Math.abs(middles[1]! - 632)).toBeLessThanOrEqual(4);
+    expect(middles[2]! - middles[1]!).toBe(middles[1]! - middles[0]!);
+  });
+
+  it("are ordered by name, not by id", () => {
+    const named = [{ ...node("1"), name: "Zebra" }, { ...node("2"), name: "Ant" }];
+    const view = layerView(graphOf([...inside, ...named], [edge("1", "a"), edge("2", "a")]), "open");
+
+    const places = placeStandIns(view, boxes);
+
+    expect(places.get("2")!.y).toBeLessThan(places.get("1")!.y);
+  });
+});

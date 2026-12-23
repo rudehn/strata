@@ -45,6 +45,8 @@ test("on a phone, a double tap opens a node, and the bar leads back up", async (
   const crumbs = page.getByRole("navigation", { name: "Breadcrumbs" });
   // The way up and where this is, and no more.
   await expect(crumbs.getByRole("link")).toHaveCount(1);
+  const up = (await crumbs.getByRole("link", { name: "Up to Rack" }).boundingBox())!;
+  expect(Math.min(up.width, up.height)).toBeGreaterThanOrEqual(44);
   await crumbs.getByRole("link", { name: "Up to Rack" }).tap();
   await expect(card(page, "Server, 2 inside")).toHaveClass(/selected/);
 });
@@ -61,7 +63,9 @@ test("on a phone, five levels of long names fit the bar", async ({ page, seed })
     expect(x + wide).toBeLessThanOrEqual(width);
   }
   const name = (await heading(page).boundingBox())!;
-  expect(name.width).toBeGreaterThan(80);
+  // What the buttons leave, and none of it under them.
+  expect(name.width).toBeGreaterThan(64);
+  expect(name.x + name.width).toBeLessThanOrEqual((await page.getByRole("button", { name: "Add node" }).boundingBox())!.x);
   await expectCrumbsApart(page);
   await expectAccessible(page);
 });

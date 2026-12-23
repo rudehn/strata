@@ -286,7 +286,7 @@ export function Canvas() {
       </>
     ) : (
       <>
-        {"node" in target && !several && (
+        {"node" in target && (!several || isStandIn(target.node)) && (
           <MenuItem icon={SquareArrowOutDownRight} onClick={() => commands.openNode(target.node)}>
             Open
           </MenuItem>

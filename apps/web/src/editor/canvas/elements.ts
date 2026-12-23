@@ -155,7 +155,7 @@ export function cardsOf(view: LayerView, state: CardState): CardNode[] {
     .map(({ node, place, standIn }) => {
       if (standIn) {
         const still = { selected: false, held: false, draggable: false, size: STAND_IN };
-        return card(node, { ...still, type: "standIn", label: labelOf(node, outside), position: place });
+        return card(node, { ...still, type: "standIn", label: labelOf(node, node.id === open?.id ? "the open node" : outside), position: place });
       }
       const selected = selection.nodes.has(node.id);
       const inside = view.inside.get(node.id);
