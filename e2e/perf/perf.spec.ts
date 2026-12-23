@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import os from "node:os";
 import { layerView } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, Operation } from "@strata/core";
-import type { CDPSession, Page } from "@playwright/test";
+import type { Browser, CDPSession, Page } from "@playwright/test";
 import { expect, test } from "../fixtures.ts";
 import { idOf, seeded } from "./seed.ts";
 
@@ -42,6 +42,8 @@ interface Opening {
   server: number;
   /** And the rest, which is what the limit is on. */
   after: number;
+  /** Whether the model was sent, not only said by the server to be unchanged from what the browser had. */
+  sent: boolean;
 }
 
 function recordOpening(what: string, openings: Opening[]): void {
@@ -70,9 +72,46 @@ async function open(page: Page, id: string, nodes: number, edges: number, layer?
   return page.evaluate((id) => {
     const [answer] = performance.getEntriesByType("resource").filter(({ name }) => name.endsWith(`/api/models/${id}`));
     const { requestStart, responseStart } = answer as PerformanceResourceTiming;
+    const { transferSize, encodedBodySize } = answer as PerformanceResourceTiming;
     const { painted } = window as unknown as { painted: number };
-    return { whole: painted - requestStart, server: responseStart - requestStart, after: painted - responseStart };
+    return {
+      whole: painted - requestStart,
+      server: responseStart - requestStart,
+      after: painted - responseStart,
+      // What came over is the body and its headers, or headers alone, which are far smaller than any model here.
+      sent: transferSize > encodedBodySize,
+    };
   }, id);
+}
+
+/**
+ * Opens an address as someone who has never been here, in a browser context of its own with no copy of the model or of
+ * the app, and then once more in the same one. A context that has been there is only told that nothing changed and reads
+ * its own copy, which is quicker and not what the limit is about. Both are recorded.
+ * @returns the first visits.
+ */
+async function visits(
+  browser: Browser,
+  what: string,
+  runs: number,
+  ...address: [id: string, nodes: number, edges: number, layer?: string]
+): Promise<Opening[]> {
+  const first: Opening[] = [];
+  const again: Opening[] = [];
+  for (let run = 0; run < runs; run++) {
+    // With the screen and server of the run's own settings.
+    const context = await browser.newContext();
+    for (const openings of [first, again]) {
+      const tab = await context.newPage();
+      openings.push(await open(tab, ...address));
+      await tab.close();
+    }
+    await context.close();
+  }
+  expect(first.map(({ sent }) => sent), `${what}: the model was sent to each first visit`).not.toContain(false);
+  recordOpening(what, first);
+  recordOpening(`${what}, visited again`, again);
+  return first;
 }
 
 // What has to move for a pan or a drag to have happened.
@@ -247,17 +286,12 @@ async function edits(page: Page, what: string): Promise<void> {
   for (const [name, values] of Object.entries(times)) record(`${what}, ${name} to screen`, values);
 }
 
-test("500 nodes and 1,000 edges, all in view", async ({ page, seed }) => {
+test("500 nodes and 1,000 edges, all in view", async ({ page, browser, seed }) => {
   const { id } = await seed.model("Five hundred");
   await seed.change(id, seeded(500, 1000));
 
-  const opened: Opening[] = [];
-  for (let run = 0; run < RUNS; run++) {
-    const tab = run === 0 ? page : await page.context().newPage();
-    opened.push(await open(tab, id, 500, 1000));
-    if (run > 0) await tab.close();
-  }
-  recordOpening("500 nodes", opened);
+  const opened = await visits(browser, "500 nodes", RUNS, id, 500, 1000);
+  await open(page, id, 500, 1000);
 
   const pane = await emptyPoint(page);
   const panned = await frames(page, "500 nodes, panning", VIEW, () => drag(page, pane, { x: 400, y: 200 }));
@@ -290,7 +324,7 @@ test("500 nodes and 1,000 edges, all in view", async ({ page, seed }) => {
   expect.soft(zoomedNear, "zooming with names, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
 });
 
-test("10,000 nodes and 20,000 edges", async ({ page, request, seed }) => {
+test("10,000 nodes and 20,000 edges", async ({ page, browser, request, seed }) => {
   const { id } = await seed.model("Ten thousand");
   await seed.change(id, seeded(10_000, 20_000));
 
@@ -305,13 +339,8 @@ test("10,000 nodes and 20,000 edges", async ({ page, request, seed }) => {
   }
   record("10,000 nodes, one-node edit accepted by the API", accepted);
 
-  const opened = [await open(page, id, 1, 1)];
-  for (let run = 1; run < 3; run++) {
-    const tab = await page.context().newPage();
-    opened.push(await open(tab, id, 1, 1));
-    await tab.close();
-  }
-  recordOpening("10,000 nodes", opened);
+  await visits(browser, "10,000 nodes", 3, id, 1, 1);
+  await open(page, id, 1, 1);
   // Zoom to fit, which the model opens with, shows all of it.
   await expect(page.locator(".react-flow__node").nth(9999)).toBeAttached({ timeout: 120_000 });
   const cdp = await page.context().newCDPSession(page);
@@ -382,7 +411,7 @@ async function middleOf(page: Page, id: string): Promise<{ x: number; y: number 
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-test("layers of 500 in a model of 10,000 nodes and 20,000 edges", async ({ page, seed }) => {
+test("layers of 500 in a model of 10,000 nodes and 20,000 edges", async ({ page, browser, seed }) => {
   const { id } = await seed.model("Layered");
   const operations = seeded(10_000, 20_000, LAYER);
   await seed.change(id, operations);
@@ -393,18 +422,8 @@ test("layers of 500 in a model of 10,000 nodes and 20,000 edges", async ({ page,
   const [atTop, inHolder] = [idOf("node", 1), idOf("node", LAYER)];
   console.log(`top: ${top.cards} cards, ${top.lines} lines; inside: ${within.cards} cards, ${within.lines} lines`);
 
-  const opened: Opening[] = [];
-  const direct: Opening[] = [];
-  for (let run = 0; run < RUNS; run++) {
-    const tab = await page.context().newPage();
-    opened.push(await open(tab, id, top.cards, top.lines));
-    await tab.close();
-    const deep = await page.context().newPage();
-    direct.push(await open(deep, id, within.cards, within.lines, holder));
-    await deep.close();
-  }
-  recordOpening("layers, the top", opened);
-  recordOpening("layers, a layer of 500 from its address", direct);
+  const opened = await visits(browser, "layers, the top", RUNS, id, top.cards, top.lines);
+  const direct = await visits(browser, "layers, a layer of 500 from its address", RUNS, id, within.cards, within.lines, holder);
 
   await open(page, id, top.cards, top.lines);
   const pannedTop = await frames(page, "layers, the top, panning", VIEW, async () => drag(page, await emptyPoint(page), { x: 400, y: 200 }));

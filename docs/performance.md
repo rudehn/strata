@@ -24,10 +24,13 @@ The test fails when a median misses a target:
   Panning at the top and inside a layer has a 95th percentile frame under 20 ms.
 - Search in that model shows its results in under 100 ms.
 
-The limits on opening from an address cover only what comes after the server begins to answer: parsing the answer, and working out and drawing what it shows.
+The limits on opening from an address cover only what comes after the server begins to answer: receiving the answer, parsing it, and working out and drawing what it shows.
 The design asks for both together, server time and drawing, in under 200 ms.
 The server's part is not under any limit here.
 It is recorded, with the whole time from the start of the request, for every opening from an address, so that the two can be set against the design.
+The limits are on first visits, each in a new browser context, which has no copy of the model and none of the app's scripts, compiled or not.
+Each address is then opened again in the same context, where the server only answers that the model has not changed and the browser reads its own copy.
+Those visits are recorded apart, under "visited again", and have no limit.
 Opening a layer by key and going back up ask nothing of the server, so their limit covers all of it.
 
 The other numbers are recorded but have no limit, so that a busy moment does not fail the test over something that was never promised.
