@@ -7,6 +7,9 @@ Nothing marked *(second)* or *(third)* is built.
 
 "Strata" is a working name.
 
+The second version is designed in [layers](2026-12-22-layers-design.md), which wins where the two differ.
+Its history panel moves to a later version.
+
 ## Intent
 
 The owner wants an elegant, fast, self-hosted app for architecture diagrams, built on a general property graph.
@@ -112,7 +115,7 @@ Rules:
 - A parent must be in the same model, and parents cannot form a loop.
 - Positions are relative to the node's own layer. A node may have no position yet.
 - Properties are a flat set of named values: text, number, yes/no, date or link.
-- A type is free text. A built-in set (person, system, service, data store, queue, external) gets its own icon and color; anything else gets a neutral look.
+- A type is optional free text. The app knows none of its own; each model has the types used in it.
 - Deleting a node deletes what is inside it and every edge attached to any of it. The interface says how much that is before doing it.
 
 ### One way to change a model
