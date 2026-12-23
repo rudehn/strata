@@ -7,16 +7,14 @@ import { nameOf } from "../actions.ts";
 import type { Commands } from "./commands.ts";
 import { shown } from "./elements.ts";
 import { returnFocus } from "./focus.ts";
-import { typeStyle } from "./typeStyles.ts";
 import { useEditor } from "./ui.ts";
 
 function Option({ node }: { node: GraphNode }) {
-  const { icon: Icon, color } = typeStyle(node.type);
   return (
     <span className="flex w-full min-w-0 items-center gap-2">
-      <Icon aria-hidden="true" className="size-4 shrink-0" style={{ color: `var(${color})` }} />
       <span className="truncate">{nameOf(node)}</span>
-      <span className="ml-auto shrink-0 text-xs text-muted-foreground">{node.type}</span>
+      {/* The name says which node it is, so a long type is what gives way. */}
+      <span className="ml-auto max-w-1/3 shrink-0 truncate text-xs text-muted-foreground">{node.type}</span>
     </span>
   );
 }

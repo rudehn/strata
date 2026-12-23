@@ -371,7 +371,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 }
 
 test("a type is picked from the list or typed, and Escape leaves the field as it is", async ({ page, seed }) => {
-  const id = await open(page, seed);
+  const id = await open(page, seed, [...SHOP, { op: "updateNode", id: LEDGER, set: { type: "queue" } }]);
   await node(page, "API").click();
   const type = panel(page).getByRole("combobox", { name: "Type" });
   const typeOf = async () => (await nodeNamed(seed, id, API)).type;

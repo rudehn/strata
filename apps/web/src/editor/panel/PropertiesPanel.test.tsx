@@ -72,6 +72,30 @@ beforeEach(() => {
 afterEach(() => store.dispose());
 
 describe("a node", () => {
+  const typeOptions = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("combobox", { name: "Type" }));
+    return screen.queryAllByRole("option").map((option) => option.textContent);
+  };
+  const typed = (id: string, type: string): Operation => ({ op: "updateNode", id, set: { type } });
+
+  it("suggests no type in a model whose nodes have none", async () => {
+    change(typed(WEB, ""), typed(API, ""), typed(LEDGER, ""));
+    const { user } = show();
+
+    expect(await typeOptions(user)).toEqual([]);
+  });
+
+  it("suggests the types of the model's nodes, and none of its connections'", async () => {
+    change(typed(WEB, "router"), typed(API, ""), typed(LEDGER, ""), {
+      op: "updateEdge",
+      id: CALLS,
+      set: { type: "cable" },
+    });
+    const { user } = show();
+
+    expect(await typeOptions(user)).toEqual(["router"]);
+  });
+
   it("shows its name, type, description and connections, with parallel ones each listed", () => {
     change(edge(randomId(), API, LEDGER, "writes"), edge(randomId(), API, LEDGER, "reads"));
     show();

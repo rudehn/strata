@@ -1,6 +1,6 @@
 // What is selected, to read and edit: a node, a connection, a number of things, or the model itself.
 import { Button, SidePanel } from "@rudehn/ui";
-import { BUILT_IN_TYPES, modelSchema, operationSchema } from "@strata/core";
+import { modelSchema, operationSchema } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { ArrowLeft, ArrowRight, RefreshCw, Trash2 } from "lucide-react";
@@ -169,7 +169,7 @@ function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
         value={node.type}
         what={`The type of ${name}`}
         parse={field("type", `Change the type of ${name}`)}
-        types={sorted([...BUILT_IN_TYPES, ...[...graph.nodes.values()].map(({ type }) => type)])}
+        types={sorted([...graph.nodes.values()].map(({ type }) => type))}
       />
       <DescriptionField
         value={node.description}

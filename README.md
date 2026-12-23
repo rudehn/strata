@@ -1,7 +1,7 @@
 # Strata
 
 Strata is a self-hosted editor for architecture models.
-A model is a property graph: nodes such as people, services and data stores, the connections between them, and typed properties on both.
+A model is a property graph: nodes, the connections between them, and typed properties on both.
 You draw it on a canvas, and it saves as you work.
 
 ![A made-up model of a web shop in the editor, in the light theme.](docs/images/editor-light.png)
@@ -15,8 +15,8 @@ You draw it on a canvas, and it saves as you work.
 - Add, connect, move, rename and delete on a canvas, with autosave and undo.
 - Edit names, types, descriptions and properties in a side panel.
   A property is text, a number, yes or no, a date or a link.
-- The types person, system, service, data store, queue and external have their own icon and color.
-  Any other text works as a type and looks neutral.
+- Give a node or a connection a type in your own words, or none.
+  Strata has no types of its own, and suggests those the model already uses.
 - Light and dark themes, keyboard control, and reading and simple edits on a phone.
 
 ## State of the project

@@ -38,7 +38,7 @@ async function choose(page: Page, model: string, action: string): Promise<void> 
 test("explains what a model is when there are none, and opens the first one made", async ({ page, seed }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "No models yet" })).toBeVisible();
-  await expect(page.getByText(/A model is a map of a system/)).toBeVisible();
+  await expect(page.getByText(/A model is a map of anything made of parts/)).toBeVisible();
 
   await page.getByRole("button", { name: "New model" }).click();
   const dialog = page.getByRole("dialog", { name: "New model" });

@@ -147,7 +147,7 @@ export function ModelsPage() {
         <EmptyState
           icon={<Layers aria-hidden="true" />}
           title="No models yet"
-          description="A model is a map of a system: the people, services and data stores in it, and how they connect."
+          description="A model is a map of anything made of parts: a node for each one, and the connections between them."
           actions={newModel}
         />
       )}

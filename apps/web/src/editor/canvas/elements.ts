@@ -100,7 +100,7 @@ function card(node: GraphNode, { position, selected, held, draggable }: Drawn): 
     height,
     measured: { width, height },
     handles: handlesOf(node),
-    ariaLabel: `${nameOf(node)}, ${type || "no type"}`,
+    ariaLabel: type ? `${nameOf(node)}, ${type}` : nameOf(node),
   };
   cards.set(node, next);
   return next;

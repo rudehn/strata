@@ -20,7 +20,7 @@ export function addNode(store: EditorStore, { x, y }: Point): string | undefined
     ...DEFAULT_NODE_SIZE,
     id: randomId(),
     parentId: null,
-    type: "service",
+    type: "",
     name: "New node",
     description: "",
     properties: {},

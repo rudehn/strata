@@ -2,7 +2,9 @@ import { applyBatch, emptyGraph } from "@strata/core";
 import type { Graph, Operation } from "@strata/core";
 import { addEdge, addNode, id } from "@strata/core/testFixtures";
 import { describe, expect, it } from "vitest";
-import { deletionOf } from "./actions.ts";
+import { addNode as addCard, deletionOf } from "./actions.ts";
+import { modelServer } from "./fakeModelServer.ts";
+import { createEditorStore } from "./store.ts";
 
 function graph(...operations: Operation[]): Graph {
   const result = applyBatch(emptyGraph("Shop"), operations);
@@ -45,5 +47,17 @@ describe("what deleting the selection does", () => {
 
   it("is nothing when nothing that is there is selected", () => {
     expect(deletionOf(nested, select([9], [99]))).toBeUndefined();
+  });
+});
+
+describe("adding a node", () => {
+  it("gives it no type, which only the person knows", () => {
+    const server = modelServer();
+    const store = createEditorStore(server.document(), server.client().api, () => {});
+
+    const added = addCard(store, { x: 0, y: 0 })!;
+
+    expect(store.getState().graph.nodes.get(added)).toMatchObject({ name: "New node", type: "" });
+    store.dispose();
   });
 });

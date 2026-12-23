@@ -67,8 +67,6 @@ const BATCH_LIMIT = 50_000;
 
 export const DEFAULT_NODE_SIZE = { width: 184, height: 64 };
 
-export const BUILT_IN_TYPES = ["person", "system", "service", "data store", "queue", "external"] as const;
-
 export function emptyGraph(name: string, description = ""): Graph {
   return { name, description, nodes: new Map(), edges: new Map() };
 }

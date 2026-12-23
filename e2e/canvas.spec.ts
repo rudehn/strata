@@ -44,6 +44,8 @@ async function open(page: Page, seed: Seeding, operations: Operation[] = SHOP): 
 }
 
 const node = (page: Page, name: string) => page.getByRole("group", { name: `${name}, service`, exact: true });
+/** One added here, which has no type. */
+const untyped = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 const connection = (page: Page, ends: string) => page.getByRole("group", { name: `Connection from ${ends}` });
 // The one in the node, not the panel's.
 const nameField = (page: Page) => page.locator(".react-flow").getByRole("textbox", { name: "Name" });
@@ -99,10 +101,10 @@ test.describe("adding and naming", () => {
     await expect(nameField(page)).toHaveValue("New node");
     await nameField(page).fill("Gateway");
     await nameField(page).press("Enter");
-    await expect(node(page, "Gateway")).toBeFocused();
+    await expect(untyped(page, "Gateway")).toBeFocused();
 
     await reload(page);
-    await expect(node(page, "Gateway")).toBeVisible();
+    await expect(untyped(page, "Gateway")).toBeVisible();
     const [added] = (await seed.read(id)).nodes;
     expect([added!.x! % 8, added!.y! % 8].map(Math.abs)).toEqual([0, 0]);
   });
@@ -119,8 +121,8 @@ test.describe("adding and naming", () => {
     await page.getByRole("heading", { name: "Shop" }).click();
 
     await reload(page);
-    await expect(node(page, "First")).toBeVisible();
-    await expect(node(page, "Second")).toBeVisible();
+    await expect(untyped(page, "First")).toBeVisible();
+    await expect(untyped(page, "Second")).toBeVisible();
     const [one, two] = (await seed.read(id)).nodes.sort((a, b) => a.x! - b.x!);
     // Clear of one another, with room between.
     expect(Math.abs(two!.x! - one!.x!) >= 200 || Math.abs(two!.y! - one!.y!) >= 80).toBe(true);
@@ -542,10 +544,10 @@ test("an edit made offline stays on screen and is saved when the network returns
   await nameField(page).press("Enter");
 
   await expect(status(page)).toHaveText("Offline - changes will be saved when you reconnect");
-  await expect(node(page, "Offline")).toBeVisible();
+  await expect(untyped(page, "Offline")).toBeVisible();
   await context.setOffline(false);
   await reload(page);
-  await expect(node(page, "Offline")).toBeVisible();
+  await expect(untyped(page, "Offline")).toBeVisible();
   expect((await seed.read(id)).nodes).toHaveLength(4);
 });
 

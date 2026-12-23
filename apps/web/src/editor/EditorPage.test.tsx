@@ -66,7 +66,7 @@ describe("EditorPage", () => {
     expect(screen.getByText("Elsewhere")).toBeVisible();
     expect(findEditor(MODEL)?.getState().saveState).toBe("saving");
     await user.click(screen.getByRole("link", { name: "Back" }));
-    expect(await screen.findByRole("group", { name: "New node, service" })).toBeInTheDocument();
+    expect(await screen.findByRole("group", { name: "New node" })).toBeInTheDocument();
     expect(screen.getByText("Saving")).toBeVisible();
     answer.give({ body: { revision: 1, effects: [] } });
     expect(await screen.findByText("Saved")).toBeVisible();
@@ -93,7 +93,7 @@ describe("EditorPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Not saved - the server is refusing changes. Keep this tab open so that they are not lost",
     );
-    expect(screen.getByRole("group", { name: "New node, service" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "New node" })).toBeInTheDocument();
   });
 
   it("says that there is no such model, under a title of its own", async () => {

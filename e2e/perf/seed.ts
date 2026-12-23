@@ -1,7 +1,8 @@
 // Made-up models of a given size, the same every time.
 import type { Operation, Properties } from "@strata/core";
 
-const TYPES = ["person", "system", "service", "data store", "queue", "external", "cache"];
+// Some have none, as in a real model.
+const TYPES = ["", "app", "device", "team", "feed", "store", "cache"];
 const PARTS = ["Order", "Billing", "Search", "Catalog", "Session", "Report", "Mail", "Stock", "Price", "Audit"];
 const KINDS = ["API", "worker", "store", "queue", "gateway", "job", "index", "feed"];
 const VERBS = ["calls", "reads", "writes to", "publishes to", "follows", "asks"];

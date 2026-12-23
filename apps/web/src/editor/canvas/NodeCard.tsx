@@ -9,7 +9,6 @@ import { useDraft } from "../panel/useDraft.ts";
 import { SIDES } from "./elements.ts";
 import { useKeptKeys } from "./focus.ts";
 import type { CardNode } from "./elements.ts";
-import { typeStyle } from "./typeStyles.ts";
 import { useEditor } from "./ui.ts";
 
 interface NameFieldProps {
@@ -71,7 +70,7 @@ function NameField({ name, rename, onDone }: NameFieldProps) {
   );
 }
 
-/** A node: the icon and color of its type, its name and its type. */
+/** A node: its name, and its type when it has one. */
 export const NodeCard = memo(function NodeCard({ id, selected }: NodeProps<CardNode>) {
   const { store, ui } = useEditor();
   // Its own node only, so that editing one redraws no other.
@@ -80,7 +79,6 @@ export const NodeCard = memo(function NodeCard({ id, selected }: NodeProps<CardN
   const target = useStore(ui, (state) => state.target === id);
   const card = useRef<HTMLDivElement>(null);
   if (!node) return null;
-  const { icon: Icon, color } = typeStyle(node.type);
 
   function rename(name: string): string | null {
     if (!store.getState().graph.nodes.has(id)) return "It has been deleted.";
@@ -99,32 +97,24 @@ export const NodeCard = memo(function NodeCard({ id, selected }: NodeProps<CardN
         ref={card}
         title={naming ? undefined : node.name}
         className={cn(
-          "strata-card flex size-full items-center gap-2.5 overflow-hidden rounded-lg border border-border bg-card px-2.5 text-card-foreground shadow-sm",
+          "strata-card flex size-full flex-col justify-center overflow-hidden rounded-lg border border-border bg-card px-3 text-card-foreground shadow-sm",
           selected && "border-ring ring-2 ring-ring/35",
           target && "strata-target border-ring ring-2 ring-ring",
         )}
       >
-        <span
-          className="flex size-8 shrink-0 items-center justify-center rounded-md"
-          style={{ color: `var(${color})`, background: `color-mix(in oklab, var(${color}) 13%, transparent)` }}
-        >
-          <Icon aria-hidden="true" className="size-4" />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          {naming ? (
-            <NameField name={node.name} rename={rename} onDone={done} />
-          ) : (
-            <span
-              className={cn(
-                "line-clamp-2 text-sm leading-[1.125rem] font-medium wrap-anywhere",
-                !node.name.trim() && "text-muted-foreground italic",
-              )}
-            >
-              {node.name.trim() ? node.name : nameOf(node)}
-            </span>
-          )}
-          {node.type && <span className="truncate text-xs leading-4 text-muted-foreground">{node.type}</span>}
-        </span>
+        {naming ? (
+          <NameField name={node.name} rename={rename} onDone={done} />
+        ) : (
+          <span
+            className={cn(
+              "line-clamp-2 text-sm leading-[1.125rem] font-medium wrap-anywhere",
+              !node.name.trim() && "text-muted-foreground italic",
+            )}
+          >
+            {node.name.trim() ? node.name : nameOf(node)}
+          </span>
+        )}
+        {node.type && <span className="truncate text-xs leading-4 text-muted-foreground">{node.type}</span>}
       </div>
       {SIDES.map((side) => (
         <Handle key={side} id={side} type="source" position={side} />
