@@ -111,10 +111,11 @@ jobs:
         run: npm ci
 
       # This has hung for good on some runs, and usually takes under two minutes. A try that is stopped can leave the
-      # system's packages half set up, which the next one first finishes.
+      # system's packages half set up, which the next one first finishes. The limit leaves room for a slow run that would
+      # have ended well.
       - name: Install browsers
         run: >
-          bash .github/scripts/retry.sh 3 240
+          bash .github/scripts/retry.sh 3 420
           sh -c 'sudo dpkg --configure -a && npx playwright install --with-deps chromium webkit'
 
       - name: Set up Buildx
