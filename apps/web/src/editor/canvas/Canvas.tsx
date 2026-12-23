@@ -17,6 +17,7 @@ import { boxesOf, cardsOf, isSelected, labelled, linesOf, MIN_ZOOM } from "./ele
 import type { CardNode, LineEdge } from "./elements.ts";
 import { NodeCard } from "./NodeCard.tsx";
 import { placesOf, SNAP } from "./places.ts";
+import { onCanvas } from "./onCanvas.ts";
 import { openingViewport } from "./opening.ts";
 import type { Size } from "./opening.ts";
 import { coveredTop, reveal } from "../panel/usePanelPlacement.ts";
@@ -213,9 +214,7 @@ export function Canvas() {
     const from = state.fromNode?.id;
     const point = "changedTouches" in event ? event.changedTouches[0] : event;
     if (!from || !point) return;
-    const under = document.elementsFromPoint(point.clientX, point.clientY);
-    // What lies under the alert about lost changes cannot be seen, and was not what was aimed at.
-    if (under[0]?.closest("[data-lost]")) return;
+    const under = onCanvas(point.clientX, point.clientY);
     const to = under.map((element) => element.closest<HTMLElement>(".react-flow__node")).find(Boolean)?.dataset.id;
     // Let go on the dot it started from, the drag was taken back.
     const back = to === from && under.some((element) => element.getAttribute("data-handleid") === state.fromHandle?.id);
