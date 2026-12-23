@@ -45,6 +45,7 @@ export function ConnectDialog({ commands }: { commands: Commands }) {
     >
       <NodePicker
         field={field}
+        source={source.id}
         onPick={(target) => {
           // The top of the model is not offered, so there is always a node.
           if (target !== null) commands.connect(source.id, target);

@@ -552,3 +552,29 @@ test("Enter takes nothing once the highlighted node has been deleted elsewhere",
     await expect(card(page, "Disk 2")).toBeVisible();
   }
 });
+
+test("tells apart the nodes that would otherwise be listed alike", async ({ page, seed }) => {
+  const twins = [1, 2].map(() => randomUUID());
+  await openRack(page, seed, undefined, [...RACK, node(twins[0]!, "Disk", 0, 400), node(twins[1]!, "Disk", 240, 400), node(randomUUID(), "Platter", 0, 0, twins[1])]);
+  await page.getByRole("group", { name: "Disk", exact: true }).click();
+  await page.keyboard.press("c");
+  await page.getByRole("combobox").fill("disk");
+
+  // Read out with the rest of the row.
+  await expect(page.getByRole("option", { name: "Disk at the top this node" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Disk at the top", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("group", { name: "Disk", exact: true }).click();
+  await page.keyboard.press("ControlOrMeta+d");
+  await expect(page.getByRole("group", { name: "Disk", exact: true })).toHaveCount(2);
+  await page.getByRole("group", { name: "Laptop", exact: true }).click();
+  await page.keyboard.press("m");
+  await page.getByRole("combobox").fill("disk");
+
+  // The three, and the Platter in one of them.
+  await expect(page.getByRole("option")).toHaveCount(4);
+  for (const mark of ["1 of 2", "2 of 2", "1 inside"]) {
+    await expect(page.getByRole("option", { name: `Disk at the top ${mark}` })).toBeVisible();
+  }
+});

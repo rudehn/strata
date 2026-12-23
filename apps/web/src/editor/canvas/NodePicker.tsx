@@ -5,6 +5,7 @@ import type { GraphNode, LayerId } from "@strata/core";
 import { useLayoutEffect, useMemo, useState } from "react";
 import type { RefObject } from "react";
 import { useStore } from "zustand";
+import { marksOf } from "./lookalikes.ts";
 import { choicesOf, matching } from "./matching.ts";
 import { useEditor } from "./ui.ts";
 
@@ -16,12 +17,16 @@ interface Item {
   name: string;
   place?: string;
   type?: string;
+  /** What tells it from another that looks the same. */
+  mark?: string;
 }
 
 interface NodePickerProps {
   exclude?: (node: GraphNode) => boolean;
   /** Whether the top of the model is offered, ahead of the nodes. */
   top?: boolean;
+  /** The node being connected from, which is marked where another looks like it. */
+  source?: string;
   onPick: (layer: LayerId) => void;
   field?: RefObject<HTMLInputElement | null>;
 }
@@ -37,14 +42,37 @@ function keptInPlace(before: readonly Item[], now: Item[], held: LayerId | undef
 }
 
 /** Worked out as it is typed rather than after, so that Enter never takes what matched an earlier text. */
-function useListed({ exclude, top }: Pick<NodePickerProps, "exclude" | "top">, text: string, held: LayerId | undefined) {
+function useListed(
+  { exclude, top, source }: Pick<NodePickerProps, "exclude" | "top" | "source">,
+  text: string,
+  held: LayerId | undefined,
+) {
   const { store } = useEditor();
   const graph = useStore(store, (state) => state.graph);
   const choices = useMemo(() => choicesOf(graph), [graph]);
-  const [listed, setListed] = useState({ choices, text: "", items: [] as Item[], more: 0, fresh: true, dropped: false });
+  const [listed, setListed] = useState({
+    choices,
+    text: "",
+    items: [] as Item[],
+    more: 0,
+    marks: new Map() as ReadonlyMap<string, string>,
+    fresh: true,
+    dropped: false,
+  });
   if (listed.fresh || listed.choices !== choices || listed.text !== text) {
     const { found, total } = matching(choices, text, exclude, SHOWN);
-    const items: Item[] = found.map(({ node, name, place }) => ({ layer: node.id, name, place, type: node.type }));
+    // Among all that may be chosen, so that a node keeps its mark whatever is typed. Once for a model.
+    const marks =
+      listed.fresh || listed.choices !== choices
+        ? marksOf(graph, exclude ? choices.filter(({ node }) => !exclude(node)) : choices, source)
+        : listed.marks;
+    const items: Item[] = found.map(({ node, name, place }) => ({
+      layer: node.id,
+      name,
+      place,
+      type: node.type,
+      mark: marks.get(node.id),
+    }));
     if (top && TOP.toLowerCase().includes(text.trim().toLowerCase())) items.unshift({ layer: null, name: TOP });
     const changedElsewhere = !listed.fresh && listed.text === text;
     const has = (list: readonly Item[]) => list.some(({ layer }) => layer === held);
@@ -53,6 +81,7 @@ function useListed({ exclude, top }: Pick<NodePickerProps, "exclude" | "top">, t
       text,
       items: changedElsewhere ? keptInPlace(listed.items, items, held) : items,
       more: total - found.length,
+      marks,
       fresh: false,
       dropped: changedElsewhere && has(listed.items) && !has(items),
     });
@@ -60,17 +89,18 @@ function useListed({ exclude, top }: Pick<NodePickerProps, "exclude" | "top">, t
   // The highlight holds a place in the list, which another node would now be in. An empty list for one drawing, which
   // is never seen, lets go of it: the person then says which, by typing or by an arrow.
   useLayoutEffect(() => {
-    if (listed.dropped) setListed((now) => ({ ...now, dropped: false }));
+    // Once the list has seen itself empty, and before anything is painted.
+    if (listed.dropped) queueMicrotask(() => setListed((now) => ({ ...now, dropped: false })));
   }, [listed.dropped]);
   return { items: listed.dropped ? [] : listed.items, more: listed.more };
 }
 
-export function NodePicker({ exclude, top, onPick, field }: NodePickerProps) {
+export function NodePicker({ exclude, top, source, onPick, field }: NodePickerProps) {
   const [text, setText] = useState("");
   const [held, setHeld] = useState<LayerId>();
   // In the drawing that first shows it, so that no letter typed on after the shortcut is lost.
   useLayoutEffect(() => field?.current?.focus(), [field]);
-  const { items, more } = useListed({ exclude, top }, text, held);
+  const { items, more } = useListed({ exclude, top, source }, text, held);
   return (
     // The list is part of the dialog, not a popup over it, so that it covers nothing that says what it is for.
     <Combobox.Root<Item>
@@ -107,6 +137,8 @@ export function NodePicker({ exclude, top, onPick, field }: NodePickerProps) {
                 </span>{" "}
                 {/* The space keeps the words apart for whoever reads the text rather than sees it. */}
                 {item.place && <span className="text-xs wrap-anywhere text-muted-foreground">{item.place}</span>}
+                {/* A line of its own, so that it is not broken apart where the way there is long. */}
+                {item.mark && <span className="text-xs font-medium wrap-anywhere"> {item.mark}</span>}
               </span>
             </Combobox.Item>
           )}
