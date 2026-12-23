@@ -10,7 +10,7 @@ import type { Deletion, Point } from "../actions.ts";
 import { changeElsewhere } from "../elsewhere.ts";
 import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf } from "../layer.ts";
 import type { Target } from "../layer.ts";
-import { focusAfter, focusNode, show } from "./focus.ts";
+import { focusAfter, focusDrawn, focusNode, show } from "./focus.ts";
 import { freeSpot } from "./freeSpot.ts";
 import { SNAP } from "./elements.ts";
 import { useEditor } from "./ui.ts";
@@ -72,7 +72,11 @@ export function useCommands() {
         { x: box.x + box.width / 2, y: box.y + box.height / 2 },
         { snapToGrid: false },
       );
-      const taken = flow.getNodes().map(({ position, width = 0, height = 0 }) => ({ ...position, width, height }));
+      const taken = flow.getNodes().map(({ position, width = 0, height = 0 }) => ({
+        ...position,
+        width,
+        height,
+      }));
       const corner = freeSpot(cornerFor(middle), DEFAULT_NODE_SIZE, taken);
       if (!add(corner)) return;
       const from = flow.flowToScreenPosition(corner);
@@ -88,17 +92,21 @@ export function useCommands() {
     }
 
     function rename(id: string): void {
+      // In the first instant of a layer its cards are not yet known: the name field comes with the card.
+      ui.setState({ naming: id });
       const node = flow.getInternalNode(id);
       const box = canvas()?.getBoundingClientRect();
       if (!node || !box) return;
       // A node out of sight is not drawn, so bring it into sight to name it.
       const { x, y } = node.internals.positionAbsolute;
-      const middle = { x: x + (node.measured.width ?? 0) / 2, y: y + (node.measured.height ?? 0) / 2 };
+      const middle = {
+        x: x + (node.measured.width ?? 0) / 2,
+        y: y + (node.measured.height ?? 0) / 2,
+      };
       const on = flow.flowToScreenPosition(middle);
       if (on.x < box.left || on.x > box.right || on.y < box.top || on.y > box.bottom) {
         void flow.setCenter(middle.x, middle.y, { zoom: flow.getZoom() });
       }
-      ui.setState({ naming: id });
     }
 
     async function reverse(which: "undo" | "redo"): Promise<void> {
@@ -170,6 +178,7 @@ export function useCommands() {
         void navigate(pathOfLayer(modelId, to));
       } else if (target) {
         store.getState().select(selectionOf(target));
+        if (!focusDrawn(store.getState().graph, layer, target)) memory.toFocus(target);
         // Once the panel shows it, which settles how much room there is.
         requestAnimationFrame(() => show(flow, store.getState().graph, layer, target));
       }
@@ -196,7 +205,10 @@ export function useCommands() {
       if (!line) return;
       if (line.edges.length === 1) return nameConnection(line.edges[0]!.id);
       settle();
-      store.getState().select({ nodes: new Set(), edges: new Set(line.edges.map((edge) => edge.id)) });
+      store.getState().select({
+        nodes: new Set(),
+        edges: new Set(line.edges.map((edge) => edge.id)),
+      });
       ui.setState({ entering: true });
     }
 
@@ -274,7 +286,10 @@ export function useCommands() {
       editDetails() {
         settle();
         const { nodes, edges } = store.getState().selection;
-        ui.setState({ entering: true, ...(nodes.size + edges.size === 0 && { details: true }) });
+        ui.setState({
+          entering: true,
+          ...(nodes.size + edges.size === 0 && { details: true }),
+        });
       },
       undo,
       redo: () => reverse("redo"),

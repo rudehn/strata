@@ -7,7 +7,7 @@ import { useStore } from "zustand";
 import { nameOf, renameNode } from "../actions.ts";
 import { useDraft } from "../panel/useDraft.ts";
 import { SIDES } from "./elements.ts";
-import { useKeptKeys } from "./focus.ts";
+import { useArrivalFocus, useKeptKeys } from "./focus.ts";
 import type { CardNode } from "./elements.ts";
 import { useEditor } from "./ui.ts";
 
@@ -78,6 +78,7 @@ export const NodeCard = memo(function NodeCard({ id, data, selected }: NodeProps
   const naming = useStore(ui, (state) => state.naming === id);
   const target = useStore(ui, (state) => state.target === id);
   const card = useRef<HTMLDivElement>(null);
+  useArrivalFocus(card, (target) => "node" in target && target.node === id);
   if (!node) return null;
 
   function rename(name: string): string | null {

@@ -1,12 +1,12 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { Dialog, Field, Input } from "@rudehn/ui";
 import type { GraphNode } from "@strata/core";
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
 import { bothOutside, viewOf } from "../layer.ts";
 import type { Commands } from "./commands.ts";
-import { returnFocus } from "./focus.ts";
+import { returnFocus, sinkKeys } from "./focus.ts";
 import { useEditor } from "./ui.ts";
 
 function Option({ node }: { node: GraphNode }) {
@@ -26,6 +26,14 @@ export function ConnectDialog({ commands }: { commands: Commands }) {
   const graph = useStore(store, (state) => state.graph);
   const field = useRef<HTMLInputElement>(null);
   const source = from === null ? undefined : graph.nodes.get(from);
+  // Taken away under the person typing, as when someone else deletes its node. The dialog is already out of the
+  // document when this runs, so it cannot say for itself that it had the keyboard.
+  const lost = from !== null && !source;
+  useLayoutEffect(() => {
+    if (!lost) return;
+    sinkKeys();
+    ui.setState({ connecting: null });
+  }, [lost, ui]);
   if (!source) return null;
   const view = viewOf(graph, layer);
   const nodes = [...view.nodes, ...view.standIns]

@@ -15,7 +15,8 @@ createRoot(root).render(
     {/* The content security policy allows no <style> elements. app.css holds the one rule Base UI would add. */}
     <CSPProvider disableStyleElements>
       <LucideProvider strokeWidth={ICON_STROKE}>
-        <BrowserRouter>
+        {/* Not as a transition: the layer come to is drawn before the next key, which is then about what it shows. */}
+        <BrowserRouter useTransitions={false}>
           <App />
         </BrowserRouter>
       </LucideProvider>

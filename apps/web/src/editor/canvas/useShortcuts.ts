@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { positionOf } from "./elements.ts";
 import type { Commands } from "./commands.ts";
 import { useEditor } from "./ui.ts";
@@ -24,7 +24,9 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
   const { store, ui, layer } = useEditor();
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  useEffect(() => {
+  // From the drawing itself, so that no key pressed as a layer appears is lost, and so that a move by held arrow is
+  // settled before the next layer lets go of what is in hand.
+  useLayoutEffect(() => {
     let nudging = false;
 
     function stop() {
@@ -87,6 +89,9 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       const undoing = command && !event.altKey && key.toLowerCase() === "z";
       // In the panel, or where a field was taken away, letters mean nothing: only undo and redo are asked for.
       if (!undoing && target.closest("[data-no-letters]")) return;
+      const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+      // These are about the selection, which is not what has the keyboard when a stand-in does.
+      const aboutSelection = key === "Delete" || key === "Backspace" || key.toLowerCase() === "e" || key in ARROWS;
       let done = true;
 
       if (undoing) {
@@ -94,6 +99,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         void (event.shiftKey ? commands.redo() : commands.undo());
       } else if (command && !event.altKey && key.toLowerCase() === "a") commands.selectAll();
       else if (command || event.altKey) return;
+      else if (aboutSelection && focused && isStandIn(focused)) done = true;
       else if (event.shiftKey && event.code === "Digit1") commands.fit();
       else if (key.toLowerCase() === "n" && !event.repeat) commands.addAtCentre();
       else if (key.toLowerCase() === "e" && !event.repeat) commands.editDetails();

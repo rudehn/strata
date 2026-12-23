@@ -130,8 +130,16 @@ function useArrival(): void {
     const from = before.current;
     if (from === layer) return;
     before.current = layer;
-    const target = memory.takeAsked(layer) ?? leftBehind(store.getState().graph, from, layer);
-    memory.toShow(target ?? null);
+    const { graph } = store.getState();
+    const target = memory.takeAsked(layer) ?? leftBehind(graph, from, layer);
+    memory.toShow(target);
+    memory.toFocus(target);
+    // At once to the new canvas, until there is a card to take it: whatever had it belongs to the layer that was left.
+    // Not from a field, nor when the layer was taken away: what is being typed there must go nowhere.
+    const typing = document.activeElement?.matches("input, textarea");
+    if (!typing && (from === null || graph.nodes.has(from))) {
+      document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
+    }
     ui.setState(resting());
     store.getState().select(selectionOf(target));
   }, [store, ui, layer, memory]);

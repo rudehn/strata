@@ -6,6 +6,7 @@ import type { RefObject } from "react";
 import { viewOf } from "../layer.ts";
 import type { Target } from "../layer.ts";
 import { reveal } from "../panel/usePanelPlacement.ts";
+import { useEditor } from "./ui.ts";
 
 const element = (id: string | undefined) =>
   id === undefined ? null : document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`);
@@ -25,11 +26,16 @@ export function useKeptKeys(ref: RefObject<HTMLElement | null>): void {
       if (!it?.contains(document.activeElement)) return;
       // Once it is gone, and unless the focus has been put somewhere.
       queueMicrotask(() => {
-        if (it.isConnected || document.activeElement !== document.body) return;
-        document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
+        if (!it.isConnected) sinkKeys();
       });
     };
   }, [ref]);
+}
+
+/** Puts a focus that nothing holds where keys mean no commands. */
+export function sinkKeys(): void {
+  if (document.activeElement !== document.body) return;
+  document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
 }
 
 /**
@@ -50,23 +56,47 @@ export function focusNode(id: string | undefined): void {
   requestAnimationFrame(() => requestAnimationFrame(() => focusTarget(id)?.focus({ preventScroll: true })));
 }
 
-/** Brings the target into view and gives it the keyboard, or the canvas when there is none. */
-export function show(flow: ReactFlowInstance, graph: Graph, layer: LayerId, target: Target | null): void {
-  if (!target) {
-    // Only when the keyboard was left nowhere: it may be where what is being typed goes nowhere.
-    if (document.activeElement !== document.body) return;
-    return document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
-  }
-  if ("node" in target) {
-    reveal(flow, target.node, true);
-    return focusNode(target.node);
-  }
-  const line = viewOf(graph, layer).lines.find(({ edges }) => edges.some(({ id }) => id === target.edge));
+const WRAPPERS = ".react-flow__node, .react-flow__edge";
+
+/**
+ * Gives a card or line the keyboard in the very drawing that first shows it, when the layer was come to for it. Any
+ * later, and what was typed meanwhile would be taken for something else. It takes it from nothing that is in use.
+ * @param is Whether this is the card or line in question.
+ */
+export function useArrivalFocus(ref: RefObject<Element | null>, is: (target: Target) => boolean): void {
+  const { ui, memory } = useEditor();
+  useLayoutEffect(() => {
+    if (!ref.current || !memory.claimFocus(is)) return;
+    const { naming, connecting, asking } = ui.getState();
+    const now = document.activeElement;
+    const free = !now || now === document.body || now.matches("[data-canvas]");
+    if (free && naming === null && connecting === null && !asking) {
+      ref.current.closest<HTMLElement>(WRAPPERS)?.focus({ preventScroll: true });
+    }
+  });
+}
+
+const lineOf = (graph: Graph, layer: LayerId, edgeId: string) =>
+  viewOf(graph, layer).lines.find(({ edges }) => edges.some(({ id }) => id === edgeId));
+
+/** Gives what is drawn already the keyboard. @returns whether it was there to take it. */
+export function focusDrawn(graph: Graph, layer: LayerId, target: Target): boolean {
+  const found =
+    "node" in target
+      ? element(target.node)
+      : document.querySelector<HTMLElement>(`.react-flow__edge[data-id="${lineOf(graph, layer, target.edge)?.id}"]`);
+  found?.focus({ preventScroll: true });
+  return found !== null;
+}
+
+/** Brings the target into view. */
+export function show(flow: ReactFlowInstance, graph: Graph, layer: LayerId, target: Target): void {
+  if ("node" in target) return reveal(flow, target.node, true);
+  const line = lineOf(graph, layer, target.edge);
   if (!line) return;
   // Both ends, as far as they fit, the one it leads to having the last word.
   reveal(flow, line.sourceId, true);
   reveal(flow, line.targetId, true);
-  document.querySelector<HTMLElement>(`.react-flow__edge[data-id="${line.id}"]`)?.focus({ preventScroll: true });
 }
 
 /**

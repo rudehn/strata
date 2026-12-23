@@ -16,7 +16,9 @@ export function createMemory() {
   const trails = new Map<string, { id: string; name: string }[]>();
   // What the next layer opened is to have selected, and what its canvas is then to bring into view.
   let asked: { layer: LayerId; target: Target } | undefined;
-  let show: Target | null | undefined;
+  let show: Target | undefined;
+  // What is to have the keyboard as soon as it is drawn.
+  let focus: Target | undefined;
   return {
     /** Where the nodes without a position were put. */
     places: new Map<string, Point>(),
@@ -48,12 +50,21 @@ export function createMemory() {
       asked = undefined;
       return target;
     },
-    /** For the canvas about to be drawn: null for no node or connection in particular. */
-    toShow(target: Target | null): void {
+    toFocus(target: Target | undefined): void {
+      focus = target;
+    },
+    /** Whether what is being drawn is what waits for the keyboard; yes only once. */
+    claimFocus(is: (target: Target) => boolean): boolean {
+      if (!focus || !is(focus)) return false;
+      focus = undefined;
+      return true;
+    },
+    /** For the canvas about to be drawn. */
+    toShow(target: Target | undefined): void {
       show = target;
     },
-    /** Once; undefined when the layer was not come to from another. */
-    takeShown(): Target | null | undefined {
+    /** Once. */
+    takeShown(): Target | undefined {
       const target = show;
       show = undefined;
       return target;
@@ -123,12 +134,21 @@ function fresh(nodes: readonly GraphNode[], graph: Graph): readonly GraphNode[] 
  */
 export function viewOf(graph: Graph, layer: LayerId): LayerView {
   if (!kept || kept.layer !== layer || kept.edges !== graph.edges || !sameContainers(kept.nodes, graph.nodes)) {
-    kept = { layer, nodes: graph.nodes, edges: graph.edges, view: layerView(graph, layer) };
+    kept = {
+      layer,
+      nodes: graph.nodes,
+      edges: graph.edges,
+      view: layerView(graph, layer),
+    };
   } else if (kept.nodes !== graph.nodes) {
     const nodes = fresh(kept.view.nodes, graph);
     const standIns = fresh(kept.view.standIns, graph);
     const same = nodes === kept.view.nodes && standIns === kept.view.standIns;
-    kept = { ...kept, nodes: graph.nodes, view: same ? kept.view : { ...kept.view, nodes, standIns } };
+    kept = {
+      ...kept,
+      nodes: graph.nodes,
+      view: same ? kept.view : { ...kept.view, nodes, standIns },
+    };
   }
   return kept.view;
 }
