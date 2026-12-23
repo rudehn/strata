@@ -1,8 +1,9 @@
 // That keys meant for a dialog or menu never act on the canvas, from the moment it is asked for until it is gone.
+import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { seeded } from "./perf/seed.ts";
-import { card, cards, ID, openRack } from "./rack.ts";
+import { card, cards, connection, edge, ID, node, openRack } from "./rack.ts";
 import type { Seeding } from "./rack.ts";
 
 const searchDialog = (page: Page) => page.getByRole("dialog", { name: "Search" });
@@ -224,4 +225,23 @@ test("a click, or the window coming back, moves nothing to show the card in focu
     it.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
   });
   expect(await view(page)).toBe(away);
+});
+
+test("Tab to a connection out of view brings both its ends into view", async ({ page, seed }) => {
+  const [router, shelf] = [randomUUID(), randomUUID()];
+  await openRack(page, seed, undefined, [node(router, "Router", 0, 0), node(shelf, "Shelf", 320, 160), edge(router, shelf)]);
+  const canvas = (await page.locator("[data-canvas]").boundingBox())!;
+  // The empty canvas dragged until both ends are off the right.
+  await page.mouse.move(canvas.x + 40, canvas.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width - 40, canvas.y + 40, { steps: 5 });
+  await page.mouse.up();
+  expect(await inView(page, "Shelf")).toBe(false);
+
+  await page.locator("[data-canvas]").focus();
+  await page.keyboard.press("Tab");
+
+  await expect(connection(page, "Router to Shelf")).toBeFocused();
+  await expect.poll(() => inView(page, "Router")).toBe(true);
+  await expect.poll(() => inView(page, "Shelf")).toBe(true);
 });

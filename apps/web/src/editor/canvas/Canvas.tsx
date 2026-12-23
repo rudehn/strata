@@ -22,7 +22,7 @@ import type { Size } from "./opening.ts";
 import { coveredTop, reveal } from "../panel/usePanelPlacement.ts";
 import { StandIn } from "./StandIn.tsx";
 import { placeStandIns, STAND_IN } from "./standIns.ts";
-import { isPlacing, show } from "./focus.ts";
+import { isPlacing, revealEnds, show } from "./focus.ts";
 import { useEditor } from "./ui.ts";
 import { useCoarsePointer } from "./useCoarsePointer.ts";
 import { useDrag } from "./useDrag.ts";
@@ -223,19 +223,22 @@ export function Canvas() {
   }
 
   /**
-   * A card the keyboard comes to is brought into view, and a line it comes to is marked. A click or a touch shows no
-   * focus, and so moves nothing.
+   * What the keyboard comes to is brought into view, a card or both ends of a line, and a line is marked. A click or a
+   * touch shows no focus, and so moves nothing.
    */
   function onFocus(event: FocusEvent) {
     const element = event.target;
     const back = element === leftWithWindow.current;
     leftWithWindow.current = null;
-    if (element.matches(".react-flow__edge:focus-visible")) {
-      ui.setState({ focusedEdge: element.getAttribute("data-id") });
-    } else if (element.matches(".react-flow__node:focus-visible")) {
-      // Not for a window come back to, which may have been left with the view somewhere else.
-      if (!back && !isPlacing() && !ui.getState().dragging) reveal(flow, element.getAttribute("data-id")!, true);
-    }
+    if (!element.matches(".react-flow__node:focus-visible, .react-flow__edge:focus-visible")) return;
+    const id = element.getAttribute("data-id")!;
+    const line = element.matches(".react-flow__edge");
+    if (line) ui.setState({ focusedEdge: id });
+    // Not for a window come back to, which may have been left with the view somewhere else.
+    if (back || isPlacing() || ui.getState().dragging) return;
+    if (!line) return reveal(flow, id, true);
+    const focused = view.lines.find((each) => each.id === id);
+    if (focused) revealEnds(flow, focused);
   }
 
   function onBlur(event: FocusEvent) {

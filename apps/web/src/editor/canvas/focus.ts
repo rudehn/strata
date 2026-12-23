@@ -122,9 +122,13 @@ export function show(
   }
   const line = lineOf(graph, layer, hidden, target.edge);
   if (!line) return;
-  // Both ends, as far as they fit, the one it leads to having the last word.
-  reveal(flow, line.sourceId, true);
-  reveal(flow, line.targetId, true);
+  revealEnds(flow, line);
+}
+
+/** Both ends of a line, as far as they fit, the one it leads to having the last word. */
+export function revealEnds(flow: ReactFlowInstance, { sourceId, targetId }: { sourceId: string; targetId: string }): void {
+  reveal(flow, sourceId, true);
+  reveal(flow, targetId, true);
 }
 
 /**
