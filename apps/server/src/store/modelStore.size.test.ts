@@ -41,5 +41,6 @@ it("adds, removes and brings back a model at the target size", async () => {
   expect(await graphOf(model)).toEqual(full);
   // The statistics above are the ones that once made saving take over a minute. There is no time limit, because this
   // proves that the model survives, not how fast: a clock would also run on while a laptop sleeps. What keeps saving
-  // fast is pinned in modelStore.test.ts, by the plan cache mode and the column order of the indexes.
+  // fast is pinned in modelStore.test.ts, by the plan cache mode and the column order of the indexes, and in
+  // modelStore.plans.test.ts, by how little a deletion reads.
 }, 0);
