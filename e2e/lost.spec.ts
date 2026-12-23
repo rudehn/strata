@@ -249,11 +249,16 @@ for (const [width, height] of [[1280, 720], [390, 740]] as const) {
     expect((await box(card(page, "Desk"))).y).toBe(still.y);
     await page.mouse.move(from.x, from.y + 80, { steps: 5 });
     expect(Math.abs((await box(chair)).y - held.y - 40)).toBeLessThanOrEqual(8);
-    await page.mouse.up();
     // It tells a screen reader of each loss as it is added, not of all of them again.
     await expect(lost(page)).toHaveAttribute("aria-atomic", "false");
-    await dismiss(page).click();
+    // It goes by the keyboard, with the node still held: on a phone, letting go opens the panel a moment later, which
+    // moves the view to show the node, so where things are can only be checked before that.
+    const dragged = await box(chair);
+    await dismiss(page).press("Enter");
+    await expect(lost(page)).toHaveCount(0);
+    expect(await box(chair)).toEqual(dragged);
     expect((await box(card(page, "Desk"))).y).toBe(still.y);
+    await page.mouse.up();
   });
 }
 
