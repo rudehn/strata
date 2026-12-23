@@ -33,6 +33,8 @@ describe("where a change is that a layer does not show", () => {
     expect(changeElsewhere(home, after(rename(1)), id(2))).toBeNull();
     // What a card says is inside it.
     expect(changeElsewhere(home, after(addNode(7, { parentId: id(5) })), null)).toBeNull();
+    // Its first content too, as when an undo or a redo gives an empty node something to hold.
+    expect(changeElsewhere(home, after(addNode(7, { parentId: id(4) })), null)).toBeNull();
     // A connection that is drawn, though to a deeper node.
     expect(changeElsewhere(home, after({ op: "removeEdge", id: id(10) }), null)).toBeNull();
     expect(changeElsewhere(home, after({ op: "updateModel", set: { name: "Flat" } }), id(2))).toBeNull();
