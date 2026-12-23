@@ -300,9 +300,7 @@ describe("properties", () => {
     await add(user, "thing");
 
     await kindOf(user, "thing", "text", kind);
-    await user.type(field("thing"), `${text}`);
-    // Left rather than entered: here Enter can take the suggestion highlighted before the typing.
-    await user.tab();
+    await user.type(field("thing"), `${text}{Enter}`);
 
     await waitFor(() => expect(valueOf("thing")).toEqual({ kind, value }));
   });
