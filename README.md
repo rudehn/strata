@@ -4,34 +4,41 @@ Strata is a self-hosted editor for models made of nodes and the connections betw
 Both can carry typed properties, which makes a model a property graph.
 You draw it on a canvas, and it saves as you work.
 
-![A made-up model of a web shop in the editor, in the light theme.](docs/images/editor-light.png)
+![A made-up home network in the editor: a gateway, three subnets and what is on them, in the light theme.](docs/images/editor-light.png)
 
-![The same model in the dark theme.](docs/images/editor-dark.png)
+![The same model inside the gateway, in the dark theme: its switch and radios, joined to faded stand-ins for what is outside.](docs/images/editor-dark.png)
+
+## Layers
+
+Any node can hold other nodes, to any depth: a server holds its disks and a virtual machine, which holds its containers.
+Open a node to see what is inside it, and follow the breadcrumbs back up.
+A connection to something deeper is drawn to the node on screen that holds it, so each layer stays small and readable.
+Inside a node, what lies outside it shows as faded stand-ins that you can connect to and open.
 
 ## What it does
 
 - Create, rename, duplicate and delete models.
   A deleted model stays in the trash for 30 days, where it can be restored.
-- Add, connect, move, rename and delete on a canvas, with autosave and undo.
+- Add, connect, move, rename, duplicate and delete on a canvas, with autosave and undo.
+- Connect to any node in the model, and move nodes into another node or back out, keeping their connections.
 - Edit names, types, descriptions and properties in a side panel.
   A property is text, a number, yes or no, a date or a link.
 - Give a node or a connection a type in your own words, or none.
   Strata has no types of its own, and suggests those the model already uses.
-- Open a node to see and edit what is inside it, to any depth.
-  Connections to the rest of the model are drawn to faded stand-ins for what is outside.
+- Search the whole model by name, type, description or property, and go to what is found.
+- Hide connections by type, to read one kind of thing at a time.
+  It is a choice of view, kept in your browser, and changes nothing in the model.
 - Light and dark themes, keyboard control, and reading and simple edits on a phone.
 
 ## State of the project
 
-The core editor is what exists.
-
-Layers are partly built: nodes can be opened, but not yet moved or connected across layers, or duplicated.
-Search, hiding connections by type and a history panel are not built.
+The editor exists, with layers, search and hiding connections by type.
+A history panel is not built.
 
 Agent access is not built either: there is no MCP server, automatic layout or live updating between windows.
 The REST API that the web app uses is the only programmatic way in.
 
-The [design](docs/superpowers/specs/2026-12-21-strata-design.md) describes all of it.
+The [design](docs/superpowers/specs/2026-12-21-strata-design.md) describes all of it, and [layers](docs/superpowers/specs/2026-12-22-layers-design.md) the second version.
 
 ## Security
 
@@ -119,7 +126,7 @@ A request under any other host name is refused, except the health check at `/api
 | `C` | Connect the selected node to any other |
 | `M` | Move the selected nodes into another node, or to the top |
 | `⌘D` | Duplicate the selected nodes, with what is inside them |
-| `E` | Edit details of the selection, or of the model |
+| `E` | Edit details of the selection, or of the open node or the model |
 | `Enter` | Name the selected node or connection, or open a stand-in |
 | `Space` | Select the node or connection that has the focus |
 | `Tab`, `Shift+Tab` | Move the focus between nodes and connections |

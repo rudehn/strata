@@ -1,6 +1,6 @@
 # Layers: opening nodes, finding things, and types that belong to the model
 
-**Status:** approved by the owner on 2026-12-22.
+**Status:** approved by the owner on 2026-12-22, and built.
 It extends the [main design](2026-12-21-strata-design.md), and wins where the two differ.
 
 ## Why

@@ -7,7 +7,7 @@ Nothing marked *(second)* or *(third)* is built.
 
 "Strata" is a working name.
 
-The second version is designed in [layers](2026-12-22-layers-design.md), which wins where the two differ.
+The second version, designed in [layers](2026-12-22-layers-design.md), is built too; that design wins where the two differ.
 Its history panel moves to a later version.
 
 ## Intent
