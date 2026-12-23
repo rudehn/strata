@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { findEditor } from "./store.ts";
+import { findEditor } from "./editors.ts";
 import { fakeServer, later, summary } from "../fakeServer.ts";
 import { App } from "../App.tsx";
 import { EditorPage } from "./EditorPage.tsx";
