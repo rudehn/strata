@@ -143,17 +143,22 @@ test.describe("the panel's arrival", () => {
     await card(page, "Router").click();
     await expect(panel(page)).toBeAttached({ timeout: 250 });
 
-    const opacityAt = (ms: number) =>
-      page.locator(".strata-panel").evaluate((it, ms) => {
-        const [fade] = it.getAnimations();
-        fade!.pause();
+    // Started afresh and held at once: on a busy machine the fade can be over before it is asked for.
+    const [at120, at150, at220] = await page.locator(".strata-panel").evaluate((it: HTMLElement) => {
+      it.style.animationName = "none";
+      void it.getAnimations();
+      it.style.animationName = "";
+      const [fade] = it.getAnimations();
+      fade!.pause();
+      return [120, 150, 220].map((ms) => {
         fade!.currentTime = ms;
         return Number(getComputedStyle(it).opacity);
-      }, ms);
+      });
+    });
     // Nothing until 120 ms, then only faint for a moment more, and all there 100 ms after that.
-    expect(await opacityAt(120)).toBeLessThan(0.05);
-    expect(await opacityAt(150)).toBeLessThan(0.15);
-    expect(await opacityAt(220)).toBe(1);
+    expect(at120).toBeLessThan(0.05);
+    expect(at150).toBeLessThan(0.15);
+    expect(at220).toBe(1);
   });
 
   test("it does not fade where motion is not wanted", async ({ page, seed }) => {
