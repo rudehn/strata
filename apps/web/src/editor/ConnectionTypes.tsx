@@ -2,7 +2,7 @@
 import { Button, Checkbox, Popover, Tooltip } from "@rudehn/ui";
 import type { GraphEdge } from "@strata/core";
 import { Cable } from "lucide-react";
-import { useId, useLayoutEffect, useMemo } from "react";
+import { useId, useMemo } from "react";
 import type { ComponentProps } from "react";
 import { useStore } from "zustand";
 import { useEditor } from "./canvas/ui.ts";
@@ -51,7 +51,8 @@ type TriggerProps = ComponentProps<typeof Button> & { counts: ReadonlyMap<string
 /** The button and what it opens. It takes what a tooltip around it hands down, and passes that to the button. */
 function Trigger({ counts, ...props }: TriggerProps) {
   const { hidden } = useEditor();
-  const some = useStore(hidden, (state) => state.types.size > 0);
+  // A hidden type that the model has no connection of hides nothing.
+  const some = useStore(hidden, (state) => [...state.types].some((type) => counts.has(type)));
   const types = [...counts.keys()].sort((a, b) => Number(a === "") - Number(b === "") || collator.compare(a, b));
   return (
     <Popover
@@ -90,11 +91,9 @@ function Trigger({ counts, ...props }: TriggerProps) {
 }
 
 export function ConnectionTypes() {
-  const { store, hidden } = useEditor();
+  const { store } = useEditor();
   const edges = useStore(store, (state) => state.graph.edges);
   const counts = useMemo(() => countsOf(edges), [edges]);
-  // A type that has gone from the model is not one to go on hiding, should it ever come back.
-  useLayoutEffect(() => hidden.getState().keep(new Set(counts.keys())), [hidden, counts]);
   return (
     <Tooltip content="Connections" side="bottom">
       <Trigger counts={counts} className="relative" />

@@ -37,6 +37,8 @@ export function EditorPage() {
       if (!open) {
         // The font names are measured in comes along, so that they are placed once. Without it they still are.
         const [model] = await Promise.all([api.getModel(id), loadLabelFont().catch(() => {})]);
+        // A new history: nothing can bring back a type that the model has no connection of, so it is not one to hide.
+        hiddenTypes(model.id).getState().keep(new Set(model.edges.map(({ type }) => type)));
         return openEditor(model, api, (message) => say(id, message));
       }
       void open.getState().refresh();

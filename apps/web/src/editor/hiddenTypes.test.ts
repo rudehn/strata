@@ -2,7 +2,10 @@ import { applyBatch, emptyGraph } from "@strata/core";
 import type { Operation } from "@strata/core";
 import { addEdge, addNode, id } from "@strata/core/testFixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { deletionOf, duplicate } from "./actions.ts";
+import { MODEL, modelServer } from "./fakeModelServer.ts";
 import { hiddenTypes, showChanged } from "./hiddenTypes.ts";
+import { createEditorStore } from "./store.ts";
 
 let models = 0;
 /** A model no test has had, whose choice is still to be read. */
@@ -121,5 +124,79 @@ describe("which types of connection are hidden", () => {
     showChanged(model, change.effects, change.graph);
 
     expect(typesOf(model)).toEqual(["data", "power"]);
+  });
+});
+
+describe("what a person's changes show again", () => {
+  // Node 1 sends power to node 2, and node 2 to node 3.
+  const made = applyBatch(emptyGraph("Shop"), [
+    addNode(1),
+    addNode(2),
+    addNode(3),
+    addEdge(10, 1, 2, { type: "power" }),
+    addEdge(11, 2, 3, { type: "power" }),
+  ]);
+  if (!made.ok) throw new Error(made.error.message);
+  const open = () => {
+    const server = modelServer(made.graph);
+    const store = createEditorStore(server.document(), server.client().api, () => {});
+    hiddenTypes(MODEL).getState().showAll();
+    return store;
+  };
+  const hide = () => hiddenTypes(MODEL).getState().hide("power");
+  const isHidden = () => hiddenTypes(MODEL).getState().types.has("power");
+
+  it("is not the connections that a duplicate copies, nor those its redo brings back", async () => {
+    const store = open();
+    hide();
+
+    duplicate(store, [id(1), id(2)]);
+    expect(store.getState().graph.edges.size).toBe(3);
+    expect(isHidden()).toBe(true);
+
+    await store.getState().undo();
+    await store.getState().redo();
+    expect(store.getState().graph.edges.size).toBe(3);
+    expect(isHidden()).toBe(true);
+    store.dispose();
+  });
+
+  it("is not those that come back with their node, by undo or by redo", async () => {
+    const store = open();
+    hide();
+    const nodes = new Set([id(2)]);
+    store.getState().edit("Delete", deletionOf(store.getState().graph, { nodes, edges: new Set() })!.operations);
+    expect(store.getState().graph.edges.size).toBe(0);
+
+    await store.getState().undo();
+    expect(store.getState().graph.edges.size).toBe(2);
+    expect(isHidden()).toBe(true);
+
+    await store.getState().redo();
+    await store.getState().undo();
+    expect(isHidden()).toBe(true);
+    store.dispose();
+  });
+
+  it("is one that comes back by itself", async () => {
+    const store = open();
+    store.getState().edit("Delete connection", [{ op: "removeEdge", id: id(10) }]);
+    hide();
+
+    await store.getState().undo();
+
+    expect(isHidden()).toBe(false);
+    store.dispose();
+  });
+
+  it("is one given its type back", async () => {
+    const store = open();
+    store.getState().edit("Retype", [{ op: "updateEdge", id: id(10), set: { type: "data" } }]);
+    hide();
+
+    await store.getState().undo();
+
+    expect(isHidden()).toBe(false);
+    store.dispose();
   });
 });

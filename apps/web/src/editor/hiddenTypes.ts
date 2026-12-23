@@ -9,7 +9,10 @@ export interface HiddenTypes {
   hide: (type: string) => void;
   show: (...types: string[]) => void;
   showAll: () => void;
-  /** Forgets every type that is not among these, which are the ones in the model. */
+  /**
+   * Forgets every type that is not among these, which are the ones in the model. For when a model is opened: until it is
+   * left, Undo can give it back a type it has lost, which is then to be hidden as it was.
+   */
   keep: (present: ReadonlySet<string>) => void;
 }
 
@@ -67,14 +70,18 @@ export function hiddenTypes(modelId: string): StoreApi<HiddenTypes> {
 }
 
 /**
- * Shows again the types of the connections that a change of this person's added or altered, an undo or a redo
- * included, so that nothing they do vanishes as they do it.
+ * Shows again the types of the connections that a change of this person's makes or alters, an undo or a redo included,
+ * so that nothing they do vanishes as they do it. One that comes along with a node, as with a duplicate or a deletion
+ * taken back, is not such a one: it was hidden before, and stays so.
  * @param graph The model with the change made.
  */
 export function showChanged(modelId: string, effects: readonly Effect[], graph: Graph): void {
+  // A node or connection that the change added has nothing before it.
+  const added = new Set(effects.flatMap((effect) => (!("field" in effect) && effect.before === null ? [effect.id] : [])));
   const types = effects.flatMap((effect) => {
     const edge = effect.entity === "edge" ? graph.edges.get(effect.id) : undefined;
-    return edge ? [edge.type] : [];
+    const along = edge && added.has(edge.id) && (added.has(edge.sourceId) || added.has(edge.targetId));
+    return edge && !along ? [edge.type] : [];
   });
   if (types.length > 0) hiddenTypes(modelId).getState().show(...types);
 }

@@ -151,7 +151,7 @@ test("the keyboard is the popover's while it is open, and the canvas's again aft
   await expect(page.locator(".react-flow__node")).toHaveCount(5);
 });
 
-test("the deletion question says how many of the connections that go are hidden, and Undo shows them", async ({ page, seed }) => {
+test("the deletion question says how many of the connections that go are hidden, and after Undo they still are", async ({ page, seed }) => {
   const model = await openRack(page, seed, undefined, MODEL);
   await toggle(page, "power");
 
@@ -165,8 +165,68 @@ test("the deletion question says how many of the connections that go are hidden,
 
   await page.keyboard.press("ControlOrMeta+z");
 
+  // It comes back with its node, hidden as it was. The one of no type that went with it is drawn again.
   await expect(card(page, "Backup")).toHaveCount(1);
+  await expect(connection(page, "Rack to Backup: dumps")).toHaveCount(1);
+  await expect(connection(page, "Backup to Router: feeds")).toHaveCount(0);
+  await expect(button(page)).toHaveAccessibleName("Connections, some hidden");
+
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect(card(page, "Backup")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+
+  await expect(connection(page, "Rack to Backup: dumps")).toHaveCount(1);
+  await expect(connection(page, "Backup to Router: feeds")).toHaveCount(0);
+  await expect(button(page)).toHaveAccessibleName("Connections, some hidden");
+});
+
+test("a duplicate's copies of hidden connections are hidden too", async ({ page, seed }) => {
+  const model = await openRack(page, seed, undefined, MODEL);
+  await toggle(page, "cabling");
+  await card(page, "Router").click();
+  await card(page, "Laptop").click({ modifiers: ["Shift"] });
+
+  await page.keyboard.press("ControlOrMeta+d");
+
+  await expect(page.locator(".react-flow__node")).toHaveCount(6);
+  await expect.poll(async () => (await seed.read(model)).edges.filter(({ type }) => type === "cabling").length).toBe(3);
+  await expect(panel(page)).toContainText("2 nodes");
+  await expect(panel(page)).not.toContainText("connection");
+  await expect(button(page)).toHaveAccessibleName("Connections, some hidden");
+  await expect(connection(page, "Router to Laptop: patch")).toHaveCount(0);
+  await button(page).click();
+  await expect(box(page, "cabling")).toHaveAccessibleDescription("3 connections");
+  await expect(box(page, "cabling")).not.toBeChecked();
+});
+
+test("undoing the deletion of one connection shows its type again", async ({ page, seed }) => {
+  await openRack(page, seed, undefined, [...MODEL, typed(ID.backup, ID.laptop, "power", "spare")]);
+  await named(page, "feeds").click();
+  await page.keyboard.press("Delete");
+  await expect(connection(page, "Backup to Router: feeds")).toHaveCount(0);
+  await toggle(page, "power");
+
+  await page.keyboard.press("ControlOrMeta+z");
+
   await expect(connection(page, "Backup to Router: feeds")).toHaveCount(1);
+  await expect(connection(page, "Backup to Laptop: spare")).toHaveCount(1);
+  await expect(button(page)).toHaveAccessibleName("Connections");
+});
+
+test("undoing a change of type shows the type it had", async ({ page, seed }) => {
+  await openRack(page, seed, undefined, MODEL);
+  await named(page, "patch").click();
+  const type = panel(page).getByRole("combobox", { name: "Type" });
+  await type.fill("copper");
+  await type.press("Enter");
+  // The list of types is still open, and everything else is out of reach behind it.
+  await type.press("Escape");
+  await toggle(page, "cabling");
+  await expect(combined(page, 2, "Router to Rack")).toHaveCount(0);
+
+  await page.keyboard.press("ControlOrMeta+z");
+
+  await expect(combined(page, 2, "Router to Rack")).toHaveCount(1);
   await expect(button(page)).toHaveAccessibleName("Connections");
 });
 
@@ -295,6 +355,11 @@ test("a type no connection has any more is forgotten, and bad data in storage is
   const power = (await seed.read(model)).edges.find(({ type }) => type === "power")!;
   await seed.change(model, [{ op: "removeEdge", id: power.id }]);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  // Nothing of it to hide or to show now, but it is kept while the model can still be given it back by Undo.
+  await button(page).click();
+  await expect(popover(page).getByRole("checkbox")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await page.reload();
   await expect.poll(stored).toBe(JSON.stringify(["cabling"]));
 
   await page.evaluate((model) => localStorage.setItem(`strata:hidden-types:${model}`, "{nonsense"), model);
