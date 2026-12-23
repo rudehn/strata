@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { seeded } from "./perf/seed.ts";
-import { card, cards, connection, edge, ID, node, openRack } from "./rack.ts";
+import { card, cards, connection, edge, ID, node, openRack, RACK } from "./rack.ts";
 import type { Seeding } from "./rack.ts";
 
 const searchDialog = (page: Page) => page.getByRole("dialog", { name: "Search" });
@@ -244,4 +244,78 @@ test("Tab to a connection out of view brings both its ends into view", async ({ 
   await expect(connection(page, "Router to Shelf")).toBeFocused();
   await expect.poll(() => inView(page, "Router")).toBe(true);
   await expect.poll(() => inView(page, "Shelf")).toBe(true);
+});
+
+// A row that goes while it has the keyboard must not leave the next key to the canvas, where it is about the node.
+test.describe("when a row of the panel goes while it has the keyboard", () => {
+  const panel = (page: Page) => page.getByRole("complementary");
+  const row = (page: Page, name: string) => panel(page).getByRole("button", { name, exact: true });
+
+  async function disconnect(page: Page, seed: Seeding, model: string, name: string) {
+    const { edges } = await seed.read(model);
+    await seed.change(model, [{ op: "removeEdge", id: edges.find((edge) => edge.name === name)!.id }]);
+    await refresh(page);
+  }
+
+  /** Presses what moves and what deletes a node on the canvas, and expects neither to happen to this one. */
+  async function expectKeptFromCanvas(page: Page, name: string) {
+    const at = () => card(page, name).boundingBox();
+    const before = await at();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Delete");
+    await expect(page.getByRole("dialog", { name: /^Delete/ })).toHaveCount(0);
+    expect(await at()).toEqual(before);
+  }
+
+  test("from inside, taken by another tab, the next row has the keyboard", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+    await card(page, "Rack, 2 inside").click();
+    await row(page, "From Router to Switch: uplink").focus();
+
+    await disconnect(page, seed, model, "uplink");
+
+    await expect(row(page, "From Router to Switch: uplink")).toHaveCount(0);
+    await expect(row(page, "From Laptop to Web app, in Server: browses")).toBeFocused();
+    await expectKeptFromCanvas(page, "Rack, 2 inside");
+  });
+
+  test("among the node's own, taken back by an undo, the row beside it has the keyboard", async ({ page, seed }) => {
+    await openRack(page, seed);
+    await card(page, "Router").click();
+    await page.keyboard.press("c");
+    await page.getByRole("option", { name: "Backup" }).click();
+    await row(page, "To Backup").focus();
+
+    await page.keyboard.press("ControlOrMeta+z");
+
+    await expect(row(page, "To Backup")).toHaveCount(0);
+    await expect(row(page, "To Switch, in Rack: uplink")).toBeFocused();
+    await expectKeptFromCanvas(page, "Router");
+  });
+
+  test("the last there is, the panel keeps the keyboard", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+    await card(page, "Router").click();
+    await row(page, "To Switch, in Rack: uplink").focus();
+
+    await disconnect(page, seed, model, "uplink");
+
+    await expect(row(page, "To Switch, in Rack: uplink")).toHaveCount(0);
+    await expect(panel(page).getByRole("button", { name: "Close" })).toBeFocused();
+    await expectKeptFromCanvas(page, "Router");
+  });
+
+  test("the button for the rest, gone with the need for it, the row above it has the keyboard", async ({ page, seed }) => {
+    const many = Array.from({ length: 51 }, (_, i) => edge(ID.web, ID.backup, `stream ${i + 1}`));
+    // Without the Rack's other connections, so that these are all it lists.
+    const model = await openRack(page, seed, undefined, [...RACK.filter((each) => each.op !== "addEdge"), ...many]);
+    await card(page, "Rack, 2 inside").click();
+    await row(page, "Show all 51").focus();
+
+    await disconnect(page, seed, model, "stream 1");
+
+    await expect(row(page, "Show all 51")).toHaveCount(0);
+    await expect(row(page, "From Web app, in Server, to Backup: stream 50")).toBeFocused();
+    await expectKeptFromCanvas(page, "Rack, 2 inside");
+  });
 });

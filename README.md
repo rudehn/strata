@@ -13,6 +13,7 @@ You draw it on a canvas, and it saves as you work.
 Any node can hold other nodes, to any depth: a server holds its disks and a virtual machine, which holds its containers.
 Open a node to see what is inside it, and follow the breadcrumbs back up.
 A connection to something deeper is drawn to the node on screen that holds it, so each layer stays small and readable.
+Selecting that node lists such connections under "From inside", so no line goes unexplained.
 Inside a node, what lies outside it shows as faded stand-ins that you can connect to and open.
 
 ## What it does

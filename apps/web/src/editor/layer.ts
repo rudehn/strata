@@ -90,18 +90,19 @@ export const selectionOf = (target: Target | undefined): Selection => ({
 /**
  * The names of a node and what it is in, from the top down, such as "Rack / Server"; empty for null. Each is worked out
  * once, so that a whole model takes one walk however deep it is.
+ * @param below A node to start under, leaving out its name and those above it.
  */
-export function wayTo(graph: Graph): (id: LayerId) => string {
+export function wayTo(graph: Pick<Graph, "nodes">, below: LayerId = null): (id: LayerId) => string {
   const known = new Map<string, string>();
   return (id) => {
     const above: GraphNode[] = [];
     let at = id;
-    while (at !== null && !known.has(at)) {
+    while (at !== null && at !== below && !known.has(at)) {
       const node = graph.nodes.get(at)!;
       above.push(node);
       at = node.parentId;
     }
-    let way = at === null ? "" : known.get(at)!;
+    let way = at === null || at === below ? "" : known.get(at)!;
     for (const node of above.reverse()) known.set(node.id, (way = way ? `${way} / ${nameOf(node)}` : nameOf(node)));
     return way;
   };

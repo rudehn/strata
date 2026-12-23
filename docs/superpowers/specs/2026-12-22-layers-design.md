@@ -49,6 +49,9 @@ A layer is what is directly inside one node, or the top of the model.
 - Each edge with at least one end in the layer. An end that is deeper is drawn to the visible node that contains it.
 - An edge with both ends in the same visible node is not drawn, except one from a visible node to itself.
 - An edge with no end in the layer is not drawn. This includes edges of the open node itself to other outside nodes.
+- The panel lists under "From inside" what is drawn on a node's card but belongs to something inside it: each edge with one end inside the node, at any depth, and the other outside, but none that touches the node itself.
+  Each says where its inside end is below the node, and choosing one goes to it.
+  Hidden ones are listed too, 50 at first with a button for the rest.
 
 **Stand-ins**
 

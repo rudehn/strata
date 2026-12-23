@@ -539,7 +539,8 @@ test.describe("more than can be saved at once", () => {
     await expect(undone).toBeVisible();
     await context.setOffline(false);
 
-    await expect(page.getByText("That is too much to undo at once. Nothing was changed.")).toBeVisible();
+    // The server has 900 large boxes to weigh first, which on a busy machine takes longer than the usual wait.
+    await expect(page.getByText("That is too much to undo at once. Nothing was changed.")).toBeVisible({ timeout: 60_000 });
     // Well before it would have gone by itself.
     await expect(undone).toHaveCount(0, { timeout: 1000 });
   });

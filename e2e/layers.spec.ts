@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
+import type { Operation } from "@strata/core";
 import { expect, expectAccessible, test } from "./fixtures.ts";
 import { card, cards, combined, connection, deep, edge, expectCrumbsApart, ID, node, openRack, RACK } from "./rack.ts";
 
@@ -530,6 +531,68 @@ test.describe("the panel", () => {
     await expect(connection(page, "Laptop to Database: queries")).toHaveClass(/selected/);
     await expect(page.getByRole("complementary", { name: "Connection" })).toBeVisible();
   });
+
+  const fromInside = (page: Page) => panel(page).getByRole("list", { name: "From inside" });
+  const rows = (page: Page) =>
+    fromInside(page)
+      .getByRole("button")
+      .evaluateAll((buttons) => buttons.map((each) => each.getAttribute("aria-label")));
+
+  test("a card lists the lines on it that belong to something inside, and goes to the one chosen", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+
+    await card(page, "Rack, 2 inside").click();
+    await expect(panel(page).getByRole("heading", { name: "From inside" })).toBeVisible();
+    // Incoming first. The one from the Web app to the Database is wholly inside, and on no card up here.
+    expect(await rows(page)).toEqual([
+      "From Laptop to Database, in Server: queries",
+      "From Router to Switch: uplink",
+      "From Laptop to Web app, in Server: browses",
+      "From Database, in Server, to Backup: dumps",
+    ]);
+    await fromInside(page).getByRole("button", { name: "From Laptop to Database, in Server: queries" }).click();
+
+    await expect(page).toHaveURL(layer(model, ID.server));
+    await expect(connection(page, "Laptop to Database: queries")).toHaveClass(/selected/);
+    await expect(connection(page, "Laptop to Database: queries")).toBeFocused();
+    await expect(page.getByRole("complementary", { name: "Connection" })).toBeVisible();
+  });
+
+  test("a connection from inside whose type is hidden is listed, and shown again on going to it", async ({ page, seed }) => {
+    const cable: Operation = {
+      op: "addEdge",
+      edge: { id: randomUUID(), sourceId: ID.switch, targetId: ID.backup, type: "cabling", name: "spare", properties: {} },
+    };
+    const model = await openRack(page, seed, undefined, [...RACK, cable]);
+    await page.getByRole("button", { name: /^Connections/ }).click();
+    await page.getByRole("dialog", { name: "Connections" }).getByRole("checkbox", { name: "cabling" }).click();
+    await page.keyboard.press("Escape");
+    await expect(connection(page, "Switch inside Rack to Backup: spare")).toHaveCount(0);
+
+    await card(page, "Rack, 2 inside").click();
+    await fromInside(page).getByRole("button", { name: "From Switch to Backup: spare" }).click();
+
+    // Up here it is one line with the Database's, so it is gone to in the Rack, where it has one of its own.
+    await expect(page).toHaveURL(layer(model, ID.rack));
+    await expect(connection(page, "Switch to Backup: spare")).toHaveClass(/selected/);
+    await expect(page.getByRole("button", { name: "Connections", exact: true })).toBeVisible();
+  });
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`Details of the open node lists what is from inside, in the ${colorScheme} theme`, async ({ page, seed }) => {
+      await page.emulateMedia({ colorScheme });
+      await openRack(page, seed, ID.server);
+
+      await page.getByRole("button", { name: "Details" }).click();
+
+      expect(await rows(page)).toEqual([
+        "From Laptop to Database: queries",
+        "From Laptop to Web app: browses",
+        "From Database to Backup: dumps",
+      ]);
+      await expectAccessible(page);
+    });
+  }
 
   test("deleting a node says what is inside it", async ({ page, seed }) => {
     await openRack(page, seed);
