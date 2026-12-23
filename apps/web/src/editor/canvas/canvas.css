@@ -98,6 +98,11 @@
     outline-offset: 2px;
   }
 
+  /* Faded, but its outline still has to be seen for what it is. */
+  .strata-stand-in {
+    border-color: var(--gray-8);
+  }
+
   /* The dots a connection is dragged from: there when pointed at, focused or selected. */
   .react-flow__handle {
     width: 10px;

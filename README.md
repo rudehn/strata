@@ -17,14 +17,16 @@ You draw it on a canvas, and it saves as you work.
   A property is text, a number, yes or no, a date or a link.
 - Give a node or a connection a type in your own words, or none.
   Strata has no types of its own, and suggests those the model already uses.
+- Open a node to see and edit what is inside it, to any depth.
+  Connections to the rest of the model are drawn to faded stand-ins for what is outside.
 - Light and dark themes, keyboard control, and reading and simple edits on a phone.
 
 ## State of the project
 
 The core editor is what exists.
 
-Layers, meaning nodes inside other nodes that you drill into, are not built, and neither are search and a history panel.
-The data already gives each node a parent, so adding them needs no change to stored models.
+Layers are partly built: nodes can be opened, but not yet moved or connected across layers, or duplicated.
+Search, hiding connections by type and a history panel are not built.
 
 Agent access is not built either: there is no MCP server, automatic layout or live updating between windows.
 The REST API that the web app uses is the only programmatic way in.
@@ -115,7 +117,7 @@ A request under any other host name is refused, except the health check at `/api
 | `N` | Add a node in the middle of the view |
 | `C` | Connect the selected node to another |
 | `E` | Edit details of the selection, or of the model |
-| `Enter` | Name the selected node or connection |
+| `Enter` | Name the selected node or connection, or open a stand-in |
 | `Space` | Select the node or connection that has the focus |
 | `Tab`, `Shift+Tab` | Move the focus between nodes and connections |
 | Arrow keys | Move the selected nodes; with `Shift`, further |
@@ -123,10 +125,13 @@ A request under any other host name is refused, except the health check at `/api
 | `⌘Z`, `Shift+⌘Z` | Undo, redo |
 | `⌘A` | Select everything |
 | `Shift+1` | Zoom to fit |
+| `O` | Open the selected node |
+| `U` | Go up a layer |
 | `Shift+F10` | Open the menu of actions |
 | `Escape` | Cancel a drag or what is being typed, then clear the selection |
 
-With a mouse, double-click empty space to add a node, or a node or connection to name it.
+With a mouse, double-click empty space to add a node, a node to open it, or a connection to name it.
+A double tap opens and names in the same way.
 Right-click opens the menu of actions, as a long press does on a touch screen.
 `Shift`, `⌘` or `Ctrl` with a click adds to the selection, and `Shift` with a drag selects an area.
 

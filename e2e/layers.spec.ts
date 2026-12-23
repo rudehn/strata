@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import { expect, expectAccessible, test } from "./fixtures.ts";
-import { card, cards, combined, connection, edge, ID, node, openRack, RACK } from "./rack.ts";
+import { card, cards, combined, connection, deep, edge, expectCrumbsApart, ID, node, openRack, RACK } from "./rack.ts";
 
 const question = (page: Page) => page.getByRole("dialog", { name: /^Delete .*\?$/ });
 const selected = (page: Page) => page.locator(".react-flow__node.selected");
@@ -342,11 +342,14 @@ test.describe("going in and out", () => {
   });
 
   test("a stand-in opens where its node is, with it selected, by double-click, Enter or O", async ({ page, seed }) => {
+
     const model = await openRack(page, seed, ID.server);
 
     await card(page, "Backup, outside Server").dblclick();
     await expect(page).toHaveURL(layer(model));
     await expect(card(page, "Backup")).toHaveClass(/selected/);
+    // The keyboard follows a few frames after the layer is drawn.
+    await expect(card(page, "Backup")).toBeFocused();
 
     for (const key of ["Enter", "o"]) {
       await page.goBack();
@@ -431,6 +434,22 @@ test.describe("going in and out", () => {
   });
 });
 
+for (const width of [1440, 700]) {
+  test(`breadcrumbs five levels deep with long names fit at ${width} px`, async ({ page, seed }) => {
+    await page.setViewportSize({ width, height: 700 });
+    const { ids, names, operations } = deep();
+    const model = await openRack(page, seed, ids[4], operations);
+
+    await expect(heading(page)).toHaveText(names[4]!);
+    await expectCrumbsApart(page);
+    // The model, the two nearest containers, and one link for those between, which leads to the nearest of them.
+    await expect(crumbs(page).getByRole("link")).toHaveCount(4);
+    await crumbs(page).getByRole("link", { name: names[1]! }).click();
+    await expect(page).toHaveURL(layer(model, ids[1]));
+    await expect(card(page, `${names[2]}, 1 inside`)).toHaveClass(/selected/);
+  });
+}
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`a layer with stand-ins passes an accessibility check in the ${colorScheme} theme`, async ({ page, seed }) => {
     await page.emulateMedia({ colorScheme });
@@ -462,7 +481,9 @@ test.describe("the panel", () => {
 
     await crumbs(page).getByRole("link", { name: "Home" }).click();
     await expect(page).toHaveURL(layer(model));
+    await expect(card(page, "Cabinet, 2 inside")).toHaveClass(/selected/);
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("complementary")).toHaveCount(0);
     await page.getByRole("button", { name: "Details" }).click();
     await expect(page.getByRole("complementary", { name: "Model" })).toBeVisible();
   });
@@ -544,6 +565,7 @@ test.describe("an undo or redo of something out of view", () => {
     await expect(page).toHaveURL(layer(model));
     await expect(card(page, "Router")).toHaveClass(/selected/);
     await expect(card(page, "Router")).toBeFocused();
+    await expect(page.getByText("Undone: Rename Router to Modem")).toHaveCount(0);
 
     await page.goBack();
     await expect(heading(page)).toHaveText("Backup");

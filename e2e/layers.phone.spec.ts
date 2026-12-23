@@ -1,7 +1,7 @@
 import { devices } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { expect, expectAccessible, test } from "./fixtures.ts";
-import { card, ID, node, openRack } from "./rack.ts";
+import { card, deep, expectCrumbsApart, ID, openRack } from "./rack.ts";
 
 // The host rules in the config are Chromium's.
 test.use({ ...devices["iPhone 15"], launchOptions: {} });
@@ -50,9 +50,7 @@ test("on a phone, a double tap opens a node, and the bar leads back up", async (
 });
 
 test("on a phone, five levels of long names fit the bar", async ({ page, seed }) => {
-  const names = ["A", "B", "C", "D", "E"].map((letter) => `${letter} ${"very-long-name ".repeat(6)}`.trim());
-  const ids = names.map((_, level) => `${level + 1}0000000-0000-4000-8000-000000000000`);
-  const operations = ids.map((id, level) => node(id, names[level]!, 0, 0, level === 0 ? null : ids[level - 1]));
+  const { ids, names, operations } = deep();
   await openRack(page, seed, ids[4], operations);
 
   await expect(heading(page)).toHaveText(names[4]!);
@@ -64,5 +62,6 @@ test("on a phone, five levels of long names fit the bar", async ({ page, seed })
   }
   const name = (await heading(page).boundingBox())!;
   expect(name.width).toBeGreaterThan(80);
+  await expectCrumbsApart(page);
   await expectAccessible(page);
 });

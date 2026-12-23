@@ -62,5 +62,24 @@ export const connection = (page: Page, ends: string) =>
   page.getByRole("group", { name: `Connection from ${ends}` });
 export const combined = (page: Page, count: number, ends: string) =>
   page.getByRole("group", { name: `${count} connections from ${ends}`, exact: true });
+/** Five nodes, each inside the one before, with names too long for any bar. */
+export function deep(): { ids: string[]; names: string[]; operations: Operation[] } {
+  const names = ["A", "B", "C", "D", "E"].map((letter) => `${letter} ${"very-long-name ".repeat(6)}`.trim());
+  const ids = names.map(() => randomUUID());
+  const operations = ids.map((id, level) => node(id, names[level]!, 0, 0, level === 0 ? null : ids[level - 1]));
+  return { ids, names, operations };
+}
+
+/** That what is in the breadcrumbs, links, separators and name, neither overlaps nor is squashed to nothing. */
+export async function expectCrumbsApart(page: Page): Promise<void> {
+  const parts = page.getByRole("navigation", { name: "Breadcrumbs" }).locator("a, h1, li > svg");
+  const boxes = (await Promise.all((await parts.all()).map((part) => part.boundingBox()))).filter((box) => box !== null);
+  for (const [index, box] of boxes.entries()) {
+    expect(box.width).toBeGreaterThan(10);
+    const next = boxes[index + 1];
+    if (next) expect(box.x + box.width).toBeLessThanOrEqual(next.x + 0.5);
+  }
+}
+
 /** The names on the cards in view, stand-ins included. */
 export const cards = (page: Page) => page.locator(".react-flow__node");

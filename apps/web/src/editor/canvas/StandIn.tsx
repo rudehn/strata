@@ -19,7 +19,7 @@ export const StandIn = memo(function StandIn({ id }: NodeProps<CardNode>) {
       <div
         title={node.name}
         className={cn(
-          "strata-card flex size-full flex-col justify-center overflow-hidden rounded-lg border border-dashed border-border px-3 text-muted-foreground",
+          "strata-card strata-stand-in flex size-full flex-col justify-center overflow-hidden rounded-lg border border-dashed px-3 text-muted-foreground",
           target && "strata-target border-ring ring-2 ring-ring",
         )}
       >
