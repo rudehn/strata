@@ -10,9 +10,6 @@ Of the rest marked *(second)* below, search is built, and nothing marked *(third
 
 "Strata" is a working name.
 
-The second version, designed in [layers](2026-12-22-layers-design.md), is built too; that design wins where the two differ.
-Its history panel moves to a later version.
-
 ## Intent
 
 The owner wants an elegant, fast, self-hosted app for architecture diagrams, built on a general property graph.
