@@ -1,6 +1,6 @@
 # Agent chat: asking about a model, and proposed changes
 
-**Status:** draft, waiting for the owner's approval.
+**Status:** approved by the owner on 2026-12-23.
 It extends the [main design](2026-12-21-strata-design.md) and [layers](2026-12-22-layers-design.md), and wins where they differ.
 It replaces two statements of the main design: that a chat box and a model provider stay outside the app, and that agents write directly without a review step.
 
