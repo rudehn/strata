@@ -34,6 +34,9 @@ export interface EdgeTable {
   target_id: string;
   type: string;
   name: string;
+  // Added by addColumns, not by the migration. Text, as a later version may know more names than this one.
+  color: string | null;
+  pattern: string | null;
   properties: JSONColumnType<Properties>;
 }
 

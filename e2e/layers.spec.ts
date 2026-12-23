@@ -592,7 +592,7 @@ test.describe("the panel", () => {
   test("a connection from inside whose type is hidden is listed, and shown again on going to it", async ({ page, seed }) => {
     const cable: Operation = {
       op: "addEdge",
-      edge: { id: randomUUID(), sourceId: ID.switch, targetId: ID.backup, type: "cabling", name: "spare", properties: {} },
+      edge: { id: randomUUID(), sourceId: ID.switch, targetId: ID.backup, type: "cabling", name: "spare", color: null, pattern: null, properties: {} },
     };
     const model = await openRack(page, seed, undefined, [...RACK, cable]);
     await page.getByRole("button", { name: /^Connections/ }).click();

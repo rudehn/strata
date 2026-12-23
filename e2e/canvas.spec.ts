@@ -13,7 +13,7 @@ const addNode = (id: string, name: string, x: number | null, y: number | null): 
 });
 const addEdge = (sourceId: string, targetId: string, name = ""): Operation => ({
   op: "addEdge",
-  edge: { id: randomUUID(), sourceId, targetId, type: "", name, properties: {} },
+  edge: { id: randomUUID(), sourceId, targetId, type: "", name, color: null, pattern: null, properties: {} },
 });
 
 /** A point on a connection's line, halfway along it. */

@@ -43,7 +43,7 @@ test("the node types suggested are those of the same model's nodes", async ({ pa
   await seed.change(id, [
     addNode(router, "Router", "gateway", 0),
     addNode(printer, "Printer", "", 160),
-    { op: "addEdge", edge: { id: randomUUID(), sourceId: printer, targetId: router, type: "cable", name: "", properties: {} } },
+    { op: "addEdge", edge: { id: randomUUID(), sourceId: printer, targetId: router, type: "cable", name: "", color: null, pattern: null, properties: {} } },
   ]);
   // The other model is read first, so that the app has had its types in hand.
   await page.goto(`/models/${other.id}`);
@@ -81,7 +81,7 @@ for (const thing of ["node", "connection"] as const) {
       const [a, b, edge] = [randomUUID(), randomUUID(), randomUUID()];
       const connect = (id: string, sourceId: string, targetId: string, type: string): Operation => ({
         op: "addEdge",
-        edge: { id, sourceId, targetId, type, name: "", properties: {} },
+        edge: { id, sourceId, targetId, type, name: "", color: null, pattern: null, properties: {} },
       });
       await seed.change(id, [
         addNode(a, "A", "old", 0),

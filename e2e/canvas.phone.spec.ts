@@ -245,7 +245,7 @@ test("a double tap on a connection starts naming it", async ({ page, seed }) => 
   await open(page, seed, [
     node(from, 0),
     node(to, 400),
-    { op: "addEdge", edge: { id: randomUUID(), sourceId: from, targetId: to, type: "", name: "", properties: {} } },
+    { op: "addEdge", edge: { id: randomUUID(), sourceId: from, targetId: to, type: "", name: "", color: null, pattern: null, properties: {} } },
   ]);
   const line = page.locator(".react-flow__edge-path");
   const on = await line.evaluate((path: SVGPathElement) => {

@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { applied, edge, id, node } from "./testFixtures.ts";
 import { applyBatch, batchSchema, emptyGraph, planReversal } from "./index.ts";
-import type { Graph, Operation, PropertyValue } from "./index.ts";
+import type { EdgeColor, EdgePattern, Graph, Operation, PropertyValue } from "./index.ts";
 
 // The pools are small so that a batch often meets the same thing again, including adding and removing it.
 const NODE_IDS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -15,6 +15,10 @@ const values: (PropertyValue | null)[] = [
   { kind: "number", value: 1 },
   { kind: "boolean", value: false },
 ];
+
+// Few, so that a batch often sets what is already there, and back again.
+const COLORS: (EdgeColor | null)[] = [null, "teal", "red"];
+const PATTERNS: (EdgePattern | null)[] = [null, "solid", "dotted"];
 
 /** A wish for an operation, which becomes a real one against whatever the graph holds by then. */
 const wish = fc.record({
@@ -69,13 +73,17 @@ function toOperation(graph: Graph, { op, first, second, third, word, key, value 
       const source = pick(nodes, second);
       const target = pick(nodes, third);
       if (free === undefined || source === undefined || target === undefined) return null;
-      return { op, edge: { ...edge(free, 1, 1, { name: word, properties }), sourceId: source, targetId: target } };
+      const look = { color: pick(COLORS, first + third) ?? null, pattern: pick(PATTERNS, second + third) ?? null };
+      return { op, edge: { ...edge(free, 1, 1, { name: word, ...look, properties }), sourceId: source, targetId: target } };
     }
     case "updateEdge": {
       const target = pick(edges, first);
       const end = pick(nodes, second);
       if (target === undefined || end === undefined) return null;
-      const set = [{ sourceId: end }, { targetId: end }, { name: word }, { type: word }][third % 4];
+      const color = pick(COLORS, first + third) ?? null;
+      const pattern = pick(PATTERNS, second + third) ?? null;
+      const sets = [{ sourceId: end }, { targetId: end }, { name: word }, { type: word }, { color }, { pattern }];
+      const set = [...sets, { color, pattern }][third % 7];
       return { op, id: target, ...(set && { set }), properties: { [key]: value } };
     }
     case "removeEdge": {

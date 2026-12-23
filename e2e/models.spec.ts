@@ -24,7 +24,7 @@ const addNode = (name: string, id: string = randomUUID()): Operation => ({
 /** Two nodes joined by one edge. */
 function pair(): Operation[] {
   const [source, target] = [randomUUID(), randomUUID()];
-  const edge = { id: randomUUID(), sourceId: source, targetId: target, type: "", name: "", properties: {} };
+  const edge = { id: randomUUID(), sourceId: source, targetId: target, type: "", name: "", color: null, pattern: null, properties: {} };
   return [addNode("Web", source), addNode("Ledger", target), { op: "addEdge", edge }];
 }
 

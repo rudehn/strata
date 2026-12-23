@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { applyBatch, TRASH_DAYS } from "@strata/core";
+import { applyBatch, EDGE_COLORS, EDGE_PATTERNS, TRASH_DAYS } from "@strata/core";
 import type {
   ChangeRequest,
   Effect,
@@ -85,12 +85,18 @@ const nodeOf = (row: Selectable<NodeTable>): GraphNode => ({
   height: row.height,
 });
 
+// A later version may save a name that this one does not know, which reads as automatic.
+const known = <T extends string>(names: readonly T[], saved: string | null): T | null =>
+  names.find((name) => name === saved) ?? null;
+
 const edgeOf = (row: Selectable<EdgeTable>): GraphEdge => ({
   id: row.id,
   sourceId: row.source_id,
   targetId: row.target_id,
   type: row.type,
   name: row.name,
+  color: known(EDGE_COLORS, row.color),
+  pattern: known(EDGE_PATTERNS, row.pattern),
   properties: row.properties,
 });
 
@@ -133,7 +139,7 @@ async function saveEdges(db: Kysely<Database>, modelId: string, edges: GraphEdge
     insert into edges select * from jsonb_populate_recordset(null::edges, ${JSON.stringify(rows)}::jsonb)
     on conflict (model_id, id) do update set
       source_id = excluded.source_id, target_id = excluded.target_id, type = excluded.type,
-      name = excluded.name, properties = excluded.properties
+      name = excluded.name, color = excluded.color, pattern = excluded.pattern, properties = excluded.properties
   `.execute(db);
 }
 
