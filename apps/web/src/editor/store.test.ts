@@ -1118,3 +1118,55 @@ describe("open editors", () => {
     expect(applyBatch(server.graph, [rename(1, "x")]).ok).toBe(false);
   });
 });
+
+describe("more than the server takes at once", () => {
+  const TOO_LARGE_TO_DELETE = "That is too much to delete at once, because it could not be undone. Delete it in parts.";
+  const inside = (from: number, count: number) =>
+    Array.from({ length: count }, (_, n) => addNode(from + n, { parentId: id(1) }));
+  /** Puts in node 1 more than one batch can bring back. */
+  const fill = () => {
+    seed(...inside(100, LIMITS.batch / 2));
+    seed(...inside(100_000, LIMITS.batch / 2 + 1));
+  };
+  const remove: Operation = { op: "removeNode", id: id(1) };
+
+  it("refuses a deletion that could not be undone, and keeps what else is unsaved", async () => {
+    seed(addNode(1), addNode(2));
+    fill();
+    const a = open();
+    a.state.edit("Rename", [rename(2, "Kept")]);
+
+    expect(a.state.edit("Delete", [remove])).toMatchObject({ code: "invalid", message: TOO_LARGE_TO_DELETE });
+
+    await settle();
+    expect(a.name(2)).toBe("Kept");
+    expect(server.graph.nodes.get(id(2))?.name).toBe("Kept");
+    expect(server.graph.nodes.has(id(1))).toBe(true);
+    expect(a.state.undoLabel).toBe("Rename");
+  }, 60_000);
+
+  // Deleted here as one node; on the server others had filled it, which is only learnt from its answer.
+  for (const when of ["once saved", "while it waits to be"]) {
+    it(`gives up an undo that has grown too large ${when}, and keeps what else is unsaved`, async () => {
+      seed(addNode(1), addNode(2));
+      const a = open();
+      fill();
+      a.state.edit("Delete", [remove]);
+      let undone: Promise<unknown> | undefined;
+      if (when === "once saved") {
+        await settle();
+        undone = a.state.undo();
+      } else {
+        undone = a.state.undo();
+      }
+      a.state.edit("Rename", [rename(2, "Kept")]);
+      await settle(1000);
+
+      expect(await undone).toEqual([]);
+      expect(a.notices).toEqual(["That is too much to undo at once. Nothing was changed."]);
+      expect(server.graph.nodes.get(id(2))?.name).toBe("Kept");
+      expect(server.graph.nodes.has(id(1))).toBe(false);
+      expect(a.state.saveState).toBe("saved");
+    }, 60_000);
+  }
+});

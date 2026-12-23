@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { devices } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { expect, expectAccessible, test } from "./fixtures.ts";
-import { card, cards, connection, ID, node, openRack, RACK } from "./rack.ts";
+import { card, cards, connection, edge, ID, node, openRack, RACK } from "./rack.ts";
 import type { Seeding } from "./rack.ts";
 
 const picker = (page: Page, title: "Connect to…" | "Move into…") => page.getByRole("dialog", { name: title });
@@ -464,4 +464,60 @@ test("an undo of a move is refused when the node has since been put elsewhere in
 
   await expect(page.getByText("Nothing was undone, because newer changes are in the way.")).toBeVisible();
   expect(await nodeIn(seed, model, ID.router)).toMatchObject({ parentId: ID.backup, x: 400, y: 120 });
+});
+
+test.describe("more than can be saved at once", () => {
+  /** A node with this many inside it, seeded in as many batches as the server takes it in. */
+  async function crowded(seed: Seeding, inside: number, fields: (n: number) => object, joined = false) {
+    const { id: model } = await seed.model("Home");
+    const holder = randomUUID();
+    await seed.change(model, [node(holder, "Depot", 0, 0), node(randomUUID(), "Router", 400, 0)]);
+    const ids = Array.from({ length: inside }, () => randomUUID());
+    for (let from = 0; from < inside; from += 600) {
+      await seed.change(
+        model,
+        ids.slice(from, from + 600).map((id, n) => ({
+          op: "addNode" as const,
+          node: { id, parentId: holder, type: "", name: "Box", description: "", properties: {}, x: 0, y: 0, width: 184, height: 64, ...fields(n) },
+        })),
+      );
+    }
+    for (let from = 0; joined && from < inside; from += 20_000) {
+      await seed.change(model, ids.slice(from, from + 20_000).map((id) => edge(id, id)));
+    }
+    return model;
+  }
+
+  test("a deletion that could not be undone is refused, and what else was done is kept", async ({ page, seed }) => {
+    test.setTimeout(120_000);
+    const model = await crowded(seed, 26_000, () => ({}), true);
+    await page.goto(`/models/${model}`);
+
+    await card(page, "Depot, 26000 inside").click();
+    await page.keyboard.press("Delete");
+    await page.getByRole("dialog", { name: /^Delete/ }).getByRole("button", { name: "Delete" }).click();
+
+    await expect(
+      page.getByText("That is too much to delete at once, because it could not be undone. Delete it in parts."),
+    ).toBeVisible();
+    await expect(card(page, "Depot, 26000 inside")).toBeVisible();
+    await card(page, "Router").click();
+    await page.keyboard.press("Enter");
+    await nameField(page).fill("Modem");
+    await nameField(page).press("Enter");
+    await expect.poll(async () => (await named(seed, model, "Modem")).length).toBe(1);
+  });
+
+  test("a copy too large to send is refused before it shows", async ({ page, seed }) => {
+    test.setTimeout(120_000);
+    const long = { kind: "text" as const, value: "x".repeat(10_000) };
+    const model = await crowded(seed, 900, () => ({ properties: { a: long, b: long, c: long, d: long } }));
+    await page.goto(`/models/${model}`);
+
+    await card(page, "Depot, 900 inside").click();
+    await page.keyboard.press("ControlOrMeta+d");
+
+    await expect(page.getByText("That is too much to change at once. Nothing was changed.")).toBeVisible();
+    await expect(cards(page)).toHaveCount(2);
+  });
 });

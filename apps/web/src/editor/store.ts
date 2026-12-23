@@ -5,6 +5,7 @@ import type { StoreApi } from "zustand/vanilla";
 import { ApiError, sessionId } from "../api/client.ts";
 import type { api } from "../api/client.ts";
 import { randomId } from "../lib/randomId.ts";
+import { fits } from "./batchSize.ts";
 import { graphOf, keepIdentity, pruned } from "./graph.ts";
 import { createSaver, retryDelay } from "./saver.ts";
 import type { SaveState } from "./saver.ts";
@@ -64,11 +65,9 @@ export interface EditorStore extends StoreApi<EditorState> {
 }
 
 const UNDO_LIMIT = 100;
-// Room in a request for what is sent with the operations.
-const ENVELOPE = 4096;
-// No batch of fewer operations comes near the size limit, short of one made to.
-const MEASURED_FROM = 1000;
 const TOO_MUCH = "That is too much to change at once. Nothing was changed.";
+const TOO_MUCH_TO_DELETE = "That is too much to delete at once, because it could not be undone. Delete it in parts.";
+const tooMuchTo = (verb: string) => `That is too much to ${verb.toLowerCase()} at once. Nothing was changed.`;
 // The server's limit on a batch's summary.
 const SUMMARY_LIMIT = 200;
 // How many editors that nothing shows are kept, for their history.
@@ -134,22 +133,20 @@ interface Batch {
   part: Part;
   /** For an undo or a redo, the entry it takes back. */
   source?: Entry;
+  /** And which of the two it is. */
+  verb?: string;
   /** Set once the server may have it: how many models had been taken from the server by then. */
   sentAfter?: number;
   /** What stands in the way of an undo or a redo that has not been sent. */
   conflicts: Conflict[];
+  /** Set for an undo or a redo that has grown, planned again, to more than the server takes. */
+  tooLarge?: boolean;
   /** Puts the history back as it was before this batch, which is never going to be saved. */
   revert(): void;
   answer(conflicts: Conflict[]): void;
   /** Tells whoever waits for the answer that none is coming. */
   abandon(error: Error): void;
 }
-
-/** Whether the server would refuse the batch for its size. */
-const tooMuch = (operations: Operation[]) =>
-  operations.length > LIMITS.batch ||
-  (operations.length >= MEASURED_FROM &&
-    new TextEncoder().encode(JSON.stringify(operations)).length > LIMITS.requestBytes - ENVELOPE);
 
 /** Why an edit cannot be made, for a person: core's own words name operations and ids. */
 const PLAINLY: Record<ErrorCode, string> = {
@@ -245,7 +242,8 @@ export function createEditorStore(
       if (batch.source && batch.sentAfter === undefined) {
         const plan = planReversal(graph, effectsOf(batch.source));
         batch.conflicts = plan.conflicts;
-        batch.operations = plan.conflicts.length > 0 ? [] : plan.operations;
+        batch.tooLarge = plan.conflicts.length === 0 && !fits(plan.operations);
+        batch.operations = plan.conflicts.length > 0 || batch.tooLarge ? [] : plan.operations;
       }
       // One that no longer applies stays off the screen but in the queue, for the server to decide: it may have the
       // batch already.
@@ -369,6 +367,7 @@ export function createEditorStore(
       forget("undo", batch.entry);
       forget("redo", batch.entry);
       rebuild();
+      if (batch.tooLarge) notify(tooMuchTo(batch.verb!));
       batch.answer(batch.conflicts);
       void catchUp();
     },
@@ -390,7 +389,9 @@ export function createEditorStore(
     if (disposed) return { index: 0, code: "closed", message: closed().message };
     if (gone) return { index: 0, code: "not-found", message: "This model has been deleted." };
     if (operations.length === 0) return null;
-    if (tooMuch(operations)) return { index: 0, code: "invalid", message: TOO_MUCH };
+    const removes = operations.some(({ op }) => op === "removeNode" || op === "removeEdge");
+    const tooLarge = { index: 0, code: "invalid", message: removes ? TOO_MUCH_TO_DELETE : TOO_MUCH } as const;
+    if (!fits(operations)) return tooLarge;
     // The server would refuse an invalid value and take the whole queue with it.
     const parsed = batchSchema.safeParse(operations);
     if (!parsed.success) {
@@ -400,6 +401,8 @@ export function createEditorStore(
     const result = applyBatch(screen, parsed.data);
     if (!result.ok) return { ...result.error, message: PLAINLY[result.error.code] };
     if (result.effects.length === 0) return null;
+    // One operation can remove far more than can be put back in one batch.
+    if (removes && !fits(planReversal(result.graph, result.effects).operations)) return tooLarge;
     const part: Part = { effects: result.effects };
     const last = history.undo.at(-1);
     const joined = visit !== undefined && last?.visit === visit && follows(last.parts, part) ? last : undefined;
@@ -432,6 +435,12 @@ export function createEditorStore(
     const reversed = source;
     const plan = planReversal(screen, effectsOf(reversed));
     const operations = plan.conflicts.length === 0 ? plan.operations : [];
+    // Given up like one with something in its way, or nothing before it could be undone.
+    if (!fits(operations)) {
+      publish();
+      notify(tooMuchTo(verb));
+      return Promise.resolve([]);
+    }
     // While the change is unconfirmed, or the screen is known to lack changes, only the server can tell what is in the
     // way, so the question waits for the batch's turn.
     const certain = !stale && !saver.batches().some(({ entry }) => entry === reversed);
@@ -449,7 +458,7 @@ export function createEditorStore(
     };
     const answered = new Promise<Conflict[]>((answer, abandon) => {
       const summary = clip(`${verb}: ${reversed.label}`);
-      queue({ summary, operations, entry, part, source: reversed, revert, answer, abandon }, result.graph);
+      queue({ summary, operations, entry, part, source: reversed, verb, revert, answer, abandon }, result.graph);
     });
     // Nobody need listen, so an editor closed under an undo must not count as a fault.
     answered.catch(() => {});
