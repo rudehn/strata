@@ -4,39 +4,16 @@ import { randomUUID } from "node:crypto";
 import { devices } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
+import { finger } from "./finger.ts";
+import type { Point } from "./finger.ts";
 import { expect, test } from "./fixtures.ts";
 
 test.use(devices["Pixel 7"]);
-
-interface Point {
-  x: number;
-  y: number;
-}
 
 const nodeAt = (name: string, y: number): Operation => ({
   op: "addNode",
   node: { id: randomUUID(), parentId: null, type: "service", name, description: "", properties: {}, x: 0, y, width: 184, height: 64 },
 });
-
-/** One finger, given to the browser as the screen would give it. */
-async function finger(page: Page) {
-  const cdp = await page.context().newCDPSession(page);
-  const send = (type: "touchStart" | "touchMove" | "touchEnd", ...touchPoints: Point[]) =>
-    cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
-  return {
-    down: (at: Point) => send("touchStart", at),
-    async move(from: Point, to: Point) {
-      for (let step = 1; step <= 6; step++) {
-        await send("touchMove", { x: from.x + ((to.x - from.x) * step) / 6, y: from.y + ((to.y - from.y) * step) / 6 });
-      }
-    },
-    up: () => send("touchEnd"),
-    async tap(at: Point) {
-      await send("touchStart", at);
-      await send("touchEnd");
-    },
-  };
-}
 
 // Sooner than the panel opens after a tap it would cover.
 for (const after of [150, 250]) {

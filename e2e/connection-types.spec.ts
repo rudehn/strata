@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Operation } from "@strata/core";
 import type { Page } from "@playwright/test";
+import { finger } from "./finger.ts";
 import { expect, expectAccessible, test } from "./fixtures.ts";
 import { card, combined, connection, ID, node, openRack, RACK } from "./rack.ts";
 
@@ -420,23 +421,30 @@ test.describe("by touch", () => {
     const before = await pageAt(page);
     await button(page).tap();
     await expect(box(page, "type 18")).toBeAttached();
-    const { x, y, width, height } = (await list(page).boundingBox())!;
-    const cdp = await page.context().newCDPSession(page);
-    // A finger going up the list, well past its end.
-    const swipe = () =>
-      cdp.send("Input.synthesizeScrollGesture", {
-        x: x + width / 2,
-        y: y + height - 20,
-        yDistance: -500,
-        gestureSourceType: "touch",
-        speed: 2000,
-      });
-
-    for (let time = 0; time < 3; time += 1) await swipe();
-
-    await expect.poll(() => scrolledToItsEnd(page)).toBe(true);
-    await expect(box(page, "type 18")).toBeInViewport();
+    // Open, the list has made the page no longer: what would let a swipe move it.
     expect(await pageAt(page)).toEqual(before);
+    const { x, y, width, height } = (await list(page).boundingBox())!;
+    const touch = await finger(page);
+    const from = { x: x + width / 2, y: y + height - 20 };
+    const to = { x: from.x, y: y + 20 };
+    // A finger going up the list, and then whatever that moved is drawn. Real touches: the gestures the browser can be
+    // told to make up scroll nothing at all on Linux.
+    const swipe = async () => {
+      await touch.down(from);
+      await touch.move(from, to);
+      await touch.up();
+      await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+    };
+
+    // How far one swipe carries is the browser's affair.
+    await expect.poll(async () => (await swipe(), scrolledToItsEnd(page))).toBe(true);
+    // Only a swipe that starts at the end can hand the scroll on to the page. Looked at after each: once the page has
+    // moved, the next one lands beside the list and closes it, which puts the page back.
+    for (let past = 0; past < 2; past += 1) {
+      await swipe();
+      expect(await pageAt(page)).toEqual(before);
+    }
+    await expect(box(page, "type 18")).toBeInViewport();
   });
 });
 
