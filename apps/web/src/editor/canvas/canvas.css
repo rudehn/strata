@@ -122,12 +122,18 @@
     inset: -6px;
     border-radius: var(--radius-full);
   }
-  .react-flow__node:hover .react-flow__handle,
   .react-flow__node:is(:focus-visible, :has(:focus-visible)) .react-flow__handle,
   .react-flow__node.selected .react-flow__handle,
   .react-flow__handle.connectingfrom,
   .react-flow__handle.connectingto {
     opacity: 1;
+  }
+
+  /* A touch screen takes where a finger last was for where a pointer rests. */
+  @media (hover: hover) {
+    .react-flow__node:hover .react-flow__handle {
+      opacity: 1;
+    }
   }
 
   /* Several selected cannot be connected from, and their dots would be everywhere. */

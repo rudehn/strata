@@ -69,3 +69,14 @@ test("on a phone, five levels of long names fit the bar", async ({ page, seed })
   await expectCrumbsApart(page);
   await expectAccessible(page);
 });
+
+// A phone takes where a finger last was for where a pointer rests, which after a double tap is on a card of the layer
+// just opened.
+test("on a phone, a card that is only under where the finger was shows no connection dots", async ({ page, seed }) => {
+  await openRack(page, seed);
+  const laptop = card(page, "Laptop");
+
+  await laptop.hover();
+
+  await expect(laptop.locator(".react-flow__handle").first()).toHaveCSS("opacity", "0");
+});
