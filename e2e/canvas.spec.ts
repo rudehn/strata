@@ -223,7 +223,7 @@ test("a drag begun the moment another was let go is kept", async ({ page, seed }
         return last;
       }) as typeof window.setTimeout;
       window.clearTimeout = (timer) => {
-        if (!held.delete(timer!)) clear(timer);
+        if (!held.delete(timer as number)) clear(timer);
       };
       send(window, "mouseup", x + 104, y);
       window.setTimeout = set;
