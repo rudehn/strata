@@ -12,6 +12,7 @@ import { createMemory } from "../layer.ts";
 import { modelServer } from "../fakeModelServer.ts";
 import { createEditorStore } from "../store.ts";
 import type { EditorStore } from "../store.ts";
+import { hiddenTypes } from "../hiddenTypes.ts";
 import { PropertiesPanel } from "./PropertiesPanel.tsx";
 
 const WEB = "00000000-0000-4000-8000-000000000001";
@@ -48,7 +49,7 @@ function show(select: { nodes?: string[]; edges?: string[] } = { nodes: [API] },
       <ToastProvider>
         <MemoryRouter>
           <ReactFlowProvider>
-            <EditorContext value={{ store, ui, modelId: server.document().id, layer: null, memory: createMemory() }}>
+            <EditorContext value={{ store, ui, modelId: server.document().id, layer: null, memory: createMemory(), hidden: hiddenTypes(server.document().id) }}>
               <PropertiesPanel store={store} />
             </EditorContext>
           </ReactFlowProvider>

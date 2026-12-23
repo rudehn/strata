@@ -83,26 +83,32 @@ export function useArrivalFocus(ref: RefObject<Element | null>, is: (target: Tar
   });
 }
 
-const lineOf = (graph: Graph, layer: LayerId, edgeId: string) =>
-  viewOf(graph, layer).lines.find(({ edges }) => edges.some(({ id }) => id === edgeId));
+const lineOf = (graph: Graph, layer: LayerId, hidden: ReadonlySet<string>, edgeId: string) =>
+  viewOf(graph, layer, hidden).lines.find(({ edges }) => edges.some(({ id }) => id === edgeId));
 
 /** Gives what is drawn already the keyboard. @returns whether it was there to take it. */
-export function focusDrawn(graph: Graph, layer: LayerId, target: Target): boolean {
+export function focusDrawn(graph: Graph, layer: LayerId, hidden: ReadonlySet<string>, target: Target): boolean {
   const found =
     "node" in target
       ? element(target.node)
-      : document.querySelector<HTMLElement>(`.react-flow__edge[data-id="${lineOf(graph, layer, target.edge)?.id}"]`);
+      : document.querySelector<HTMLElement>(`.react-flow__edge[data-id="${lineOf(graph, layer, hidden, target.edge)?.id}"]`);
   found?.focus({ preventScroll: true });
   return found !== null;
 }
 
 /** Brings the target into view. */
-export function show(flow: ReactFlowInstance, graph: Graph, layer: LayerId, target: Target): void {
+export function show(
+  flow: ReactFlowInstance,
+  graph: Graph,
+  layer: LayerId,
+  hidden: ReadonlySet<string>,
+  target: Target,
+): void {
   if ("node" in target) {
     if (target.with?.length) return revealAll(flow, [target.node, ...target.with]);
     return reveal(flow, target.node, true);
   }
-  const line = lineOf(graph, layer, target.edge);
+  const line = lineOf(graph, layer, hidden, target.edge);
   if (!line) return;
   // Both ends, as far as they fit, the one it leads to having the last word.
   reveal(flow, line.sourceId, true);

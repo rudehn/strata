@@ -5,6 +5,7 @@ import { useStore } from "zustand";
 import { Mark } from "../shell/Mark.tsx";
 import { Breadcrumbs } from "./Breadcrumbs.tsx";
 import type { Commands } from "./canvas/commands.ts";
+import { ConnectionTypes } from "./ConnectionTypes.tsx";
 import { useEditor } from "./canvas/ui.ts";
 import type { SaveState } from "./store.ts";
 
@@ -89,6 +90,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
               <Redo2 aria-hidden="true" />
             </Button>
           </Tooltip>
+          <ConnectionTypes />
           <Tooltip content="Zoom to fit" shortcut="Shift+1" side="bottom">
             <Button variant="ghost" size="icon" aria-label="Zoom to fit" onClick={commands.fit}>
               <Maximize aria-hidden="true" />

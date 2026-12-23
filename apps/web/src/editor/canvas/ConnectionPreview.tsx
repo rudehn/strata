@@ -13,8 +13,9 @@ const NEW = "\uffff";
 
 /** A connection being drawn: the line it will be, ending on the card it would go to. */
 export function ConnectionPreview({ fromNode, fromHandle, toX, toY }: ConnectionLineComponentProps<CardNode>) {
-  const { store, ui, layer } = useEditor();
+  const { store, ui, layer, hidden } = useEditor();
   const graph = useStore(store, (state) => state.graph);
+  const unseen = useStore(hidden, (state) => state.types);
   const flow = useReactFlow<CardNode>();
   // The last drawn is on top.
   const under = flow.getNodes().findLast(
@@ -27,7 +28,7 @@ export function ConnectionPreview({ fromNode, fromHandle, toX, toY }: Connection
     under?.id === fromNode.id &&
     fromHandle !== null &&
     Math.hypot(toX - (fromHandle.x + fromNode.internals.positionAbsolute.x), toY - (fromHandle.y + fromNode.internals.positionAbsolute.y)) <= 16;
-  const target = back || (under && bothOutside(graph, layer, fromNode.id, under.id)) ? undefined : onto;
+  const target = back || (under && bothOutside(graph, layer, unseen, fromNode.id, under.id)) ? undefined : onto;
 
   useLayoutEffect(() => {
     ui.setState({ target: target?.id ?? null });
@@ -37,7 +38,7 @@ export function ConnectionPreview({ fromNode, fromHandle, toX, toY }: Connection
   const from = rectOf(fromNode);
   const self = target?.id === fromNode.id;
   const offset = target
-    ? fanOut([...viewOf(graph, layer).lines, { id: NEW, sourceId: fromNode.id, targetId: target.id }]).get(NEW)!
+    ? fanOut([...viewOf(graph, layer, unseen).lines, { id: NEW, sourceId: fromNode.id, targetId: target.id }]).get(NEW)!
     : 0;
   const { path } = edgePath(from, target ? rectOf(target) : { x: toX, y: toY, width: 0, height: 0 }, offset, self);
   return <path className="react-flow__connection-path" d={path} fill="none" />;

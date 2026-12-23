@@ -73,14 +73,15 @@ function seen(view: LayerView, selection: Selection): Set<string> {
 }
 
 export function Canvas() {
-  const { store, ui, layer, memory } = useEditor();
+  const { store, ui, layer, memory, hidden } = useEditor();
   const graph = useStore(store, (state) => state.graph);
   const selection = useStore(store, (state) => state.selection);
   const moving = useStore(ui, (state) => state.moving);
   const commands = useCommands();
   const flow = useReactFlow();
 
-  const view = viewOf(graph, layer);
+  const unseen = useStore(hidden, (state) => state.types);
+  const view = viewOf(graph, layer, unseen);
 
   // Filled as nodes without a position turn up. It gives the same answer however often it is asked.
   const places = placesOf(view.nodes, memory.places);
@@ -124,7 +125,7 @@ export function Canvas() {
     drawn.current = true;
     const target = memory.takeShown();
     if (!target) return;
-    requestAnimationFrame(() => show(flow, store.getState().graph, layer, target));
+    requestAnimationFrame(() => show(flow, store.getState().graph, layer, hidden.getState().types, target));
   }
   const labels = useLabels(view, lines, boxes, moving, opening);
   const edges = useMemo(() => labelled(lines, labels), [lines, labels]);
@@ -150,7 +151,7 @@ export function Canvas() {
     (changes: NodeChangeset<CardNode>) => {
       const { graph, selection, select } = store.getState();
       const picked = reselect(selection.nodes, changes);
-      if (picked) select({ nodes: picked, edges: seen(viewOf(graph, layer), selection) });
+      if (picked) select({ nodes: picked, edges: seen(viewOf(graph, layer, hidden.getState().types), selection) });
 
       let next: Map<string, Point> | undefined;
       for (const change of changes.toArray()) {
@@ -160,7 +161,7 @@ export function Canvas() {
       }
       if (next) ui.setState({ moving: next });
     },
-    [store, ui, layer],
+    [store, ui, layer, hidden],
   );
 
   const onEdgesChange = useCallback(
@@ -169,7 +170,7 @@ export function Canvas() {
       // which would then be deleted without a question.
       if (boxing.current) return;
       const { graph, selection, select } = store.getState();
-      const view = viewOf(graph, layer);
+      const view = viewOf(graph, layer, hidden.getState().types);
       let edges: Set<string> | undefined;
       for (const change of changes.toArray()) {
         if (change.type !== "select") continue;
@@ -178,7 +179,7 @@ export function Canvas() {
       }
       if (edges) select({ ...selection, edges });
     },
-    [store, layer],
+    [store, layer, hidden],
   );
 
   function onSelectionStart() {
@@ -188,7 +189,7 @@ export function Canvas() {
   function onSelectionEnd() {
     boxing.current = false;
     const { graph, selection, select } = store.getState();
-    const within = viewOf(graph, layer).lines.filter(
+    const within = viewOf(graph, layer, hidden.getState().types).lines.filter(
       ({ sourceId, targetId }) => selection.nodes.has(sourceId) && selection.nodes.has(targetId),
     );
     select({ ...selection, edges: new Set(within.flatMap(({ edges }) => edges.map(({ id }) => id))) });
@@ -213,7 +214,7 @@ export function Canvas() {
     const to = under.map((element) => element.closest<HTMLElement>(".react-flow__node")).find(Boolean)?.dataset.id;
     // Let go on the dot it started from, the drag was taken back.
     const back = to === from && under.some((element) => element.getAttribute("data-handleid") === state.fromHandle?.id);
-    if (to && !back && !bothOutside(store.getState().graph, layer, from, to)) commands.connect(from, to);
+    if (to && !back && !bothOutside(store.getState().graph, layer, hidden.getState().types, from, to)) commands.connect(from, to);
   }
 
   /** Notes what a menu would be about, before it opens. */

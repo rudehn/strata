@@ -29,18 +29,20 @@ const differs = <T>(before: T | undefined, after: T | undefined, fields: readonl
 /**
  * Where to look for a change that the layer shows nothing of; null when it shows it, or there is nothing to show.
  * @param panel The ids of what the panel is about, of which everything is on screen.
+ * @param hidden The types of connection that are not drawn.
  */
 export function changeElsewhere(
   before: Graph,
   after: Graph,
   layer: LayerId,
   panel: ReadonlySet<string> = new Set(),
+  hidden: ReadonlySet<string> = new Set(),
 ): Elsewhere | null {
   const nodes = changed(before.nodes, after.nodes);
   const edges = changed(before.edges, after.edges);
   if (nodes.length === 0 && edges.length === 0) return null;
 
-  const views = [before, after].map((graph) => ({ view: layerView(graph, layer), path: pathTo(graph, layer) }));
+  const views = [before, after].map((graph) => ({ view: layerView(graph, layer, hidden), path: pathTo(graph, layer) }));
   const ids = (list: (view: (typeof views)[number]) => readonly { id: string }[]) =>
     new Set(views.flatMap((view) => list(view).map(({ id }) => id)));
   const cards = ids(({ view }) => view.nodes);
@@ -70,7 +72,7 @@ export function changeElsewhere(
   const node = nodes.find((id) => after.nodes.has(id));
   if (node) return { layer: layerOf(after, node), target: { node } };
   const edge = edges.find((id) => after.edges.has(id));
-  if (edge) return { layer: layerOfEdge(after, edge, layer), target: { edge } };
+  if (edge) return { layer: layerOfEdge(after, edge, layer, hidden), target: { edge } };
   // Only removals: the first place one was that is still there.
   const left = [
     ...nodes.map((id) => layerOf(before, id)),

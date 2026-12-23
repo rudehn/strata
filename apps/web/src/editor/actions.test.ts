@@ -15,6 +15,37 @@ function graph(...operations: Operation[]): Graph {
 
 const select = (nodes: number[], edges: number[] = []) => ({ nodes: new Set(nodes.map(id)), edges: new Set(edges.map(id)) });
 
+describe("what deleting takes that is hidden", () => {
+  // Node 2 is inside node 1; node 3 is apart, with one connection of each of two types to 1, and one to 4.
+  const model = graph(
+    addNode(1, { name: "Shop" }),
+    addNode(2, { parentId: id(1) }),
+    addNode(3),
+    addNode(4),
+    addEdge(10, 3, 1, { type: "power" }),
+    addEdge(11, 1, 3, { type: "data" }),
+    addEdge(12, 3, 4, { type: "data" }),
+  );
+  const questionFor = (hidden: string[], nodes: number[], edges: number[] = []) =>
+    deletionOf(model, select(nodes, edges), [], new Set(hidden))!.question;
+
+  it("says how many of the connections that go are hidden", () => {
+    expect(questionFor(["power"], [1])).toBe("Delete Shop? 1 node inside and 2 connections, 1 of them hidden, go with it.");
+    expect(questionFor(["power"], [3])).toBe("Delete Node 3? 3 connections, 1 of them hidden, go with it.");
+    expect(questionFor(["data"], [4])).toBe("Delete Node 4? 1 hidden connection goes with it.");
+    expect(questionFor(["data", "power"], [3])).toBe("Delete Node 3? 3 hidden connections go with it.");
+  });
+
+  it("says so of one between two nodes that both go", () => {
+    expect(questionFor(["data"], [3, 4])).toBe("Delete 2 nodes? 3 connections, 2 of them hidden, go with them.");
+  });
+
+  it("asks even about hidden ones that are selected, which the canvas does not let happen", () => {
+    expect(questionFor(["data"], [], [12])).toBe("Delete connection? It is hidden.");
+    expect(questionFor(["data"], [], [10, 12])).toBe("Delete 2 connections? 1 of them is hidden.");
+  });
+});
+
 describe("what deleting the selection does", () => {
   // Node 2 is inside node 1, and node 3 inside node 2; node 4 is apart, and joined to node 2.
   const nested = graph(

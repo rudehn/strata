@@ -33,7 +33,7 @@ export function edge(n: number, source: number, target: number, fields: Partial<
 
 export const addNode = (n: number, fields?: Partial<GraphNode>): Operation => ({ op: "addNode", node: node(n, fields) });
 
-export const addEdge = (n: number, source: number, target: number): Operation => ({
+export const addEdge = (n: number, source: number, target: number, fields?: Partial<GraphEdge>): Operation => ({
   op: "addEdge",
-  edge: edge(n, source, target),
+  edge: edge(n, source, target, fields),
 });

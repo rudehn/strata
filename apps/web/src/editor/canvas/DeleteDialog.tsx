@@ -12,12 +12,13 @@ import { useReactFlow } from "@xyflow/react";
 
 /** Asks before a deletion that takes more than what is selected. */
 export function DeleteDialog({ commands }: { commands: Commands }) {
-  const { store, ui, layer } = useEditor();
+  const { store, ui, layer, hidden } = useEditor();
   const asking = useStore(ui, (state) => state.asking);
   // Worked out from the model as it is now, so that the question stays true while it is open.
   const graph = useStore(store, (state) => state.graph);
   const selection = useStore(store, (state) => state.selection);
-  const deletion = asking ? deletionOf(graph, selection, viewOf(graph, layer).lines) : undefined;
+  const unseen = useStore(hidden, (state) => state.types);
+  const deletion = asking ? deletionOf(graph, selection, viewOf(graph, layer, unseen).lines, unseen) : undefined;
   // What was last asked, still to be read while the dialog closes.
   const [shown, setShown] = useState<Deletion>();
   if (deletion && deletion.question !== shown?.question) setShown(deletion);
@@ -41,7 +42,8 @@ export function DeleteDialog({ commands }: { commands: Commands }) {
     await store.getState().refresh();
     setChecking(false);
     const { graph, selection } = store.getState();
-    const now = deletionOf(graph, selection, viewOf(graph, layer).lines);
+    const { types } = hidden.getState();
+    const now = deletionOf(graph, selection, viewOf(graph, layer, types).lines, types);
     if (!now || !ui.getState().asking) return;
     // More, or less, would go than was said: the new question is on screen to be answered.
     if (now.question !== asked) return;

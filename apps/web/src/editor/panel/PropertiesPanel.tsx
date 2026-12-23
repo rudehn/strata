@@ -109,11 +109,13 @@ interface EndProps {
   /** Small text above the node's name, and below it. */
   before?: string;
   after?: string;
+  /** The type of the connection it is listed for, which going there is to show. */
+  type?: string;
 }
 
 /** A node at the other end of a connection, which choosing selects and brings into view. */
-function End({ node, label, icon, before, after }: EndProps) {
-  const { store, layer } = useEditor();
+function End({ node, label, icon, before, after, type }: EndProps) {
+  const { store, layer, hidden } = useEditor();
   const commands = useCommands();
   // Where the other end is, if that is not the layer on screen.
   const elsewhere = useStore(store, (state) => (node.parentId === layer ? undefined : whereIs(state.graph, node)));
@@ -122,7 +124,10 @@ function End({ node, label, icon, before, after }: EndProps) {
     <Go
       icon={icon}
       label={elsewhere ? label.replace(nameOf(node), `${nameOf(node)}, ${elsewhere}`) : label}
-      onClick={() => commands.showNode(node.id)}
+      onClick={() => {
+        if (type !== undefined) hidden.getState().show(type);
+        commands.showNode(node.id);
+      }}
     >
       {/* The spaces keep the words apart for whoever reads the text rather than sees it. */}
       {before && <span className="text-xs text-muted-foreground">{before} </span>}
@@ -167,6 +172,7 @@ function Connections({ graph, node }: { graph: Graph; node: GraphNode }) {
                 icon={self ? RefreshCw : out ? ArrowRight : ArrowLeft}
                 label={edge.name ? `${to}: ${edge.name}` : to}
                 after={edge.name || undefined}
+                type={edge.type}
               />
             </li>
           );

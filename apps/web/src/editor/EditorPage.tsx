@@ -19,6 +19,7 @@ import { MoveDialog } from "./canvas/MoveDialog.tsx";
 import { loadLabelFont } from "./canvas/labels.ts";
 import { createUi, EditorContext, resting, useEditor } from "./canvas/ui.ts";
 import { EditorToolbar } from "./EditorToolbar.tsx";
+import { hiddenTypes } from "./hiddenTypes.ts";
 import { nameOf } from "./actions.ts";
 import { createMemory, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
 import type { Memory } from "./layer.ts";
@@ -85,7 +86,7 @@ function Editor({ id, asked, store }: { id: string; asked: LayerId; store: Edito
   if (gone) return <NoModel id={id} notice={notice?.message} />;
 
   return (
-    <EditorContext value={{ store, ui, modelId: id, layer, memory }}>
+    <EditorContext value={{ store, ui, modelId: id, layer, memory, hidden: hiddenTypes(id) }}>
       <ReactFlowProvider>
         <Workspace store={store} />
       </ReactFlowProvider>

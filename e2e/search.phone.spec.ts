@@ -15,7 +15,7 @@ async function expectWithin(page: Page, names: string[]): Promise<void> {
   }
 }
 
-const BUTTONS = ["Add node", "Search", "Undo", "Redo", "Zoom to fit", "Details"];
+const BUTTONS = ["Add node", "Search", "Undo", "Redo", "Connections", "Zoom to fit", "Details"];
 
 for (const width of [390, 360]) {
   test(`at ${width} px the buttons have a row of their own, which leaves the name room`, async ({ page, seed }) => {
@@ -44,13 +44,10 @@ for (const width of [390, 360]) {
     for (const [x, y] of [[mark.x - 8, mark.y + 12], [mark.x + 12, mark.y - 5], [mark.x + mark.width + 6, mark.y + 12]]) {
       expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("a")?.getAttribute("aria-label"), { x: x!, y: y! })).toBe("Strata, home");
     }
-    // One more button of the same size would still be in the row.
-    const tops = await page.getByRole("group", { name: "Editing" }).evaluate((bar) => {
-      bar.append(bar.lastElementChild!.cloneNode(true));
-      const tops = [...bar.children].map((button) => Math.round(button.getBoundingClientRect().top + button.getBoundingClientRect().height / 2));
-      bar.lastElementChild!.remove();
-      return tops;
-    });
+    const tops = await page
+      .getByRole("group", { name: "Editing" })
+      .getByRole("button")
+      .evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().top + button.getBoundingClientRect().height / 2)));
     expect(tops).toHaveLength(7);
     expect(new Set(tops).size).toBe(1);
     await expectAccessible(page);
@@ -74,3 +71,24 @@ test("on a phone, something is found and gone to by touch", async ({ page, seed 
   await expect(card(page, "Database")).toHaveClass(/selected/);
   await expect(card(page, "Database")).toBeInViewport();
 });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`at 360 px, ${colorScheme}, a type is hidden by touch, from a list that fits the screen`, async ({ page, seed }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 360, height: 700 });
+    await openRack(page, seed);
+    await page.getByRole("button", { name: "Connections", exact: true }).tap();
+    const list = page.getByRole("dialog", { name: "Connections" });
+    await expectAccessible(page, ["aria-command-name"]);
+    const { x, width } = (await list.boundingBox())!;
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(x + width).toBeLessThanOrEqual(360);
+    // As easy to touch as anything else.
+    expect((await list.locator("label").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+    await list.getByText("No type").tap();
+
+    await expect(page.locator(".react-flow__edge")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Connections, some hidden" })).toBeVisible();
+  });
+}

@@ -78,11 +78,24 @@ function hasAncestorIn(graph: Graph, node: GraphNode, ids: ReadonlySet<string>):
   return false;
 }
 
+/** "2 connections", with how many of them are hidden. */
+function connectionsGoing(total: number, hidden: number): string {
+  if (hidden === 0) return count(total, "connection");
+  if (hidden === total) return count(total, "hidden connection");
+  return `${count(total, "connection")}, ${hidden} of them hidden,`;
+}
+
 /**
  * What deleting the selection would do, or undefined if nothing is selected.
  * @param lines The lines on screen: one that stands for several connections is asked about before they go.
+ * @param hidden The types of connection that are not drawn: none of those goes without it being said.
  */
-export function deletionOf(graph: Graph, selection: Selection, lines: readonly LayerLine[] = []): Deletion | undefined {
+export function deletionOf(
+  graph: Graph,
+  selection: Selection,
+  lines: readonly LayerLine[] = [],
+  hidden: ReadonlySet<string> = new Set(),
+): Deletion | undefined {
   // Removing a container removes what is in it, and removing that again would fail.
   const nodes = [...selection.nodes].flatMap((id) => {
     const node = graph.nodes.get(id);
@@ -104,13 +117,18 @@ export function deletionOf(graph: Graph, selection: Selection, lines: readonly L
   for (const node of graph.nodes.values()) {
     if (hasAncestorIn(graph, node, selection.nodes)) going.add(node.id);
   }
+  // What goes beyond what is seen to be selected: the connections of the nodes, and any that are hidden.
   let others = 0;
-  for (const { id, sourceId, targetId } of graph.edges.values()) {
-    if (!selection.edges.has(id) && (going.has(sourceId) || going.has(targetId))) others += 1;
+  let unseen = 0;
+  for (const { id, sourceId, targetId, type } of graph.edges.values()) {
+    const selected = selection.edges.has(id);
+    if (selected ? !hidden.has(type) : !going.has(sourceId) && !going.has(targetId)) continue;
+    others += 1;
+    if (hidden.has(type)) unseen += 1;
   }
   const extra = [
     ...(containedNodes > 0 ? [count(containedNodes, "node") + " inside"] : []),
-    ...(others > 0 ? [count(others, "connection")] : []),
+    ...(others > 0 ? [connectionsGoing(others, unseen)] : []),
   ];
   const verb = containedNodes + others === 1 ? "goes" : "go";
   const them = nodes.length === 1 ? "it" : "them";
@@ -123,9 +141,13 @@ export function deletionOf(graph: Graph, selection: Selection, lines: readonly L
       }),
   );
   const asked =
-    extra.length > 0
-      ? `${extra.join(" and ")} ${verb} with ${them}.`
-      : combined
+    nodes.length === 0 && unseen > 0
+      ? edges.length === 1
+        ? "It is hidden."
+        : `${unseen} of them ${unseen === 1 ? "is" : "are"} hidden.`
+      : extra.length > 0
+        ? `${extra.join(" and ")} ${verb} with ${them}.`
+        : combined
         ? nodes.length === 0 && lines.filter((line) => line.edges.every(({ id }) => selection.edges.has(id))).length === 1
           ? "They are drawn as one line here."
           : "Some of the connections are drawn as one line here."

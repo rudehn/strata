@@ -6,6 +6,7 @@ import { ApiError, sessionId } from "../api/client.ts";
 import type { api } from "../api/client.ts";
 import { randomId } from "../lib/randomId.ts";
 import { fits } from "./batchSize.ts";
+import { showChanged } from "./hiddenTypes.ts";
 import { graphOf, keepIdentity, pruned } from "./graph.ts";
 import { createSaver, retryDelay } from "./saver.ts";
 import type { SaveState } from "./saver.ts";
@@ -418,6 +419,8 @@ export function createEditorStore(
       history.redo = redo;
     };
     const batch = { summary: clip(summary), operations: parsed.data, entry, part, revert };
+    // Before the change shows, so that what it makes is never off the screen, which would let go of the selection.
+    showChanged(modelId, result.effects, result.graph);
     queue({ ...batch, answer: () => {}, abandon: () => {} }, result.graph);
     return null;
   }
@@ -456,6 +459,7 @@ export function createEditorStore(
       forget(to, entry);
       history[from].push(reversed);
     };
+    showChanged(modelId, result.effects, result.graph);
     const answered = new Promise<Conflict[]>((answer, abandon) => {
       const summary = clip(`${verb}: ${reversed.label}`);
       queue({ summary, operations, entry, part, source: reversed, verb, revert, answer, abandon }, result.graph);

@@ -122,13 +122,16 @@ export function leftBehind(graph: Graph, from: LayerId, layer: LayerId): Target 
 /**
  * The layer to see a connection in: this one if it is drawn on its own here, or else where one of its ends is, on its
  * own if it can be.
+ * @param hidden The types not drawn. The connection's own counts as drawn, as going to it shows it.
  */
-export function layerOfEdge(graph: Graph, edgeId: string, layer: LayerId): LayerId {
+export function layerOfEdge(graph: Graph, edgeId: string, layer: LayerId, hidden: ReadonlySet<string>): LayerId {
   const edge = graph.edges.get(edgeId);
   if (!edge) return layer;
+  const others = new Set(hidden);
+  others.delete(edge.type);
   const ends = [layerOf(graph, edge.sourceId), layerOf(graph, edge.targetId)];
   const alone = (at: LayerId) =>
-    layerView(graph, at).lines.some(({ edges }) => edges.length === 1 && edges[0]!.id === edgeId);
+    layerView(graph, at, others).lines.some(({ edges }) => edges.length === 1 && edges[0]!.id === edgeId);
   return [layer, ...ends].find(alone) ?? ends[0]!;
 }
 
@@ -139,6 +142,7 @@ interface Kept {
   layer: LayerId;
   nodes: Graph["nodes"];
   edges: Graph["edges"];
+  hidden: ReadonlySet<string>;
   view: LayerView;
 }
 
@@ -161,24 +165,26 @@ function fresh(nodes: readonly GraphNode[], graph: Graph): readonly GraphNode[] 
 }
 
 /**
- * What the layer shows. It is worked out anew only when a node changes its container, comes or goes, or a connection
- * changes: renaming and moving nodes, which happens far more often, only swaps in their new selves.
+ * What the layer shows. It is worked out anew only when a node changes its container, comes or goes, a connection
+ * changes, or a type of connection is hidden or shown: renaming and moving nodes, which happens far more often, only swaps in their new selves.
  */
-export function viewOf(graph: Graph, layer: LayerId): LayerView {
-  if (kept?.layer === layer && kept.edges === graph.edges && kept.nodes === graph.nodes) return kept.view;
-  if (!kept || kept.layer !== layer || kept.edges !== graph.edges || !sameContainers(kept.nodes, graph.nodes)) {
-    kept = { layer, nodes: graph.nodes, edges: graph.edges, view: layerView(graph, layer) };
+export function viewOf(graph: Graph, layer: LayerId, hidden: ReadonlySet<string>): LayerView {
+  const same = kept?.layer === layer && kept.edges === graph.edges && kept.hidden === hidden;
+  if (same && kept!.nodes === graph.nodes) return kept!.view;
+  if (!same || !sameContainers(kept!.nodes, graph.nodes)) {
+    kept = { layer, nodes: graph.nodes, edges: graph.edges, hidden, view: layerView(graph, layer, hidden) };
   } else {
-    const nodes = fresh(kept.view.nodes, graph);
-    const standIns = fresh(kept.view.standIns, graph);
-    const same = nodes === kept.view.nodes && standIns === kept.view.standIns;
-    kept = { ...kept, nodes: graph.nodes, view: same ? kept.view : { ...kept.view, nodes, standIns } };
+    const { view } = kept!;
+    const nodes = fresh(view.nodes, graph);
+    const standIns = fresh(view.standIns, graph);
+    const unchanged = nodes === view.nodes && standIns === view.standIns;
+    kept = { ...kept!, nodes: graph.nodes, view: unchanged ? view : { ...view, nodes, standIns } };
   }
   return kept.view;
 }
 
 /** Whether neither is of the layer, so that a connection between them would not be shown in it. */
-export function bothOutside(graph: Graph, layer: LayerId, a: string, b: string): boolean {
-  const { nodes } = viewOf(graph, layer);
+export function bothOutside(graph: Graph, layer: LayerId, hidden: ReadonlySet<string>, a: string, b: string): boolean {
+  const { nodes } = viewOf(graph, layer, hidden);
   return !nodes.some(({ id }) => id === a || id === b);
 }

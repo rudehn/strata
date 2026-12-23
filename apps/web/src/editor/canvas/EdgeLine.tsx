@@ -24,13 +24,13 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
   // Follows these two nodes only, so that a drag redraws no other edge.
   const from = useInternalNode(source);
   const to = useInternalNode(target);
-  const { store, ui, layer } = useEditor();
+  const { store, ui, layer, hidden } = useEditor();
   const line = useRef<SVGPathElement>(null);
   useArrivalFocus(
     line,
     (target) =>
       "edge" in target &&
-      viewOf(store.getState().graph, layer).lines.some(
+      viewOf(store.getState().graph, layer, hidden.getState().types).lines.some(
         (drawn) => drawn.id === id && drawn.edges.some((edge) => edge.id === target.edge),
       ),
   );
