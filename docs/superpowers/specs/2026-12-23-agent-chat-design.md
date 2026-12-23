@@ -121,7 +121,7 @@ All work on the model that is open. The server sets which one that is, and the l
 
 **Accepting**
 
-- It is one change in the model and one undo, made through the same path as any edit, which learns to carry an author. This change's author is recorded as "Assistant", where a person's is "You", and so is an undo of it.
+- It is one change in the model and one undo, made through the same path as any edit, which learns to carry an author. This change's author is recorded as "Assistant". Undoing it is the person's own change, recorded as "You" like any other.
 - A proposal remembers what it was made against: the value of each field it sets as it was then, and a fingerprint of each thing it removes with everything in and on it. Anyone's change since then counts, also your own.
 - If something it sets or removes has changed since, the card says what, and offers "Accept anyway" or "Ask again".
 - If it no longer fits at all, such as when the node it adds to has gone, it leaves the canvas. The card says why, and offers "Ask again" or "Discard". The reading tools then show the model without it.
