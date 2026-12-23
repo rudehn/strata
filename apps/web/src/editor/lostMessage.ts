@@ -1,6 +1,6 @@
 // What to tell a person about the changes the server would not take.
 import { LIMITS } from "@strata/core";
-import type { ErrorCode, Operation } from "@strata/core";
+import type { Effect, ErrorCode, Graph, Operation } from "@strata/core";
 import { ApiError } from "../api/client.ts";
 
 // How many lost changes a message names.
@@ -9,7 +9,28 @@ const NAMED = 10;
 /** The changes the server refused in one go, and what it said. */
 export interface Refused {
   error: ApiError;
-  batches: { summary: string; operations: Operation[] }[];
+  batches: { summary: string; operations: Operation[]; part: { effects: Effect[] } }[];
+}
+
+const removes = ({ op }: Operation) => op === "removeNode" || op === "removeEdge";
+
+/** Whether it may be a deletion that had been done already, which only the model as it is now can tell. */
+export const mayBeDone = ({ error, batches }: Refused) =>
+  error.status === 422 && error.code === "not-found" && batches.every(({ operations }) => operations.every(removes));
+
+/**
+ * What of the refused changes is lost: all of them, but for deletions of which nothing is left to delete. That takes in
+ * what was inside or joined to what they named, some of which may have been moved out of the way elsewhere.
+ * @param graph The model as the server has it since the refusals.
+ */
+export function stillLost(refused: Refused[], graph: Graph): Refused[] {
+  return refused.flatMap((refusal) => {
+    if (!mayBeDone(refusal)) return [refusal];
+    const batches = refusal.batches.filter(({ part }) =>
+      part.effects.some(({ entity, id }) => (entity === "node" ? graph.nodes : graph.edges).has(id)),
+    );
+    return batches.length > 0 ? [{ ...refusal, batches }] : [];
+  });
 }
 
 export const isDeleted = (error: unknown) =>

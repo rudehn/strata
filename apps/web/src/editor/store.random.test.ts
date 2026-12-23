@@ -274,6 +274,26 @@ function checkReversals(log: { summary: string; operations: Operation[] }[]): vo
   }
 }
 
+/** What the model has ever had, and what has at some time gone from it, also along with what it was in or joined to. */
+function comingsAndGoings(log: { operations: Operation[] }[]) {
+  const had = new Set<string>();
+  const removed = new Set<string>();
+  let graph = emptyGraph("Shop");
+  for (const { operations } of log) {
+    const next = applied(graph, operations);
+    for (const id of [...next.nodes.keys(), ...next.edges.keys()]) had.add(id);
+    for (const id of [...graph.nodes.keys(), ...graph.edges.keys()]) {
+      if (!next.nodes.has(id) && !next.edges.has(id)) removed.add(id);
+    }
+    graph = next;
+  }
+  return { had, removed };
+}
+
+/** The id of what an operation removes by name, if it removes anything. */
+const removedBy = (operation: Operation): string[] =>
+  operation.op === "removeNode" || operation.op === "removeEdge" ? [operation.id] : [];
+
 /**
  * Two tabs on one model. With `race`, the second only adds and changes, and at the end the first undoes all it did:
  * nothing the second had saved may be missing then.
@@ -374,13 +394,18 @@ async function twoTabs(steps: (Command | Refusing)[], pauses: number[], race: bo
   }
 
   const summaries = server.log.map(({ summary }) => summary);
-  for (const { name, by } of edits) {
+  const { had, removed } = comingsAndGoings(server.log);
+  for (const { name, by, operations } of edits) {
     // Nothing is lost that the server would have taken: it refused what is missing, for what that itself was.
     if (!summaries.includes(name)) expect(server.refused, `${name} was dropped unrefused`).toContain(name);
     // Saved, or said to be lost. Never neither.
     const notices = tabs[by]!.notices.join();
     const told = notices.includes(`“${name}”`) || notices.includes(" more");
-    expect(summaries.includes(name) || told, `${name} vanished`).toBe(true);
+    // But a deletion is not one to tell of where there is nothing to delete: someone else did it, or what it was to
+    // delete never came to be.
+    const gone = (of: string) => removed.has(of) || !had.has(of);
+    const done = operations.every((operation) => removedBy(operation).some(gone));
+    expect(summaries.includes(name) || told || done, `${name} vanished`).toBe(true);
   }
   checkReversals(server.log);
 
