@@ -135,6 +135,18 @@ describe("moving nodes into another layer", () => {
     store.dispose();
   });
 
+  it("keeps the arrangement of nodes that are off the grid exactly", () => {
+    const { store, now } = open(...SCENE, addNode(6, { x: 3, y: 405 }), addNode(7, { x: 254, y: 410 }));
+
+    moveInto(store, [id(6), id(7)], id(1));
+
+    const [one, other] = [at(now(), 6), at(now(), 7)];
+    expect([other.x! - one.x!, other.y! - one.y!]).toEqual([251, 5]);
+    // The corner of the two is on the grid.
+    expect([Math.abs(one.x! % 8), Math.abs(one.y! % 8)]).toEqual([0, 0]);
+    store.dispose();
+  });
+
   it("moves to the top, from however deep", () => {
     const { store, now } = open(...SCENE);
 

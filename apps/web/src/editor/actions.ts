@@ -204,7 +204,8 @@ function arranged(
   const taken = there.map((node) => ({ ...node, ...positionOf(node, places) }));
   const wanted = near(corner, size, taken);
   const spot = roomFor({ x: snap(wanted.x), y: snap(wanted.y) }, size, taken);
-  return at.map(({ x, y }) => ({ x: spot.x + snap(x - corner.x), y: spot.y + snap(y - corner.y) }));
+  // Only the corner is on the grid: snapping each would shift those that are off it against one another.
+  return at.map(({ x, y }) => ({ x: spot.x + (x - corner.x), y: spot.y + (y - corner.y) }));
 }
 
 /** The middle of what is there, so that what arrives is put by it. */
