@@ -193,19 +193,38 @@ describe("layerView, for a large model", () => {
     return { name: "Large", description: "", nodes, edges };
   }
 
-  it.each([
-    ["the top", null],
-    ["a node", id(0)],
-  ])("shows %s in under 50 ms", (_, layer) => {
-    const graph = large();
-    const times = Array.from({ length: 5 }, () => {
+  // Noise only ever adds time, so the fastest of many runs is the closest to what the work costs.
+  function fastest(graph: Graph, layer: LayerId): number {
+    const times = Array.from({ length: 20 }, () => {
       const start = Date.now();
       const view = layerView(graph, layer);
       const time = Date.now() - start;
       expect(view.lines.length).toBeGreaterThan(0);
       return time;
     });
+    return Math.min(...times);
+  }
 
-    expect(times.sort((a, b) => a - b)[2]).toBeLessThan(50);
+  it.each([
+    ["the top", null],
+    ["a node", id(0)],
+  ])("shows %s in under 50 ms", (_, layer) => {
+    expect(fastest(large(), layer)).toBeLessThan(50);
+  });
+
+  // Climbing from each end all the way up, instead of once for each node, would take far longer.
+  it("shows a model 5,000 deep in under 50 ms", () => {
+    const nodes = Array.from({ length: 5000 }, (_, i) => node(i, { parentId: i === 0 ? null : id(i - 1) }));
+    nodes.push(node(5000));
+    // From the hundred nodes at the bottom of the chain to the node beside it.
+    const edges = Array.from({ length: 10_000 }, (_, i) => edge(10_000 + i, 4999 - (i % 100), 5000));
+    const graph = {
+      name: "Deep",
+      description: "",
+      nodes: new Map(nodes.map((each) => [each.id, each])),
+      edges: new Map(edges.map((each) => [each.id, each])),
+    };
+
+    expect(fastest(graph, null)).toBeLessThan(50);
   });
 });
