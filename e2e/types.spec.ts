@@ -143,3 +143,22 @@ for (const thing of ["node", "connection"] as const) {
     });
   });
 }
+
+test("Enter saves a type and puts its list away, a new type or one in use", async ({ page, seed }) => {
+  const { id } = await seed.model("Home");
+  await seed.change(id, [addNode(randomUUID(), "Router", "", 0), addNode(randomUUID(), "Printer", "", 160)]);
+  await page.goto(`/models/${id}`);
+  const list = page.getByRole("listbox");
+
+  for (const name of ["Router", "Printer"]) {
+    await node(page, name).click();
+    await typeField(page).click();
+    await page.keyboard.type("appliance");
+    await page.keyboard.press("Enter");
+
+    await expect(node(page, `${name}, appliance`)).toBeVisible();
+    await expect(typeField(page)).toHaveAttribute("aria-expanded", "false");
+    await expect(list).toBeHidden();
+    await expect(typeField(page)).toBeFocused();
+  }
+});
