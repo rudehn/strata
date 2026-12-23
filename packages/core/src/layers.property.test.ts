@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { edge, id, node } from "./testFixtures.ts";
-import { layerView } from "./index.ts";
+import { connectionsFromInside, layerView } from "./index.ts";
 import type { Graph, GraphEdge, LayerId, LayerView } from "./index.ts";
 
 const TYPES = ["", "a", "b"];
@@ -168,6 +168,23 @@ describe("layerView, for any nested graph", () => {
       }),
       { numRuns: 1000 },
     );
+  });
+});
+
+describe("connectionsFromInside, for any nested graph", () => {
+  it("lists what is drawn on a node's card and is not the node's own", async () => {
+    await check(({ graph }) => {
+      for (const node of graph.nodes.values()) {
+        const drawn = layerView(graph, node.parentId)
+          .lines.filter((line) => line.sourceId === node.id || line.targetId === node.id)
+          .flatMap((line) => line.edges)
+          .filter((edge) => edge.sourceId !== node.id && edge.targetId !== node.id);
+
+        const listed = connectionsFromInside(graph, node.id).map(({ edge }) => edge);
+
+        expect([...listed].sort(byId)).toEqual([...drawn].sort(byId));
+      }
+    });
   });
 });
 

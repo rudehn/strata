@@ -68,6 +68,49 @@ export function layerView(graph: Graph, layer: LayerId, hiddenTypes?: ReadonlySe
   return { nodes, standIns: [...standIns], lines, inside };
 }
 
+/** A connection with one end somewhere inside a node and the other outside it. */
+export interface FromInside {
+  edge: GraphEdge;
+  insideId: string;
+  outsideId: string;
+}
+
+/**
+ * The connections that are drawn on a node's card and are not its own: one end inside it, at any depth, and the other
+ * outside. In the model's order.
+ */
+export function connectionsFromInside(graph: Graph, id: string): FromInside[] {
+  // Whether each node is inside, worked out once, climbing in a loop as cards() does.
+  const known = new Map([[id, false]]);
+  const isInside = (start: string): boolean => {
+    const below: string[] = [];
+    let node = graph.nodes.get(start)!;
+    while (!known.has(node.id) && node.parentId !== id && node.parentId !== null) {
+      below.push(node.id);
+      node = graph.nodes.get(node.parentId)!;
+    }
+    const inside = known.get(node.id) ?? node.parentId === id;
+    known.set(node.id, inside);
+    for (const each of below) known.set(each, inside);
+    return inside;
+  };
+
+  const found: FromInside[] = [];
+  if (!graph.nodes.has(id)) return found;
+  for (const edge of graph.edges.values()) {
+    const { sourceId, targetId } = edge;
+    if (sourceId === id || targetId === id) continue;
+    const fromInside = isInside(sourceId);
+    if (fromInside === isInside(targetId)) continue;
+    found.push({
+      edge,
+      insideId: fromInside ? sourceId : targetId,
+      outsideId: fromInside ? targetId : sourceId,
+    });
+  }
+  return found;
+}
+
 /** From the outermost container down to the node itself; empty for null. */
 export function pathTo(graph: Graph, id: LayerId): GraphNode[] {
   const path: GraphNode[] = [];
