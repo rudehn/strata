@@ -160,9 +160,11 @@ The server brings the database's tables up to date by itself when it starts.
 With the Compose file above, this writes the whole database to one file, while Strata keeps running:
 
 ```sh
-docker compose exec -T db pg_dump --username=strata --format=custom strata > strata.dump
+docker compose exec -T db pg_dump --username=strata --format=custom strata > strata.dump.new &&
+mv strata.dump.new strata.dump
 ```
 
+A dump that fails leaves the last good one as it was.
 Keep copies somewhere other than the machine that runs Strata.
 
 A dump can be restored by the version of Strata that made it or a newer one, not by an older one.
