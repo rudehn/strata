@@ -35,16 +35,30 @@ async function isFree(port: number, host: string): Promise<boolean> {
 }
 
 /**
- * A port for a server that listens on every address. One that another program has on 127.0.0.1 alone can be taken
- * too, and requests sent there then reach that program, so it is asked for separately.
+ * The port got by listening on every address, or undefined if the candidate is taken. Linux says so where a program has
+ * it on 127.0.0.1 alone, which a Mac does not. Asked for any port, there is no other to try: the error stands.
  */
-export async function freePort(candidate = 0): Promise<number> {
+async function listenedOn(candidate: number): Promise<number | undefined> {
   const probe = createServer().listen(candidate);
-  await once(probe, "listening");
+  try {
+    await once(probe, "listening");
+  } catch (error) {
+    if (candidate === 0 || (error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+    return undefined;
+  }
   const { port } = probe.address() as AddressInfo;
   probe.close();
   await once(probe, "close");
-  return (await isFree(port, "127.0.0.1")) ? port : freePort();
+  return port;
+}
+
+/**
+ * A port for a server that listens on every address. One that another program has on 127.0.0.1 alone may be had too,
+ * and requests sent there then reach that program, so it is asked for separately.
+ */
+export async function freePort(candidate = 0): Promise<number> {
+  const port = await listenedOn(candidate);
+  return port !== undefined && (await isFree(port, "127.0.0.1")) ? port : freePort();
 }
 
 /** Accepts connections and never says anything. */
