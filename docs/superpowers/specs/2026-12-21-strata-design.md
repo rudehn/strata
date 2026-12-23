@@ -2,8 +2,11 @@
 
 **Date:** 2026-12-21
 **Status:** Approved by the owner, 2026-12-21.
-The first version, the core editor, is built; publishing and the first deploy are what remain of it.
-Nothing marked *(second)* or *(third)* is built.
+The first version, the core editor, is built and published.
+
+The second version, designed in [layers](2026-12-22-layers-design.md), is built too; that design wins where the two differ.
+Its history panel moves to a later version.
+Of the rest marked *(second)* below, search is built, and nothing marked *(third)* is.
 
 "Strata" is a working name.
 
