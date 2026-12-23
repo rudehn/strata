@@ -86,6 +86,13 @@ export function useCommands() {
       }
     }
 
+    function search(): void {
+      if (ui.getState().dragging) return;
+      settle();
+      // Noted now: the dialog takes the keyboard, and a name being typed on the canvas goes with it.
+      ui.setState({ searching: { from: document.activeElement } });
+    }
+
     function rename(id: string): void {
       // In the first instant of a layer its cards are not yet known: the name field comes with the card.
       ui.setState({ naming: id });
@@ -328,6 +335,7 @@ export function useCommands() {
         return Boolean(node || edge);
       },
       settle,
+      search,
       addAt,
       addAtCentre,
       rename,

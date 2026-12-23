@@ -186,7 +186,8 @@ test("a wide model opens whole, or from where it starts, and the bar at the top 
     expect(x).toBeGreaterThanOrEqual(0);
     expect(x + wide).toBeLessThanOrEqual(width);
   }
-  expect((await page.locator(".react-flow").boundingBox())!.y).toBeLessThanOrEqual(68);
+  // One bar, with the name on one row and the buttons under it.
+  expect((await page.locator(".react-flow").boundingBox())!.y).toBeLessThanOrEqual(86);
 });
 
 test("a model too wide to read whole opens at its start", async ({ page, seed }) => {

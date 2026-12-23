@@ -12,6 +12,12 @@ export type Properties = Record<string, PropertyValue>;
 /** A change to some properties; null removes one. */
 export type PropertyPatch = Record<string, PropertyValue | null>;
 
+/** A value as people read it. */
+export function asText({ kind, value }: PropertyValue): string {
+  if (kind === "boolean") return value ? "yes" : "no";
+  return String(value);
+}
+
 export interface GraphNode {
   id: string;
   parentId: string | null;

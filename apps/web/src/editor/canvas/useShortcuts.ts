@@ -82,6 +82,16 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       return true;
     }
 
+    /** Cmd+K, Ctrl+K or a slash. The first two work while typing too, where a slash is a slash. */
+    function asksToSearch(event: KeyboardEvent, target: Element): boolean {
+      if (event.altKey) return false;
+      if (event.metaKey || event.ctrlKey) {
+        return !event.shiftKey && event.key.toLowerCase() === "k" && !target.closest("[role=dialog], [role=menu]");
+      }
+      // Not where a field was taken away: what was meant for it may well hold a slash.
+      return event.key === "/" && !target.closest(`${ELSEWHERE}, [data-key-sink]`);
+    }
+
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target instanceof Element ? event.target : document.body;
       const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
@@ -99,7 +109,15 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         commands.duplicate();
         return;
       }
-      if (event.defaultPrevented || target.closest(ELSEWHERE)) return;
+      if (event.defaultPrevented) return;
+      if (asksToSearch(event, target)) {
+        // The browser has a search of its own on these keys.
+        event.preventDefault();
+        stop();
+        commands.search();
+        return;
+      }
+      if (target.closest(ELSEWHERE)) return;
       const onCanvas = target === document.body || target.closest("[data-canvas]") !== null;
       const key = event.key;
       const undoing = command && !event.altKey && key.toLowerCase() === "z";

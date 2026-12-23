@@ -15,6 +15,8 @@ export interface CanvasUi {
   movingInto: readonly string[] | null;
   /** Whether a deletion of the selection is waiting to be agreed to. */
   asking: boolean;
+  /** While search is open, where the keyboard was when it was asked for. */
+  searching: { from: Element | null } | null;
   /** Where nodes are while a drag or a held arrow key moves them: not yet part of the model. */
   moving: ReadonlyMap<string, Point>;
   /** Whether the pointer is moving nodes. */
@@ -35,6 +37,7 @@ export const resting = (): CanvasUi => ({
   connecting: null,
   movingInto: null,
   asking: false,
+  searching: null,
   moving: new Map(),
   dragging: false,
   details: false,

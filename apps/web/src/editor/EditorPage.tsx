@@ -24,6 +24,7 @@ import { createMemory, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
 import type { Memory } from "./layer.ts";
 import { notices, say } from "./notices.ts";
 import { PropertiesPanel } from "./panel/PropertiesPanel.tsx";
+import { SearchDialog } from "./SearchDialog.tsx";
 import { findEditor, openEditor } from "./store.ts";
 import type { EditorStore } from "./store.ts";
 
@@ -172,6 +173,7 @@ function Workspace({ store }: { store: EditorStore }) {
       <ConnectDialog commands={commands} />
       <MoveDialog commands={commands} />
       <DeleteDialog commands={commands} />
+      <SearchDialog commands={commands} />
     </>
   );
 }
