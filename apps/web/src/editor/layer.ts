@@ -19,6 +19,7 @@ export function createMemory() {
   let show: Target | undefined;
   // What is to have the keyboard as soon as it is drawn.
   let focus: Target | undefined;
+  let standing: LayerId = null;
   return {
     /** Where the nodes without a position were put. */
     places: new Map<string, Point>(),
@@ -50,6 +51,11 @@ export function createMemory() {
       asked = undefined;
       return target;
     },
+    stand(layer: LayerId): void {
+      standing = layer;
+    },
+    /** The layer on screen now, for what was made in one and is pressed in another, as a message's button is. */
+    standing: (): LayerId => standing,
     toFocus(target: Target | undefined): void {
       focus = target;
     },
@@ -133,6 +139,7 @@ function fresh(nodes: readonly GraphNode[], graph: Graph): readonly GraphNode[] 
  * changes: renaming and moving nodes, which happens far more often, only swaps in their new selves.
  */
 export function viewOf(graph: Graph, layer: LayerId): LayerView {
+  if (kept?.layer === layer && kept.edges === graph.edges && kept.nodes === graph.nodes) return kept.view;
   if (!kept || kept.layer !== layer || kept.edges !== graph.edges || !sameContainers(kept.nodes, graph.nodes)) {
     kept = {
       layer,
@@ -140,7 +147,7 @@ export function viewOf(graph: Graph, layer: LayerId): LayerView {
       edges: graph.edges,
       view: layerView(graph, layer),
     };
-  } else if (kept.nodes !== graph.nodes) {
+  } else {
     const nodes = fresh(kept.view.nodes, graph);
     const standIns = fresh(kept.view.standIns, graph);
     const same = nodes === kept.view.nodes && standIns === kept.view.standIns;

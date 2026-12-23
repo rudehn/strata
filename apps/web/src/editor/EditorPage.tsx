@@ -46,7 +46,7 @@ export function EditorPage() {
     return <LoadError error={editor.error} retrying={editor.loading} onRetry={() => void editor.reload()} />;
   }
   if (!editor.data) return <Loading />;
-  return <Editor key={id} id={id} asked={node ?? null} store={editor.data} />;
+  return <Editor key={id} id={id} asked={node?.toLowerCase() ?? null} store={editor.data} />;
 }
 
 /** In place of a model that the server does not give. It says that the trash has it only once the trash says so. */
@@ -99,13 +99,16 @@ function useStandingLayer(id: string, asked: LayerId, store: EditorStore, memory
   const toast = useToast();
   // Once for each address.
   const told = useRef<string>(undefined);
+  const said = useRef<{ close: () => void }>(undefined);
 
   useEffect(() => {
     if (gone || asked === null || layer === asked || told.current === asked) return;
     told.current = asked;
     const { graph } = store.getState();
     const lost = memory.lostName(asked);
-    toast.show({
+    // One such message at a time: going back through several such addresses is one piece of news.
+    said.current?.close();
+    said.current = toast.show({
       title: lost ? `“${lost}” is no longer there` : "There is no such node",
       description: `Showing ${layer === null ? "the top of the model" : nameOf(graph.nodes.get(layer))}.`,
     });
@@ -127,6 +130,7 @@ function useArrival(): void {
   const { store, ui, layer, memory } = useEditor();
   const before = useRef(layer);
   useLayoutEffect(() => {
+    memory.stand(layer);
     const from = before.current;
     if (from === layer) return;
     before.current = layer;

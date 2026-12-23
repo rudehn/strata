@@ -31,6 +31,8 @@ export function useCommands() {
   const toast = useToast();
 
   return useMemo(() => {
+    // Not the layer these were made in, for the sake of a message's button pressed after it was left.
+    const here = () => memory.standing();
     const canvas = () => document.querySelector<HTMLElement>(".react-flow");
 
     /** Makes the move in hand part of the model. */
@@ -116,21 +118,33 @@ export function useCommands() {
       const { graph: before, undoLabel, redoLabel, [which]: change } = store.getState();
       const answered = change();
       // The change shows at once, unless it is somewhere else.
-      const elsewhere = changeElsewhere(before, store.getState().graph, layer);
-      if (elsewhere) {
-        const said = toast.show({
+      const elsewhere = changeElsewhere(before, store.getState().graph, here(), inPanel());
+      const said =
+        elsewhere &&
+        toast.show({
           title: which === "undo" ? `Undone: ${undoLabel}` : `Redone: ${redoLabel}`,
           action: {
             label: "Go there",
             onClick: () => {
               // Left open it would keep the keyboard, which is wanted where this leads.
-              said.close();
+              said?.close();
               goTo(elsewhere.layer, elsewhere.target);
             },
           },
         });
+      if ((await answered).length > 0) {
+        said?.close();
+        toast.show({ title: BLOCKED[which], variant: "destructive" });
       }
-      if ((await answered).length > 0) toast.show({ title: BLOCKED[which], variant: "destructive" });
+    }
+
+    /** The ids of what the panel is about. */
+    function inPanel(): ReadonlySet<string> {
+      const { nodes, edges } = store.getState().selection;
+      const about = new Set([...nodes, ...edges]);
+      const open = here();
+      if (about.size === 0 && open !== null && ui.getState().details) about.add(open);
+      return about;
     }
 
     const undo = () => reverse("undo");
@@ -173,6 +187,7 @@ export function useCommands() {
     function goTo(to: LayerId, target?: Target): void {
       if (ui.getState().dragging) return;
       leave();
+      const layer = here();
       if (to !== layer) {
         memory.ask(to, target);
         void navigate(pathOfLayer(modelId, to));
@@ -188,7 +203,7 @@ export function useCommands() {
     function openNode(id: string): void {
       const { graph } = store.getState();
       const at = layerOf(graph, id);
-      if (at === layer) goTo(id);
+      if (at === here()) goTo(id);
       else goTo(at, { node: id });
     }
 
@@ -228,9 +243,10 @@ export function useCommands() {
       openNode,
       /** Selects a node, in the layer it is in. */
       showNode: (id: string) => goTo(layerOf(store.getState().graph, id), { node: id }),
-      showEdge: (id: string) => goTo(layerOfEdge(store.getState().graph, id, layer), { edge: id }),
+      showEdge: (id: string) => goTo(layerOfEdge(store.getState().graph, id, here()), { edge: id }),
       /** Opens the layer above this one. */
       up: () => {
+        const layer = here();
         if (layer !== null) goTo(layerOf(store.getState().graph, layer));
       },
       enterLine,

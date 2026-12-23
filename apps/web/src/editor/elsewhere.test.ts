@@ -56,4 +56,15 @@ describe("where a change is that a layer does not show", () => {
     expect(changeElsewhere(home, joined, id(1))).toEqual({ layer: id(5), target: { edge: id(11) } });
     expect(changeElsewhere(joined, home, id(1))).toEqual({ layer: id(5) });
   });
+
+  it("counts what only the panel shows as shown only while the panel is on it", () => {
+    const described = after({ op: "updateNode", id: id(4), set: { description: "Old" } });
+
+    expect(changeElsewhere(home, described, null)).toEqual({ layer: null, target: { node: id(4) } });
+    expect(changeElsewhere(home, described, null, new Set([id(4)]))).toBeNull();
+    // The open node, whose card is not there to change.
+    const open = after({ op: "updateNode", id: id(2), set: { description: "Old" } });
+    expect(changeElsewhere(home, open, id(2))).toEqual({ layer: id(1), target: { node: id(2) } });
+    expect(changeElsewhere(home, open, id(2), new Set([id(2)]))).toBeNull();
+  });
 });
