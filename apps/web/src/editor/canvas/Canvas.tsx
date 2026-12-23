@@ -4,16 +4,22 @@ import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow
 import { Maximize, Pencil, Plus, Spline, SquareDashed, Trash2 } from "lucide-react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, TouchEvent } from "react";
+import type { LayerView } from "@strata/core";
 import { useStore } from "zustand";
+import { nameOf } from "../actions.ts";
 import type { Point } from "../actions.ts";
+import { bothOutside, viewOf } from "../layer.ts";
+import type { Selection } from "../store.ts";
 import { MIN_ZOOM, useCommands } from "./commands.ts";
 import { ConnectionPreview } from "./ConnectionPreview.tsx";
 import { ArrowHeads, EdgeLine } from "./EdgeLine.tsx";
-import { cardsOf, labelled, linesOf, placesOf, SNAP } from "./elements.ts";
+import { boxesOf, cardsOf, isSelected, labelled, linesOf, placesOf, SNAP } from "./elements.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 import { NodeCard } from "./NodeCard.tsx";
 import { openingViewport } from "./opening.ts";
 import type { Size } from "./opening.ts";
+import { StandIn } from "./StandIn.tsx";
+import { placeStandIns, STAND_IN } from "./standIns.ts";
 import { useEditor } from "./ui.ts";
 import { useCoarsePointer } from "./useCoarsePointer.ts";
 import { useDrag } from "./useDrag.ts";
@@ -26,7 +32,7 @@ const ARIA_LABELS = {
   "edge.a11yDescription.default":
     "Press enter or space to select a connection. You can then press delete to remove it or escape to cancel.",
 };
-const NODE_TYPES = { card: NodeCard };
+const NODE_TYPES = { card: NodeCard, standIn: StandIn };
 const EDGE_TYPES = { line: EdgeLine };
 const MULTI_SELECT = ["Shift", "Meta", "Control"];
 const GRID: [number, number] = [SNAP, SNAP];
@@ -48,24 +54,50 @@ function reselect(set: ReadonlySet<string>, changes: NodeChangeset | EdgeChanges
   return next;
 }
 
+/** The selection with every connection of the line with this id in it, or out of it. */
+function withLine(edges: Set<string>, view: LayerView, id: string, picked: boolean): void {
+  for (const edge of view.lines.find((line) => line.id === id)?.edges ?? []) {
+    if (picked) edges.add(edge.id);
+    else edges.delete(edge.id);
+  }
+}
+
+/**
+ * The selected connections that are drawn as selected. What is picked on the canvas replaces what was picked without
+ * being seen there, as one of several drawn as one line can be, from the panel.
+ */
+function seen(view: LayerView, selection: Selection): Set<string> {
+  return new Set(view.lines.filter((line) => isSelected(line, selection)).flatMap(({ edges }) => edges.map(({ id }) => id)));
+}
+
 export function Canvas() {
-  const { store, ui } = useEditor();
+  const { store, ui, layer } = useEditor();
   const graph = useStore(store, (state) => state.graph);
   const selection = useStore(store, (state) => state.selection);
   const moving = useStore(ui, (state) => state.moving);
   const commands = useCommands();
   const flow = useReactFlow();
 
+  const view = viewOf(graph, layer);
+
   // Filled as nodes without a position turn up. It gives the same answer however often it is asked.
   const [known] = useState(() => new Map<string, Point>());
-  const places = placesOf(graph, known);
+  const places = placesOf(view.nodes, known);
+  const settled = useMemo(() => boxesOf(view.nodes, places), [view, places]);
+  const standIns = useMemo(() => placeStandIns(view, settled), [view, settled]);
+  // The stand-ins' too, which connections and their names run to.
+  const boxes = useMemo(
+    () => new Map([...settled, ...[...standIns].map(([id, at]) => [id, { ...at, ...STAND_IN }] as const)]),
+    [settled, standIns],
+  );
+  const open = layer === null ? undefined : graph.nodes.get(layer);
   const naming = useStore(ui, (state) => state.naming);
   const onlySelectedDrag = useCoarsePointer();
   const nodes = useMemo(
-    () => cardsOf(graph, { selection, places, moving, naming, onlySelectedDrag }),
-    [graph, selection, places, moving, naming, onlySelectedDrag],
+    () => cardsOf(view, { selection, places, standIns, open, moving, naming, onlySelectedDrag }),
+    [view, selection, places, standIns, open, moving, naming, onlySelectedDrag],
   );
-  const lines = useMemo(() => linesOf(graph, selection), [graph, selection]);
+  const lines = useMemo(() => linesOf(graph, view, selection), [graph, view, selection]);
   // The room there is, which how the model is first shown depends on.
   const room = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size | null>(null);
@@ -75,7 +107,7 @@ export function Canvas() {
     setSize({ width, height });
   }, []);
   if (size && opening.size !== size) setOpening({ viewport: openingViewport(nodes, size), size });
-  const labels = useLabels(graph, lines, places, moving, opening);
+  const labels = useLabels(view, lines, boxes, moving, opening);
   const edges = useMemo(() => labelled(lines, labels), [lines, labels]);
   useShortcuts(commands, places);
 
@@ -86,9 +118,9 @@ export function Canvas() {
 
   const onNodesChange = useCallback(
     (changes: NodeChangeset<CardNode>) => {
-      const { selection, select } = store.getState();
+      const { graph, selection, select } = store.getState();
       const picked = reselect(selection.nodes, changes);
-      if (picked) select({ ...selection, nodes: picked });
+      if (picked) select({ nodes: picked, edges: seen(viewOf(graph, layer), selection) });
 
       let next: Map<string, Point> | undefined;
       for (const change of changes.toArray()) {
@@ -98,18 +130,25 @@ export function Canvas() {
       }
       if (next) ui.setState({ moving: next });
     },
-    [store, ui],
+    [store, ui, layer],
   );
 
   const onEdgesChange = useCallback(
     (changes: EdgeChangeset<LineEdge>) => {
-      const { selection, select } = store.getState();
       // A box takes the connections between what is in it, below. React Flow also takes those leading out of it,
       // which would then be deleted without a question.
-      const picked = !boxing.current && reselect(selection.edges, changes);
-      if (picked) select({ ...selection, edges: picked });
+      if (boxing.current) return;
+      const { graph, selection, select } = store.getState();
+      const view = viewOf(graph, layer);
+      let edges: Set<string> | undefined;
+      for (const change of changes.toArray()) {
+        if (change.type !== "select") continue;
+        edges ??= seen(view, selection);
+        withLine(edges, view, change.id, change.selected);
+      }
+      if (edges) select({ ...selection, edges });
     },
-    [store],
+    [store, layer],
   );
 
   function onSelectionStart() {
@@ -119,10 +158,15 @@ export function Canvas() {
   function onSelectionEnd() {
     boxing.current = false;
     const { graph, selection, select } = store.getState();
-    const within = [...graph.edges.values()].filter(
+    const within = viewOf(graph, layer).lines.filter(
       ({ sourceId, targetId }) => selection.nodes.has(sourceId) && selection.nodes.has(targetId),
     );
-    select({ ...selection, edges: new Set(within.map(({ id }) => id)) });
+    select({ ...selection, edges: new Set(within.flatMap(({ edges }) => edges.map(({ id }) => id))) });
+  }
+
+  /** A click on nothing lets everything go, also what React Flow does not know to be selected. */
+  function onPaneClick() {
+    store.getState().select({ nodes: new Set(), edges: new Set() });
   }
 
   /** A connection dropped anywhere on a node goes to that node. */
@@ -134,7 +178,7 @@ export function Canvas() {
     const to = under.map((element) => element.closest<HTMLElement>(".react-flow__node")).find(Boolean)?.dataset.id;
     // Let go on the dot it started from, the drag was taken back.
     const back = to === from && under.some((element) => element.getAttribute("data-handleid") === state.fromHandle?.id);
-    if (to && !back) commands.connect(from, to);
+    if (to && !back && !bothOutside(store.getState().graph, layer, from, to)) commands.connect(from, to);
   }
 
   /** Notes what a menu would be about, before it opens. */
@@ -154,8 +198,14 @@ export function Canvas() {
   function onMenu(open: boolean) {
     const { selection, select } = store.getState();
     if (!open) return;
-    if ("node" in target && !selection.nodes.has(target.node)) select({ nodes: new Set([target.node]), edges: new Set() });
-    if ("edge" in target && !selection.edges.has(target.edge)) select({ nodes: new Set(), edges: new Set([target.edge]) });
+    if ("node" in target && !selection.nodes.has(target.node) && !isStandIn(target.node)) {
+      select({ nodes: new Set([target.node]), edges: new Set() });
+    }
+    if ("edge" in target) {
+      const edges = new Set<string>();
+      withLine(edges, view, target.edge, true);
+      if ([...edges].some((id) => !selection.edges.has(id))) select({ nodes: new Set(), edges });
+    }
   }
 
   function onDoubleClick(event: MouseEvent) {
@@ -166,6 +216,7 @@ export function Canvas() {
     }
   }
 
+  const isStandIn = (id: string) => view.standIns.some((node) => node.id === id);
   const several = selection.nodes.size + selection.edges.size > 1;
   const items =
     "at" in target && !several ? (
@@ -183,7 +234,7 @@ export function Canvas() {
       </>
     ) : (
       <>
-        {"node" in target && !several && (
+        {"node" in target && !several && !isStandIn(target.node) && (
           <>
             <MenuItem icon={Pencil} onClick={() => commands.rename(target.node)}>
               Rename
@@ -194,9 +245,15 @@ export function Canvas() {
             <MenuSeparator />
           </>
         )}
-        <MenuItem icon={Trash2} variant="destructive" onClick={commands.deleteSelected}>
-          Delete
-        </MenuItem>
+        {"node" in target && isStandIn(target.node) ? (
+          <MenuItem icon={Spline} onClick={() => commands.startConnecting(target.node)}>
+            Connect to…
+          </MenuItem>
+        ) : (
+          <MenuItem icon={Trash2} variant="destructive" onClick={commands.deleteSelected}>
+            Delete
+          </MenuItem>
+        )}
       </>
     );
 
@@ -246,6 +303,7 @@ export function Canvas() {
             onEdgesChange={onEdgesChange}
             onSelectionStart={onSelectionStart}
             onSelectionEnd={onSelectionEnd}
+            onPaneClick={onPaneClick}
             onConnectEnd={onConnectEnd}
             onNodeDragStart={drag.onStart}
             onNodeDragStop={drag.onStop}
@@ -259,7 +317,7 @@ export function Canvas() {
             defaultViewport={opening.viewport}
             minZoom={MIN_ZOOM}
             maxZoom={2}
-            onlyRenderVisibleElements={graph.nodes.size > ALL_DRAWN}
+            onlyRenderVisibleElements={nodes.length > ALL_DRAWN}
             zoomOnDoubleClick={false}
             // The keyboard is handled in useShortcuts, where Enter names and a held arrow is one change.
             disableKeyboardA11y
@@ -272,12 +330,12 @@ export function Canvas() {
             <Background variant={BackgroundVariant.Dots} gap={SNAP * 3} size={1.5} />
           </ReactFlow>}
         </div>
-        {graph.nodes.size === 0 && (
+        {view.nodes.length === 0 && (
           <p className="pointer-events-none absolute inset-x-6 top-1/2 -translate-y-1/2 text-center text-sm text-muted-foreground">
             <span className="pointer-coarse:hidden">
-              Double-click anywhere, or press <kbd className="rounded-sm border border-border bg-card px-1.5 font-sans">N</kbd>, to add the first node.
+              Double-click anywhere, or press <kbd className="rounded-sm border border-border bg-card px-1.5 font-sans">N</kbd>, to add {open ? `a node inside ${nameOf(open)}` : "the first node"}.
             </span>
-            <span className="hidden pointer-coarse:inline">Tap Add node to start the model.</span>
+            <span className="hidden pointer-coarse:inline">Tap Add node to {open ? `add one inside ${nameOf(open)}` : "start the model"}.</span>
           </p>
         )}
       </div>

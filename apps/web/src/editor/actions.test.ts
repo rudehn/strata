@@ -55,9 +55,27 @@ describe("adding a node", () => {
     const server = modelServer();
     const store = createEditorStore(server.document(), server.client().api, () => {});
 
-    const added = addCard(store, { x: 0, y: 0 })!;
+    const added = addCard(store, null, { x: 0, y: 0 })!;
 
     expect(store.getState().graph.nodes.get(added)).toMatchObject({ name: "New node", type: "" });
     store.dispose();
+  });
+});
+
+describe("what deleting a combined line does", () => {
+  const joined = graph(addNode(1), addNode(2), addEdge(10, 1, 2), addEdge(11, 1, 2));
+  const line = (...edges: number[]) => ({
+    id: "line",
+    sourceId: id(1),
+    targetId: id(2),
+    edges: edges.map((n) => joined.edges.get(id(n))!),
+  });
+
+  it("asks first when it stands for several, and not for one of them alone", () => {
+    expect(deletionOf(joined, select([], [10, 11]), [line(10, 11)])).toMatchObject({
+      what: "2 connections",
+      question: "Delete 2 connections? They are drawn as one line here.",
+    });
+    expect(deletionOf(joined, select([], [10]), [line(10, 11)])!.question).toBeUndefined();
   });
 });

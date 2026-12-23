@@ -45,7 +45,7 @@ function show(select: { nodes?: string[]; edges?: string[] } = { nodes: [API] },
     <Mode>
       <ToastProvider>
         <ReactFlowProvider>
-          <EditorContext value={{ store, ui }}>
+          <EditorContext value={{ store, ui, layer: null }}>
             <PropertiesPanel store={store} />
           </EditorContext>
         </ReactFlowProvider>

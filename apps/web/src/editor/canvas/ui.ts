@@ -1,4 +1,5 @@
 // What the canvas is in the middle of, which is no part of the model.
+import type { LayerId } from "@strata/core";
 import { createContext, useContext } from "react";
 import { createStore } from "zustand/vanilla";
 import type { Point } from "../actions.ts";
@@ -41,7 +42,14 @@ export function createUi() {
 
 export type UiStore = ReturnType<typeof createUi>;
 
-export const EditorContext = createContext<{ store: EditorStore; ui: UiStore } | null>(null);
+export interface Editor {
+  store: EditorStore;
+  ui: UiStore;
+  /** The node that is open, or null for the top of the model. */
+  layer: LayerId;
+}
+
+export const EditorContext = createContext<Editor | null>(null);
 
 export function useEditor() {
   const editor = useContext(EditorContext);

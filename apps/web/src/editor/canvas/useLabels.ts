@@ -1,10 +1,9 @@
-import type { Graph } from "@strata/core";
+import type { LayerView } from "@strata/core";
 import { useViewportStore } from "@xyflow/react";
 import type { Viewport } from "@xyflow/react";
 import { useEffect, useMemo, useState } from "react";
 import type { Point } from "../actions.ts";
 import type { Rect } from "./edgePaths.ts";
-import { positionOf, shown } from "./elements.ts";
 import type { LineEdge } from "./elements.ts";
 import { hasLabelFont, Labeller, loadLabelFont } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
@@ -39,12 +38,13 @@ function viewOf(key: string): Rect | null {
  * Where each edge's name goes. Names are placed as their lines come into view, and after a change only those near it
  * are placed again, so that one costs much the same in a big model as in a small one. Nodes being moved are followed,
  * and their names stay where they are when let go.
+ * @param settled Where each card is when nothing is being moved.
  * @param opening How the model is first shown, until React Flow can say what is in view.
  */
 export function useLabels(
-  graph: Graph,
+  view: LayerView,
   lines: LineEdge[],
-  places: ReadonlyMap<string, Point>,
+  settled: ReadonlyMap<string, Rect>,
   moving: ReadonlyMap<string, Point>,
   opening: { viewport: Viewport; size: Size },
 ): ReadonlyMap<string, Label> {
@@ -59,16 +59,6 @@ export function useLabels(
     width === 0 ? inView(opening.viewport, opening.size) : inView({ x, y, zoom }, { width, height }),
   );
 
-  const settled = useMemo(
-    () =>
-      new Map<string, Rect>(
-        shown(graph).map((node) => {
-          const { width, height } = node;
-          return [node.id, { ...positionOf(node, places), width, height }];
-        }),
-      ),
-    [graph, places],
-  );
   const boxes = useMemo(() => {
     if (moving.size === 0) return settled;
     const moved = new Map(settled);
@@ -78,9 +68,9 @@ export function useLabels(
     }
     return moved;
   }, [settled, moving]);
-  // Selecting makes new edge objects that say the same, so the names are only asked for when the edges change.
-  const [named, setNamed] = useState(() => ({ of: graph.edges, edges: lines.map(namedOf) }));
-  if (named.of !== graph.edges) setNamed({ of: graph.edges, edges: lines.map(namedOf) });
+  // Selecting makes new edge objects that say the same, so the names are only asked for when the lines change.
+  const [named, setNamed] = useState(() => ({ of: view.lines, edges: lines.map(namedOf) }));
+  if (named.of !== view.lines) setNamed({ of: view.lines, edges: lines.map(namedOf) });
 
   // Asked again with the same, the labeller gives the same, so this holds however often it is worked out.
   return useMemo(() => labeller.of.update(boxes, named.edges, viewOf(key)), [labeller, boxes, named, key]);

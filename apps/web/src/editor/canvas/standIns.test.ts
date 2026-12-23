@@ -1,0 +1,75 @@
+import { layerView } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode } from "@strata/core";
+import { describe, expect, it } from "vitest";
+import type { Rect } from "./edgePaths.ts";
+import { overlaps } from "./grid.ts";
+import { placeStandIns, STAND_IN } from "./standIns.ts";
+
+const node = (id: string, parentId: string | null = null): GraphNode => ({
+  id, parentId, type: "", name: id, description: "", properties: {}, x: 0, y: 0, width: 184, height: 64,
+});
+const edge = (sourceId: string, targetId: string): GraphEdge => ({
+  id: `${sourceId}-${targetId}`, sourceId, targetId, type: "", name: "", properties: {},
+});
+const graphOf = (nodes: GraphNode[], edges: GraphEdge[]): Graph => ({
+  name: "Shop",
+  description: "",
+  nodes: new Map(nodes.map((item) => [item.id, item])),
+  edges: new Map(edges.map((item) => [item.id, item])),
+});
+const box = (x: number, y: number): Rect => ({ x, y, width: 184, height: 64 });
+
+/** Inside "open": a at the top, b far below it. Outside: callers and callees. */
+const inside = [node("open"), node("a", "open"), node("b", "open")];
+const boxes = new Map([["a", box(0, 0)], ["b", box(400, 600)]]);
+
+const place = (outside: string[], edges: GraphEdge[]) => {
+  const view = layerView(graphOf([...inside, ...outside.map((id) => node(id))], edges), "open");
+  return placeStandIns(view, boxes);
+};
+
+describe("placeStandIns", () => {
+  it("puts one whose connections all lead in on the left, and any other on the right", () => {
+    const places = place(["caller", "callee", "both"], [
+      edge("caller", "a"),
+      edge("a", "callee"),
+      edge("both", "a"),
+      edge("b", "both"),
+    ]);
+
+    expect(places.get("caller")!.x + STAND_IN.width).toBeLessThan(0);
+    expect(places.get("callee")!.x).toBeGreaterThan(584);
+    expect(places.get("both")!.x).toBe(places.get("callee")!.x);
+  });
+
+  it("orders a column by the middle height of what its connections reach", () => {
+    const places = place(["low", "high", "middle"], [
+      edge("low", "b"),
+      edge("high", "a"),
+      edge("middle", "a"),
+      edge("middle", "b"),
+    ]);
+
+    expect(places.get("high")!.y).toBeLessThan(places.get("middle")!.y);
+    expect(places.get("middle")!.y).toBeLessThan(places.get("low")!.y);
+    // Level with what it reaches, when nothing is in the way.
+    expect(places.get("low")!.y).toBe(600);
+  });
+
+  it("overlaps neither another stand-in nor what is inside", () => {
+    const outside = Array.from({ length: 12 }, (_, n) => `out${n}`);
+    const places = place(outside, outside.map((id, n) => (n % 2 ? edge(id, "a") : edge("a", id))));
+
+    const all = [...boxes.values(), ...[...places.values()].map(({ x, y }) => ({ x, y, ...STAND_IN }))];
+    expect(places.size).toBe(12);
+    for (const [index, one] of all.entries()) {
+      for (const other of all.slice(index + 1)) expect(overlaps(one, other)).toBe(false);
+    }
+  });
+
+  it("has nothing to place in an empty layer", () => {
+    const view = layerView(graphOf([node("open"), node("caller")], [edge("caller", "open")]), "open");
+
+    expect(placeStandIns(view, new Map()).size).toBe(0);
+  });
+});

@@ -6,9 +6,11 @@ import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
 import { addNode, connect, deletionOf, moveNodes } from "../actions.ts";
 import type { Deletion, Point } from "../actions.ts";
+import { viewOf } from "../layer.ts";
+import { reveal } from "../panel/usePanelPlacement.ts";
 import { focusAfter, focusNode } from "./focus.ts";
 import { freeSpot } from "./freeSpot.ts";
-import { linesOf, shown, SNAP } from "./elements.ts";
+import { SNAP } from "./elements.ts";
 import { useEditor } from "./ui.ts";
 
 const BLOCKED = "Nothing was undone, because newer changes are in the way.";
@@ -19,7 +21,7 @@ export const FIT = { maxZoom: 1, padding: "10%" } as const;
 export const MIN_ZOOM = 0.02;
 
 export function useCommands() {
-  const { store, ui } = useEditor();
+  const { store, ui, layer } = useEditor();
   const flow = useReactFlow();
   const toast = useToast();
 
@@ -43,7 +45,7 @@ export function useCommands() {
 
     /** Adds a node with its corner there and starts naming it. */
     function add(corner: Point): string | undefined {
-      const id = addNode(store, corner);
+      const id = addNode(store, layer, corner);
       if (!id) return undefined;
       store.getState().select({ nodes: new Set([id]), edges: new Set() });
       ui.setState({ naming: id });
@@ -130,6 +132,18 @@ export function useCommands() {
       });
     }
 
+    /** Selects a node and brings it into view. */
+    function showNode(id: string): void {
+      store.getState().select({ nodes: new Set([id]), edges: new Set() });
+      // Once the panel shows it, which settles how much room there is.
+      requestAnimationFrame(() => {
+        reveal(flow, id, true);
+        focusNode(id);
+      });
+    }
+
+    const showEdge = (id: string) => store.getState().select({ nodes: new Set(), edges: new Set([id]) });
+
     /** Goes into the panel to name a connection, which has no field of its own on the canvas. */
     function nameConnection(id: string): void {
       settle();
@@ -137,8 +151,32 @@ export function useCommands() {
       ui.setState({ entering: true });
     }
 
+    /** As nameConnection, for a line on screen, which may stand for several: they are then all selected, to be read. */
+    function nameLine(id: string): void {
+      const line = viewOf(store.getState().graph, layer).lines.find((line) => line.id === id);
+      if (!line) return;
+      if (line.edges.length === 1) return nameConnection(line.edges[0]!.id);
+      settle();
+      store.getState().select({ nodes: new Set(), edges: new Set(line.edges.map((edge) => edge.id)) });
+      ui.setState({ entering: true });
+    }
+
+    /** Selects a line's connections. Pressed again with Enter, goes into the panel for them. */
+    function enterLine(id: string, enter: boolean): void {
+      const line = viewOf(store.getState().graph, layer).lines.find((line) => line.id === id);
+      if (!line) return;
+      const { selection, select } = store.getState();
+      const ids = line.edges.map((edge) => edge.id);
+      if (enter && ids.every((edge) => selection.edges.has(edge))) return nameLine(id);
+      select({ nodes: new Set(), edges: new Set(ids) });
+    }
+
     return {
+      enterLine,
+      nameLine,
       nameConnection,
+      showNode,
+      showEdge,
       /** Starts naming what a double click or double tap was on. @returns whether it was on a node or connection. */
       nameOfTarget: (target: Element): boolean => {
         const node = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
@@ -146,7 +184,7 @@ export function useCommands() {
           target.closest<HTMLElement>(".react-flow__edge")?.dataset.id ??
           target.closest<HTMLElement>("[data-edge]")?.dataset.edge;
         if (node) rename(node);
-        else if (edge) nameConnection(edge);
+        else if (edge) nameLine(edge);
         return Boolean(node || edge);
       },
       settle,
@@ -166,7 +204,7 @@ export function useCommands() {
         if (ui.getState().dragging) return;
         settle();
         const { graph, selection, refresh } = store.getState();
-        const deletion = deletionOf(graph, selection);
+        const deletion = deletionOf(graph, selection, viewOf(graph, layer).lines);
         if (!deletion) return;
         if (!deletion.question) return remove(deletion);
         ui.setState({ asking: true });
@@ -175,10 +213,11 @@ export function useCommands() {
       },
       remove,
       selectAll: () => {
-        const { graph, selection, select } = store.getState();
+        const { graph, select } = store.getState();
+        const view = viewOf(graph, layer);
         select({
-          nodes: new Set(shown(graph).map(({ id }) => id)),
-          edges: new Set(linesOf(graph, selection).map(({ id }) => id)),
+          nodes: new Set(view.nodes.map(({ id }) => id)),
+          edges: new Set(view.lines.flatMap(({ edges }) => edges.map(({ id }) => id))),
         });
       },
       /** Goes into the panel, which with nothing selected shows the model. */
@@ -191,7 +230,7 @@ export function useCommands() {
       redo: () => reverse(store.getState().redo, BLOCKED_REDO),
       fit: () => void flow.fitView({ ...FIT, duration: 200 }),
     };
-  }, [store, ui, flow, toast]);
+  }, [store, ui, layer, flow, toast]);
 }
 
 export type Commands = ReturnType<typeof useCommands>;

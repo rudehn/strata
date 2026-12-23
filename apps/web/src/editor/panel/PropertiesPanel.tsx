@@ -84,33 +84,47 @@ interface EndProps {
   after?: string;
 }
 
-/** A node at the other end of a connection, which choosing selects and brings into view. */
-function End({ node, label, icon: Icon, before, after }: EndProps) {
-  const { store } = useEditor();
-  const flow = useReactFlow();
-  function go() {
-    store.getState().select({ nodes: new Set([node.id]), edges: new Set() });
-    // Once the panel shows it, which settles how much room there is.
-    requestAnimationFrame(() => {
-      reveal(flow, node.id, true);
-      focusNode(node.id);
-    });
-  }
+interface GoProps {
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}
+
+/** A row that leads to what it names. */
+function Go({ icon: Icon, label, onClick, children }: GoProps) {
   return (
     <button
       type="button"
       aria-label={label}
-      onClick={go}
+      onClick={onClick}
       className="-mx-2 flex min-h-9 w-[calc(100%+1rem)] cursor-pointer items-start gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-secondary-hover focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
     >
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <span className="flex min-w-0 flex-col wrap-anywhere">
-        {/* The spaces keep the words apart for whoever reads the text rather than sees it. */}
-        {before && <span className="text-xs text-muted-foreground">{before} </span>}
-        <span>{nameOf(node)} </span>
-        {after && <span className="text-xs text-muted-foreground">{after}</span>}
-      </span>
+      <span className="flex min-w-0 flex-col wrap-anywhere">{children}</span>
     </button>
+  );
+}
+
+interface EndProps {
+  node: GraphNode;
+  label: string;
+  icon: LucideIcon;
+  /** Small text above the node's name, and below it. */
+  before?: string;
+  after?: string;
+}
+
+/** A node at the other end of a connection, which choosing selects and brings into view. */
+function End({ node, label, icon, before, after }: EndProps) {
+  const commands = useCommands();
+  return (
+    <Go icon={icon} label={label} onClick={() => commands.showNode(node.id)}>
+      {/* The spaces keep the words apart for whoever reads the text rather than sees it. */}
+      {before && <span className="text-xs text-muted-foreground">{before} </span>}
+      <span>{nameOf(node)} </span>
+      {after && <span className="text-xs text-muted-foreground">{after}</span>}
+    </Go>
   );
 }
 
@@ -243,6 +257,38 @@ function ModelDetails({ store }: { store: StoreApi<EditorState> }) {
   );
 }
 
+/** The selected connections, as when one line stands for several: each can be gone to. */
+function Selected({ store }: { store: StoreApi<EditorState> }) {
+  const graph = useStore(store, (state) => state.graph);
+  const picked = useStore(store, (state) => state.selection.edges);
+  const commands = useCommands();
+  return (
+    <ul aria-label="Selected connections">
+      {[...graph.edges.values()]
+        .filter(({ id }) => picked.has(id))
+        .map((edge) => {
+          const source = graph.nodes.get(edge.sourceId)!;
+          const target = graph.nodes.get(edge.targetId)!;
+          const ends = `From ${nameOf(source)} to ${nameOf(target)}`;
+          return (
+            <li key={edge.id}>
+              <Go
+                icon={source === target ? RefreshCw : ArrowRight}
+                label={edge.name ? `${ends}: ${edge.name}` : ends}
+                onClick={() => commands.showEdge(edge.id)}
+              >
+                <span>
+                  {nameOf(source)} to {nameOf(target)}{" "}
+                </span>
+                {edge.name && <span className="text-xs text-muted-foreground">{edge.name}</span>}
+              </Go>
+            </li>
+          );
+        })}
+    </ul>
+  );
+}
+
 function Several({ store }: { store: StoreApi<EditorState> }) {
   const nodes = useStore(store, (state) => state.selection.nodes.size);
   const edges = useStore(store, (state) => state.selection.edges.size);
@@ -251,6 +297,7 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
   return (
     <>
       <p className="text-sm">{parts.join(" and ")}</p>
+      {nodes === 0 && <Selected store={store} />}
       <Button variant="outline" className="self-start text-destructive-text" onClick={commands.deleteSelected}>
         <Trash2 aria-hidden="true" />
         Delete

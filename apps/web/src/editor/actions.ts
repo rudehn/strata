@@ -1,6 +1,6 @@
 // The edits the canvas makes, each with the words history will show for it.
 import { DEFAULT_NODE_SIZE, deletionImpact } from "@strata/core";
-import type { Graph, GraphNode, Operation } from "@strata/core";
+import type { Graph, GraphNode, LayerId, LayerLine, Operation } from "@strata/core";
 import { randomId } from "../lib/randomId.ts";
 import type { EditorStore, Selection } from "./store.ts";
 
@@ -15,11 +15,11 @@ export const nameOf = (node: GraphNode | undefined) => node?.name.trim() || "unn
 const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
 
 /** @returns the new node's id, or undefined if it could not be added. */
-export function addNode(store: EditorStore, { x, y }: Point): string | undefined {
+export function addNode(store: EditorStore, layer: LayerId, { x, y }: Point): string | undefined {
   const node: GraphNode = {
     ...DEFAULT_NODE_SIZE,
     id: randomId(),
-    parentId: null,
+    parentId: layer,
     type: "",
     name: "New node",
     description: "",
@@ -75,8 +75,11 @@ function hasAncestorIn(graph: Graph, node: GraphNode, ids: ReadonlySet<string>):
   return false;
 }
 
-/** What deleting the selection would do, or undefined if nothing is selected. */
-export function deletionOf(graph: Graph, selection: Selection): Deletion | undefined {
+/**
+ * What deleting the selection would do, or undefined if nothing is selected.
+ * @param lines The lines on screen: one that stands for several connections is asked about before they go.
+ */
+export function deletionOf(graph: Graph, selection: Selection, lines: readonly LayerLine[] = []): Deletion | undefined {
   // Removing a container removes what is in it, and removing that again would fail.
   const nodes = [...selection.nodes].flatMap((id) => {
     const node = graph.nodes.get(id);
@@ -108,6 +111,22 @@ export function deletionOf(graph: Graph, selection: Selection): Deletion | undef
   ];
   const verb = containedNodes + others === 1 ? "goes" : "go";
   const them = nodes.length === 1 ? "it" : "them";
+  // Those that go with a node anyway have been counted, or are between what was selected.
+  const combined = lines.some(
+    (line) =>
+      line.edges.length > 1 &&
+      line.edges.every(({ id, sourceId, targetId }) => {
+        return selection.edges.has(id) && !going.has(sourceId) && !going.has(targetId);
+      }),
+  );
+  const asked =
+    extra.length > 0
+      ? `${extra.join(" and ")} ${verb} with ${them}.`
+      : combined
+        ? nodes.length === 0 && lines.filter((line) => line.edges.every(({ id }) => selection.edges.has(id))).length === 1
+          ? "They are drawn as one line here."
+          : "Some of the connections are drawn as one line here."
+        : undefined;
 
   return {
     what,
@@ -115,6 +134,6 @@ export function deletionOf(graph: Graph, selection: Selection): Deletion | undef
       ...edges.map((id): Operation => ({ op: "removeEdge", id })),
       ...ids.map((id): Operation => ({ op: "removeNode", id })),
     ],
-    question: extra.length > 0 ? `Delete ${what}? ${extra.join(" and ")} ${verb} with ${them}.` : undefined,
+    question: asked && `Delete ${what}? ${asked}`,
   };
 }

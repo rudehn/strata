@@ -15,7 +15,7 @@ export function App() {
         <Route element={<Shell />}>
           <Route path="/" element={<ModelsPage />} />
           <Route path="/trash" element={<TrashPage />} />
-          <Route path="/models/:id" element={<EditorPage />} />
+          <Route path="/models/:id/:node?" element={<EditorPage />} />
           <Route path="*" element={<Missing title="There is no such page" description="The address may be wrong." />} />
         </Route>
       </Routes>

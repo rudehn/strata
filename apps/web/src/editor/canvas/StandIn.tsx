@@ -1,0 +1,36 @@
+import { cn } from "@rudehn/ui";
+import { Handle } from "@xyflow/react";
+import type { NodeProps } from "@xyflow/react";
+import { memo } from "react";
+import { useStore } from "zustand";
+import { nameOf } from "../actions.ts";
+import { SIDES } from "./elements.ts";
+import type { CardNode } from "./elements.ts";
+import { useEditor } from "./ui.ts";
+
+/** A node outside the layer that something in it is connected to: faded, and not to be changed from here. */
+export const StandIn = memo(function StandIn({ id }: NodeProps<CardNode>) {
+  const { store, ui } = useEditor();
+  const node = useStore(store, (state) => state.graph.nodes.get(id));
+  const target = useStore(ui, (state) => state.target === id);
+  if (!node) return null;
+  return (
+    <>
+      <div
+        title={node.name}
+        className={cn(
+          "strata-card flex size-full flex-col justify-center overflow-hidden rounded-lg border border-dashed border-border px-3 text-muted-foreground",
+          target && "strata-target border-ring ring-2 ring-ring",
+        )}
+      >
+        <span className={cn("line-clamp-2 text-sm leading-[1.125rem] wrap-anywhere", !node.name.trim() && "italic")}>
+          {node.name.trim() ? node.name : nameOf(node)}
+        </span>
+        {node.type && <span className="truncate text-xs leading-4">{node.type}</span>}
+      </div>
+      {SIDES.map((side) => (
+        <Handle key={side} id={side} type="source" position={side} />
+      ))}
+    </>
+  );
+});

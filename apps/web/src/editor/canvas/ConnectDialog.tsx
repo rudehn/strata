@@ -4,8 +4,8 @@ import type { GraphNode } from "@strata/core";
 import { useRef } from "react";
 import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
+import { bothOutside, viewOf } from "../layer.ts";
 import type { Commands } from "./commands.ts";
-import { shown } from "./elements.ts";
 import { returnFocus } from "./focus.ts";
 import { useEditor } from "./ui.ts";
 
@@ -21,13 +21,16 @@ function Option({ node }: { node: GraphNode }) {
 
 /** "Connect to...": picks the other end of a new connection. */
 export function ConnectDialog({ commands }: { commands: Commands }) {
-  const { store, ui } = useEditor();
+  const { store, ui, layer } = useEditor();
   const from = useStore(ui, (state) => state.connecting);
   const graph = useStore(store, (state) => state.graph);
   const field = useRef<HTMLInputElement>(null);
   const source = from === null ? undefined : graph.nodes.get(from);
   if (!source) return null;
-  const nodes = shown(graph).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  const view = viewOf(graph, layer);
+  const nodes = [...view.nodes, ...view.standIns]
+    .filter(({ id }) => id === source.id || !bothOutside(graph, layer, source.id, id))
+    .sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   const close = () => ui.setState({ connecting: null });
 
   return (

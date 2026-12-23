@@ -61,7 +61,8 @@ export function focusAfter(graph: Graph, gone: readonly string[], drawn: readonl
       return going.has(targetId) ? [sourceId] : [];
     }),
   );
-  const left = drawn.filter(({ id }) => !going.has(id));
+  // A stand-in is not somewhere to be left.
+  const left = drawn.filter(({ id, type }) => !going.has(id) && type !== "standIn");
   const near = left.filter(({ id }) => connected.has(id));
   const distance = ({ position }: Node) => Math.hypot(position.x - from.x, position.y - from.y);
   return (near.length > 0 ? near : left).toSorted((a, b) => distance(a) - distance(b))[0]?.id;

@@ -70,8 +70,8 @@ function NameField({ name, rename, onDone }: NameFieldProps) {
   );
 }
 
-/** A node: its name, and its type when it has one. */
-export const NodeCard = memo(function NodeCard({ id, selected }: NodeProps<CardNode>) {
+/** A node: its name, its type when it has one, and how much is in it. */
+export const NodeCard = memo(function NodeCard({ id, data, selected }: NodeProps<CardNode>) {
   const { store, ui } = useEditor();
   // Its own node only, so that editing one redraws no other.
   const node = useStore(store, (state) => state.graph.nodes.get(id));
@@ -114,7 +114,12 @@ export const NodeCard = memo(function NodeCard({ id, selected }: NodeProps<CardN
             {node.name.trim() ? node.name : nameOf(node)}
           </span>
         )}
-        {node.type && <span className="truncate text-xs leading-4 text-muted-foreground">{node.type}</span>}
+        {(node.type || data.inside) && (
+          <span className="flex gap-2 text-xs leading-4 text-muted-foreground">
+            {node.type && <span className="truncate">{node.type}</span>}
+            {data.inside && <span className={cn("shrink-0", node.type && "ml-auto")}>{data.inside} inside</span>}
+          </span>
+        )}
       </div>
       {SIDES.map((side) => (
         <Handle key={side} id={side} type="source" position={side} />

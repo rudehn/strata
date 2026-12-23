@@ -57,8 +57,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       const node = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
       const edge = target.closest<HTMLElement>(".react-flow__edge")?.dataset.id;
       if (node && !selection.nodes.has(node)) select({ nodes: new Set([node]), edges: new Set() });
-      else if (edge && key === "Enter" && selection.edges.has(edge)) commands.nameConnection(edge);
-      else if (edge) select({ nodes: new Set(), edges: new Set([edge]) });
+      else if (edge) commands.enterLine(edge, key === "Enter");
       else if (key === "Enter" && selection.nodes.size === 1) commands.rename([...selection.nodes][0]!);
       else return false;
       return true;
