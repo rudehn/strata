@@ -1,14 +1,15 @@
 // What can be done on the canvas, from the keyboard, the toolbar or a menu.
 import { useToast } from "@rudehn/ui";
 import { DEFAULT_NODE_SIZE } from "@strata/core";
-import type { Conflict } from "@strata/core";
+import type { Conflict, LayerId } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
+import { useNavigate } from "react-router";
 import { addNode, connect, deletionOf, moveNodes } from "../actions.ts";
 import type { Deletion, Point } from "../actions.ts";
-import { viewOf } from "../layer.ts";
-import { reveal } from "../panel/usePanelPlacement.ts";
-import { focusAfter, focusNode } from "./focus.ts";
+import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf } from "../layer.ts";
+import type { Target } from "../layer.ts";
+import { focusAfter, focusNode, show } from "./focus.ts";
 import { freeSpot } from "./freeSpot.ts";
 import { SNAP } from "./elements.ts";
 import { useEditor } from "./ui.ts";
@@ -21,7 +22,8 @@ export const FIT = { maxZoom: 1, padding: "10%" } as const;
 export const MIN_ZOOM = 0.02;
 
 export function useCommands() {
-  const { store, ui, layer } = useEditor();
+  const { store, ui, modelId, layer, memory } = useEditor();
+  const navigate = useNavigate();
   const flow = useReactFlow();
   const toast = useToast();
 
@@ -132,17 +134,35 @@ export function useCommands() {
       });
     }
 
-    /** Selects a node and brings it into view. */
-    function showNode(id: string): void {
-      store.getState().select({ nodes: new Set([id]), edges: new Set() });
-      // Once the panel shows it, which settles how much room there is.
-      requestAnimationFrame(() => {
-        reveal(flow, id, true);
-        focusNode(id);
-      });
+    /** Makes what is in hand part of the model, before the layer it is in is left. */
+    function leave(): void {
+      settle();
+      // Leaving a field saves what was typed in it.
+      const field = document.activeElement;
+      if (field instanceof HTMLElement && field.matches("input, textarea")) field.blur();
     }
 
-    const showEdge = (id: string) => store.getState().select({ nodes: new Set(), edges: new Set([id]) });
+    /** Opens a layer, and selects and reveals the target there. */
+    function goTo(to: LayerId, target?: Target): void {
+      if (ui.getState().dragging) return;
+      leave();
+      if (to !== layer) {
+        memory.ask(to, target);
+        void navigate(pathOfLayer(modelId, to));
+      } else if (target) {
+        store.getState().select(selectionOf(target));
+        // Once the panel shows it, which settles how much room there is.
+        requestAnimationFrame(() => show(flow, store.getState().graph, layer, target));
+      }
+    }
+
+    /** Opens a node of this layer. A stand-in opens where its node is, with it selected. */
+    function openNode(id: string): void {
+      const { graph } = store.getState();
+      const at = layerOf(graph, id);
+      if (at === layer) goTo(id);
+      else goTo(at, { node: id });
+    }
 
     /** Goes into the panel to name a connection, which has no field of its own on the canvas. */
     function nameConnection(id: string): void {
@@ -172,18 +192,29 @@ export function useCommands() {
     }
 
     return {
+      leave,
+      goTo,
+      openNode,
+      /** Selects a node, in the layer it is in. */
+      showNode: (id: string) => goTo(layerOf(store.getState().graph, id), { node: id }),
+      showEdge: (id: string) => goTo(layerOfEdge(store.getState().graph, id, layer), { edge: id }),
+      /** Opens the layer above this one. */
+      up: () => {
+        if (layer !== null) goTo(layerOf(store.getState().graph, layer));
+      },
       enterLine,
       nameLine,
       nameConnection,
-      showNode,
-      showEdge,
-      /** Starts naming what a double click or double tap was on. @returns whether it was on a node or connection. */
-      nameOfTarget: (target: Element): boolean => {
+      /**
+       * What a double click or double tap does: opens a node, or names a connection.
+       * @returns whether it was on either.
+       */
+      openTarget: (target: Element): boolean => {
         const node = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
         const edge =
           target.closest<HTMLElement>(".react-flow__edge")?.dataset.id ??
           target.closest<HTMLElement>("[data-edge]")?.dataset.edge;
-        if (node) rename(node);
+        if (node) openNode(node);
         else if (edge) nameLine(edge);
         return Boolean(node || edge);
       },
@@ -230,7 +261,7 @@ export function useCommands() {
       redo: () => reverse(store.getState().redo, BLOCKED_REDO),
       fit: () => void flow.fitView({ ...FIT, duration: 200 }),
     };
-  }, [store, ui, layer, flow, toast]);
+  }, [store, ui, modelId, layer, memory, navigate, flow, toast]);
 }
 
 export type Commands = ReturnType<typeof useCommands>;

@@ -1,0 +1,68 @@
+import { devices } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect, expectAccessible, test } from "./fixtures.ts";
+import { card, ID, node, openRack } from "./rack.ts";
+
+// The host rules in the config are Chromium's.
+test.use({ ...devices["iPhone 15"], launchOptions: {} });
+
+/** A finger put down on the middle of something and lifted. */
+async function tap(target: Locator): Promise<void> {
+  const { x, y, width, height } = (await target.boundingBox())!;
+  await target.page().evaluate(
+    ({ x, y }) => {
+      const target = document.elementFromPoint(x, y)!;
+      const finger = { identifier: 0, target, clientX: x, clientY: y, pageX: x, pageY: y };
+      for (const type of ["touchstart", "touchend"]) {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        const down = type === "touchstart" ? [finger] : [];
+        Object.defineProperties(event, {
+          touches: { value: down },
+          targetTouches: { value: down },
+          changedTouches: { value: [finger] },
+          view: { value: window },
+        });
+        target.dispatchEvent(event);
+      }
+    },
+    { x: x + width / 2, y: y + height / 2 },
+  );
+}
+
+const heading = (page: Page) => page.getByRole("main").getByRole("heading", { level: 1 });
+
+test("on a phone, a double tap opens a node, and the bar leads back up", async ({ page, seed }) => {
+  const model = await openRack(page, seed);
+
+  await tap(card(page, "Rack, 2 inside"));
+  await tap(card(page, "Rack, 2 inside"));
+
+  await expect(page).toHaveURL(new RegExp(`/models/${model}/${ID.rack}$`));
+  await expect(heading(page)).toHaveText("Rack");
+  await tap(card(page, "Server, 2 inside"));
+  await tap(card(page, "Server, 2 inside"));
+  await expect(heading(page)).toHaveText("Server");
+  const crumbs = page.getByRole("navigation", { name: "Breadcrumbs" });
+  // The way up and where this is, and no more.
+  await expect(crumbs.getByRole("link")).toHaveCount(1);
+  await crumbs.getByRole("link", { name: "Up to Rack" }).tap();
+  await expect(card(page, "Server, 2 inside")).toHaveClass(/selected/);
+});
+
+test("on a phone, five levels of long names fit the bar", async ({ page, seed }) => {
+  const names = ["A", "B", "C", "D", "E"].map((letter) => `${letter} ${"very-long-name ".repeat(6)}`.trim());
+  const ids = names.map((_, level) => `${level + 1}0000000-0000-4000-8000-000000000000`);
+  const operations = ids.map((id, level) => node(id, names[level]!, 0, 0, level === 0 ? null : ids[level - 1]));
+  await openRack(page, seed, ids[4], operations);
+
+  await expect(heading(page)).toHaveText(names[4]!);
+  const width = page.viewportSize()!.width;
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  for (const button of ["Add node", "Undo", "Details"]) {
+    const { x, width: wide } = (await page.getByRole("button", { name: button }).boundingBox())!;
+    expect(x + wide).toBeLessThanOrEqual(width);
+  }
+  const name = (await heading(page).boundingBox())!;
+  expect(name.width).toBeGreaterThan(80);
+  await expectAccessible(page);
+});

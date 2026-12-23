@@ -1,7 +1,7 @@
 import { ContextMenu, MenuItem, MenuSeparator } from "@rudehn/ui";
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow } from "@xyflow/react";
 import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow/react";
-import { Maximize, Pencil, Plus, Spline, SquareDashed, Trash2 } from "lucide-react";
+import { Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, TouchEvent } from "react";
 import type { LayerView } from "@strata/core";
@@ -20,6 +20,7 @@ import { openingViewport } from "./opening.ts";
 import type { Size } from "./opening.ts";
 import { StandIn } from "./StandIn.tsx";
 import { placeStandIns, STAND_IN } from "./standIns.ts";
+import { show } from "./focus.ts";
 import { useEditor } from "./ui.ts";
 import { useCoarsePointer } from "./useCoarsePointer.ts";
 import { useDrag } from "./useDrag.ts";
@@ -71,7 +72,7 @@ function seen(view: LayerView, selection: Selection): Set<string> {
 }
 
 export function Canvas() {
-  const { store, ui, layer } = useEditor();
+  const { store, ui, layer, memory } = useEditor();
   const graph = useStore(store, (state) => state.graph);
   const selection = useStore(store, (state) => state.selection);
   const moving = useStore(ui, (state) => state.moving);
@@ -81,8 +82,7 @@ export function Canvas() {
   const view = viewOf(graph, layer);
 
   // Filled as nodes without a position turn up. It gives the same answer however often it is asked.
-  const [known] = useState(() => new Map<string, Point>());
-  const places = placesOf(view.nodes, known);
+  const places = placesOf(view.nodes, memory.places);
   const settled = useMemo(() => boxesOf(view.nodes, places), [view, places]);
   const standIns = useMemo(() => placeStandIns(view, settled), [view, settled]);
   // The stand-ins' too, which connections and their names run to.
@@ -106,13 +106,31 @@ export function Canvas() {
     const { clientWidth: width, clientHeight: height } = room.current!;
     setSize({ width, height });
   }, []);
-  if (size && opening.size !== size) setOpening({ viewport: openingViewport(nodes, size), size });
+  if (size && opening.size !== size) {
+    setOpening({ viewport: memory.viewportOf(layer) ?? openingViewport(nodes, size), size });
+  }
+  // How the layer is left, for coming back to. Until it has been drawn there is nothing to keep.
+  const drawn = useRef(false);
+  useLayoutEffect(
+    () => () => {
+      if (drawn.current) memory.keepViewport(layer, flow.getViewport());
+    },
+    [flow, memory, layer],
+  );
+
+  /** Once drawn, shows what the layer was opened for. */
+  function onInit() {
+    drawn.current = true;
+    const target = memory.takeShown();
+    if (target === undefined) return;
+    requestAnimationFrame(() => show(flow, store.getState().graph, layer, target));
+  }
   const labels = useLabels(view, lines, boxes, moving, opening);
   const edges = useMemo(() => labelled(lines, labels), [lines, labels]);
   useShortcuts(commands, places);
 
   const boxing = useRef(false);
-  const gestures = useTouchGestures(commands.nameOfTarget);
+  const gestures = useTouchGestures(commands.openTarget);
   const drag = useDrag(commands);
   const [target, setTarget] = useState<Target>({ at: { x: 0, y: 0 } });
 
@@ -210,7 +228,7 @@ export function Canvas() {
 
   function onDoubleClick(event: MouseEvent) {
     const element = event.target as Element;
-    if (commands.nameOfTarget(element)) return;
+    if (commands.openTarget(element)) return;
     if (element.classList.contains("react-flow__pane")) {
       commands.addAt(flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }, { snapToGrid: false }));
     }
@@ -234,6 +252,11 @@ export function Canvas() {
       </>
     ) : (
       <>
+        {"node" in target && !several && (
+          <MenuItem icon={SquareArrowOutDownRight} onClick={() => commands.openNode(target.node)}>
+            Open
+          </MenuItem>
+        )}
         {"node" in target && !several && !isStandIn(target.node) && (
           <>
             <MenuItem icon={Pencil} onClick={() => commands.rename(target.node)}>
@@ -315,6 +338,7 @@ export function Canvas() {
             snapToGrid
             snapGrid={GRID}
             defaultViewport={opening.viewport}
+            onInit={onInit}
             minZoom={MIN_ZOOM}
             maxZoom={2}
             onlyRenderVisibleElements={nodes.length > ALL_DRAWN}

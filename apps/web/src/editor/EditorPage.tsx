@@ -2,7 +2,7 @@ import { Button } from "@rudehn/ui";
 import { TRASH_DAYS } from "@strata/core";
 import type { LayerId } from "@strata/core";
 import { ReactFlowProvider } from "@xyflow/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useStore } from "zustand";
 import { api } from "../api/client.ts";
@@ -16,8 +16,9 @@ import { useCommands } from "./canvas/commands.ts";
 import { ConnectDialog } from "./canvas/ConnectDialog.tsx";
 import { DeleteDialog } from "./canvas/DeleteDialog.tsx";
 import { loadLabelFont } from "./canvas/labels.ts";
-import { createUi, EditorContext, useEditor } from "./canvas/ui.ts";
+import { createUi, EditorContext, resting, useEditor } from "./canvas/ui.ts";
 import { EditorToolbar } from "./EditorToolbar.tsx";
+import { createMemory, leftBehind, selectionOf } from "./layer.ts";
 import { notices, say } from "./notices.ts";
 import { PropertiesPanel } from "./panel/PropertiesPanel.tsx";
 import { findEditor, openEditor } from "./store.ts";
@@ -71,6 +72,7 @@ function Editor({ id, layer, store }: { id: string; layer: LayerId; store: Edito
   const gone = useStore(store, (state) => state.gone);
   const notice = useStore(notices, (all) => all[id]);
   const [ui] = useState(createUi);
+  const [memory] = useState(createMemory);
   // A model that has gone gives up the title as well.
   useTitle(gone ? undefined : name);
   useEffect(() => store.watch(), [store]);
@@ -78,7 +80,7 @@ function Editor({ id, layer, store }: { id: string; layer: LayerId; store: Edito
   if (gone) return <NoModel id={id} notice={notice?.message} />;
 
   return (
-    <EditorContext value={{ store, ui, layer }}>
+    <EditorContext value={{ store, ui, modelId: id, layer, memory }}>
       <ReactFlowProvider>
         <Workspace store={store} />
       </ReactFlowProvider>
@@ -86,8 +88,27 @@ function Editor({ id, layer, store }: { id: string; layer: LayerId; store: Edito
   );
 }
 
+/**
+ * On coming to another layer, however that happened, nothing is left in hand and nothing selected but what was asked
+ * for, or the node that was come up from.
+ */
+function useArrival(): void {
+  const { store, ui, layer, memory } = useEditor();
+  const before = useRef(layer);
+  useLayoutEffect(() => {
+    const from = before.current;
+    if (from === layer) return;
+    before.current = layer;
+    const target = memory.takeAsked(layer) ?? leftBehind(store.getState().graph, from, layer);
+    memory.toShow(target ?? null);
+    ui.setState(resting());
+    store.getState().select(selectionOf(target));
+  }, [store, ui, layer, memory]);
+}
+
 function Workspace({ store }: { store: EditorStore }) {
   const { layer } = useEditor();
+  useArrival();
   const commands = useCommands();
   return (
     <>

@@ -1,6 +1,76 @@
 // Which layer of the model the editor is on, and what it shows.
-import { layerView } from "@strata/core";
+import { layerView, pathTo } from "@strata/core";
 import type { Graph, GraphNode, LayerId, LayerView } from "@strata/core";
+import type { Viewport } from "@xyflow/react";
+import type { Point } from "./actions.ts";
+import type { Selection } from "./store.ts";
+
+/** Something to select, and to bring into view. */
+export type Target = { node: string } | { edge: string };
+
+/** What the editor remembers of its layers for as long as the page is open. None of it is drawn. */
+export function createMemory() {
+  const viewports = new Map<LayerId, Viewport>();
+  // What the next layer opened is to have selected, and what its canvas is then to bring into view.
+  let asked: { layer: LayerId; target: Target } | undefined;
+  let show: Target | null | undefined;
+  return {
+    /** Where the nodes without a position were put. */
+    places: new Map<string, Point>(),
+    /** How the layer was left, if it has been. */
+    viewportOf: (layer: LayerId) => viewports.get(layer),
+    keepViewport(layer: LayerId, viewport: Viewport): void {
+      viewports.set(layer, viewport);
+    },
+    ask(layer: LayerId, target: Target | undefined): void {
+      asked = target && { layer, target };
+    },
+    /** What was asked for in the layer, once. */
+    takeAsked(layer: LayerId): Target | undefined {
+      const target = asked?.layer === layer ? asked.target : undefined;
+      asked = undefined;
+      return target;
+    },
+    /** For the canvas about to be drawn: null for no node or connection in particular. */
+    toShow(target: Target | null): void {
+      show = target;
+    },
+    /** Once; undefined when the layer was not come to from another. */
+    takeShown(): Target | null | undefined {
+      const target = show;
+      show = undefined;
+      return target;
+    },
+  };
+}
+
+export type Memory = ReturnType<typeof createMemory>;
+
+export const pathOfLayer = (modelId: string, layer: LayerId) => `/models/${modelId}${layer === null ? "" : `/${layer}`}`;
+
+export const selectionOf = (target: Target | undefined): Selection => ({
+  nodes: new Set(target && "node" in target ? [target.node] : []),
+  edges: new Set(target && "edge" in target ? [target.edge] : []),
+});
+
+/** What to select on coming up from `from`: the node of this layer that was, or held, the one left. */
+export function leftBehind(graph: Graph, from: LayerId, layer: LayerId): Target | undefined {
+  const node = pathTo(graph, from).find(({ parentId }) => parentId === layer);
+  return node && { node: node.id };
+}
+
+/**
+ * The layer to see a connection in: this one if it is drawn on its own here, or else where one of its ends is, on its
+ * own if it can be.
+ */
+export function layerOfEdge(graph: Graph, edgeId: string, layer: LayerId): LayerId {
+  const edge = graph.edges.get(edgeId);
+  if (!edge) return layer;
+  const ends = [layerOf(graph, edge.sourceId), layerOf(graph, edge.targetId)];
+  const alone = (at: LayerId) =>
+    layerView(graph, at).lines.some(({ edges }) => edges.length === 1 && edges[0]!.id === edgeId);
+  return [layer, ...ends].find(alone) ?? ends[0]!;
+}
 
 /** Where a node is seen: the layer it is in. */
 export const layerOf = (graph: Graph, nodeId: string): LayerId => graph.nodes.get(nodeId)?.parentId ?? null;

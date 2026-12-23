@@ -4,9 +4,11 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { ReactFlowProvider } from "@xyflow/react";
 import { StrictMode } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomId } from "../../lib/randomId.ts";
 import { createUi, EditorContext } from "../canvas/ui.ts";
+import { createMemory } from "../layer.ts";
 import { modelServer } from "../fakeModelServer.ts";
 import { createEditorStore } from "../store.ts";
 import type { EditorStore } from "../store.ts";
@@ -44,11 +46,13 @@ function show(select: { nodes?: string[]; edges?: string[] } = { nodes: [API] },
   render(
     <Mode>
       <ToastProvider>
-        <ReactFlowProvider>
-          <EditorContext value={{ store, ui, layer: null }}>
-            <PropertiesPanel store={store} />
-          </EditorContext>
-        </ReactFlowProvider>
+        <MemoryRouter>
+          <ReactFlowProvider>
+            <EditorContext value={{ store, ui, modelId: server.document().id, layer: null, memory: createMemory() }}>
+              <PropertiesPanel store={store} />
+            </EditorContext>
+          </ReactFlowProvider>
+        </MemoryRouter>
       </ToastProvider>
     </Mode>,
   );

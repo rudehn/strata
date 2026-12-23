@@ -238,6 +238,198 @@ test.describe("combined connections", () => {
   });
 });
 
+const nameField = (page: Page) => page.locator(".react-flow").getByRole("textbox", { name: "Name" });
+const crumbs = (page: Page) => page.getByRole("navigation", { name: "Breadcrumbs" });
+const heading = (page: Page) => page.getByRole("main").getByRole("heading", { level: 1 });
+const layer = (model: string, node?: string) => new RegExp(`/models/${model}${node ? `/${node}` : ""}$`);
+
+/** Notes whether the panel was ever there, however briefly. */
+async function watchForPanel(page: Page): Promise<() => Promise<boolean>> {
+  await page.evaluate(() => {
+    const seen = window as unknown as { panel?: boolean };
+    new MutationObserver(() => {
+      seen.panel ||= document.querySelector('[data-slot="side-panel"]') !== null;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  return () => page.evaluate(() => (window as unknown as { panel?: boolean }).panel ?? false);
+}
+
+/** Two clicks as far apart as a person's, which leaves time for something to happen between them. */
+async function doubleClick(target: Locator): Promise<void> {
+  const page = target.page();
+  const { x, y } = await middle(target);
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(150);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+}
+
+test.describe("going in and out", () => {
+  test("a double-click opens a node to add, name and connect inside it, and the way up selects it", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+    // On the left, where the panel would cover nothing and so has no other reason to wait.
+    const panelWasThere = await watchForPanel(page);
+
+    await doubleClick(card(page, "Router"));
+
+    await expect(page).toHaveURL(layer(model, ID.router));
+    await expect(heading(page)).toHaveText("Router");
+    await expect(crumbs(page).getByRole("link", { name: "Home" })).toBeVisible();
+    expect(await panelWasThere()).toBe(false);
+    for (const name of ["Disk", "Tape"]) {
+      await page.keyboard.press("n");
+      await nameField(page).fill(name);
+      await nameField(page).press("Enter");
+    }
+    await page.keyboard.press("c");
+    await page.getByRole("option", { name: "Disk" }).click();
+    await expect(connection(page, "Tape to Disk")).toBeAttached();
+
+    await crumbs(page).getByRole("link", { name: "Home" }).click();
+
+    await expect(page).toHaveURL(layer(model));
+    await expect(card(page, "Router, 2 inside")).toBeFocused();
+    await expect(selected(page)).toHaveCount(1);
+    await expect(card(page, "Router, 2 inside")).toHaveClass(/selected/);
+  });
+
+  test("O opens the selected node and U goes up, while Enter and the menu still rename", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+    await card(page, "Rack, 2 inside").click();
+
+    await page.keyboard.press("o");
+    await expect(page).toHaveURL(layer(model, ID.rack));
+    await expect(selected(page)).toHaveCount(0);
+    await card(page, "Server, 2 inside").click();
+    await page.keyboard.press("Enter");
+    await nameField(page).fill("Host");
+    await nameField(page).press("Enter");
+    await card(page, "Host, 2 inside").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await expect(nameField(page)).toBeFocused();
+    await nameField(page).press("Escape");
+    await card(page, "Host, 2 inside").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Open" }).click();
+    await expect(page).toHaveURL(layer(model, ID.server));
+    await expect(page.getByRole("menu")).toHaveCount(0);
+
+    await page.keyboard.press("u");
+    await expect(page).toHaveURL(layer(model, ID.rack));
+    await expect(card(page, "Host, 2 inside")).toBeFocused();
+    await expect(card(page, "Host, 2 inside")).toHaveClass(/selected/);
+    await page.keyboard.press("u");
+    await expect(card(page, "Rack, 2 inside")).toHaveClass(/selected/);
+    await page.keyboard.press("u");
+    await expect(page).toHaveURL(layer(model));
+  });
+
+  test("the browser's back and forward buttons move between layers", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+    await card(page, "Rack, 2 inside").dblclick();
+    await card(page, "Server, 2 inside").dblclick();
+    await expect(card(page, "Web app")).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL(layer(model, ID.rack));
+    await expect(card(page, "Server, 2 inside")).toHaveClass(/selected/);
+    await page.goBack();
+    await expect(page).toHaveURL(layer(model));
+    await page.goForward();
+    await expect(page).toHaveURL(layer(model, ID.rack));
+    await expect(cards(page)).toHaveCount(5);
+    await expect(selected(page)).toHaveCount(0);
+  });
+
+  test("a stand-in opens where its node is, with it selected, by double-click, Enter or O", async ({ page, seed }) => {
+    const model = await openRack(page, seed, ID.server);
+
+    await card(page, "Backup, outside Server").dblclick();
+    await expect(page).toHaveURL(layer(model));
+    await expect(card(page, "Backup")).toHaveClass(/selected/);
+
+    for (const key of ["Enter", "o"]) {
+      await page.goBack();
+      await card(page, "Laptop, outside Server").focus();
+      await page.keyboard.press(key);
+      await expect(page).toHaveURL(layer(model));
+      await expect(card(page, "Laptop")).toHaveClass(/selected/);
+      await expect(card(page, "Laptop")).toBeFocused();
+    }
+  });
+
+  test("coming back to a layer shows it as it was left", async ({ page, seed }) => {
+    await openRack(page, seed);
+    const rack = card(page, "Rack, 2 inside");
+    const { x, y } = await box(page.locator(".react-flow"));
+    // Somewhere it would never open: panned and zoomed.
+    await drag(page, { x: x + 40, y: y + 400 }, { x: x + 160, y: y + 470 });
+    await page.mouse.move(x + 400, y + 200);
+    await page.mouse.wheel(0, 150);
+    await page.waitForTimeout(300);
+    const left = await box(rack);
+
+    await rack.dblclick();
+    await expect(card(page, "Switch")).toBeInViewport();
+    await page.keyboard.press("u");
+    await expect(rack).toHaveClass(/selected/);
+    await page.keyboard.press("Escape");
+
+    await expect.poll(async () => Math.round((await box(rack)).x)).toBe(Math.round(left.x));
+    expect(Math.round((await box(rack)).y)).toBe(Math.round(left.y));
+  });
+
+  test("a place given to a node that had none is kept through leaving and coming back", async ({ page, seed }) => {
+    const operations = [...RACK, node(ID.switch.replace(/^./, "e"), "Loose", null, null, ID.rack)];
+    await openRack(page, seed, ID.rack, operations);
+    const offset = async () => {
+      const [loose, server] = [await box(card(page, "Loose")), await box(card(page, "Server, 2 inside"))];
+      return { x: Math.round(loose.x - server.x), y: Math.round(loose.y - server.y) };
+    };
+    const first = await offset();
+    // Where it would be put afresh is elsewhere once the others have moved.
+    await card(page, "Switch").click();
+    for (let step = 0; step < 6; step++) await page.keyboard.press("Shift+ArrowDown");
+    await page.keyboard.press("Escape");
+
+    await card(page, "Server, 2 inside").dblclick();
+    await expect(card(page, "Web app")).toBeVisible();
+    await page.keyboard.press("u");
+    await expect(card(page, "Loose")).toBeVisible();
+
+    expect(await offset()).toEqual(first);
+  });
+
+  for (const how of ["the browser's back button", "a breadcrumb"]) {
+    test(`a name being typed is kept on leaving by ${how}`, async ({ page, seed }) => {
+      const model = await openRack(page, seed);
+      await card(page, "Rack, 2 inside").dblclick();
+      await card(page, "Switch").click();
+      await page.keyboard.press("Enter");
+      await nameField(page).fill("Hub");
+
+      if (how === "a breadcrumb") await crumbs(page).getByRole("link", { name: "Home" }).click();
+      else await page.goBack();
+
+      await expect(card(page, "Rack, 2 inside")).toBeVisible();
+      await expect.poll(async () => (await seed.read(model)).nodes.find(({ id }) => id === ID.switch)?.name).toBe("Hub");
+      // Back into the Rack, which after a breadcrumb is behind and after the back button ahead.
+      await (how === "a breadcrumb" ? page.goBack() : page.goForward());
+      await expect(card(page, "Hub")).toBeVisible();
+      await expect(nameField(page)).toHaveCount(0);
+    });
+  }
+
+  test("a double-click on a combined connection lists what it stands for", async ({ page, seed }) => {
+    await openRack(page, seed);
+
+    await combined(page, 2, "Laptop to Rack").focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+
+    await expect(page.getByRole("list", { name: "Selected connections" }).getByRole("button")).toHaveCount(2);
+  });
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`a layer with stand-ins passes an accessibility check in the ${colorScheme} theme`, async ({ page, seed }) => {
     await page.emulateMedia({ colorScheme });

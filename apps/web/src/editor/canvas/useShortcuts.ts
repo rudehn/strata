@@ -3,6 +3,7 @@ import { positionOf } from "./elements.ts";
 import type { Commands } from "./commands.ts";
 import { useEditor } from "./ui.ts";
 import type { Point } from "../actions.ts";
+import { layerOf } from "../layer.ts";
 
 // Where typing belongs to something else: a field, or a dialog or menu over the canvas.
 const ELSEWHERE = "input, textarea, select, [contenteditable], [role=dialog], [role=menu], [role=listbox]";
@@ -20,7 +21,7 @@ const BIG_STEP = 32;
 const PAUSE = 600;
 
 export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Point>): void {
-  const { store, ui } = useEditor();
+  const { store, ui, layer } = useEditor();
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
@@ -51,12 +52,26 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       return true;
     }
 
+    const isStandIn = (id: string) => layerOf(store.getState().graph, id) !== layer;
+
+    /** The stand-in with the keyboard's focus, or else the one node selected: what a letter is about. */
+    function chosen(target: Element): string | undefined {
+      const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+      if (focused && isStandIn(focused)) return focused;
+      const { nodes } = store.getState().selection;
+      return nodes.size === 1 ? [...nodes][0] : undefined;
+    }
+
     /** What Enter or Space does with the node or edge in focus, or with the one node selected. */
     function open(key: string, target: Element): boolean {
       const { selection, select } = store.getState();
       const node = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
       const edge = target.closest<HTMLElement>(".react-flow__edge")?.dataset.id;
-      if (node && !selection.nodes.has(node)) select({ nodes: new Set([node]), edges: new Set() });
+      // A stand-in cannot be selected: Enter goes to where its node is.
+      if (node && isStandIn(node)) {
+        if (key !== "Enter") return false;
+        commands.openNode(node);
+      } else if (node && !selection.nodes.has(node)) select({ nodes: new Set([node]), edges: new Set() });
       else if (edge) commands.enterLine(edge, key === "Enter");
       else if (key === "Enter" && selection.nodes.size === 1) commands.rename([...selection.nodes][0]!);
       else return false;
@@ -82,12 +97,12 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       else if (event.shiftKey && event.code === "Digit1") commands.fit();
       else if (key.toLowerCase() === "n" && !event.repeat) commands.addAtCentre();
       else if (key.toLowerCase() === "e" && !event.repeat) commands.editDetails();
-      else if (key.toLowerCase() === "c" && !event.repeat) {
-        const { selection } = store.getState();
-        const [only] = selection.nodes;
-        if (only && selection.nodes.size === 1) commands.startConnecting(only);
-        else done = false;
-      } else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
+      else if ((key.toLowerCase() === "c" || key.toLowerCase() === "o") && !event.repeat) {
+        const node = chosen(target);
+        if (!node) done = false;
+        else if (key.toLowerCase() === "c") commands.startConnecting(node);
+        else commands.openNode(node);
+      } else if (key.toLowerCase() === "u" && !event.repeat) commands.up(); else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
       else if (key === "Escape" && ui.getState().dragging) ui.setState({ dragging: false, moving: new Map() });
       else if (key === "Escape") {
         ui.setState({ details: false });
@@ -113,5 +128,5 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       window.removeEventListener("blur", stop);
       stop();
     };
-  }, [commands, places, store, ui]);
+  }, [commands, layer, places, store, ui]);
 }

@@ -1,8 +1,11 @@
 // Where the keyboard is left when what had it goes away.
-import type { Graph } from "@strata/core";
-import type { Node } from "@xyflow/react";
+import type { Graph, LayerId } from "@strata/core";
+import type { Node, ReactFlowInstance } from "@xyflow/react";
 import { useLayoutEffect } from "react";
 import type { RefObject } from "react";
+import { viewOf } from "../layer.ts";
+import type { Target } from "../layer.ts";
+import { reveal } from "../panel/usePanelPlacement.ts";
 
 const element = (id: string | undefined) =>
   id === undefined ? null : document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`);
@@ -45,6 +48,21 @@ export function returnFocus(element: HTMLElement | null): boolean {
 /** Once it has been drawn, and whatever was closing has given the focus back. */
 export function focusNode(id: string | undefined): void {
   requestAnimationFrame(() => requestAnimationFrame(() => focusTarget(id)?.focus({ preventScroll: true })));
+}
+
+/** Brings the target into view and gives it the keyboard, or the canvas when there is none. */
+export function show(flow: ReactFlowInstance, graph: Graph, layer: LayerId, target: Target | null): void {
+  if (!target) return document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
+  if ("node" in target) {
+    reveal(flow, target.node, true);
+    return focusNode(target.node);
+  }
+  const line = viewOf(graph, layer).lines.find(({ edges }) => edges.some(({ id }) => id === target.edge));
+  if (!line) return;
+  // Both ends, as far as they fit, the one it leads to having the last word.
+  reveal(flow, line.sourceId, true);
+  reveal(flow, line.targetId, true);
+  document.querySelector<HTMLElement>(`.react-flow__edge[data-id="${line.id}"]`)?.focus({ preventScroll: true });
 }
 
 /**

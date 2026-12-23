@@ -21,7 +21,7 @@ function wouldCover({ x, y }: { x: number; y: number }): boolean {
 
 /**
  * Whether to show the panel for what is wanted in it. It waits for a press to end, so that it does not move the canvas
- * under a drag, and where it would cover what was pressed, for a second click too.
+ * under a drag. On a node, or where it would cover what was pressed, it waits for a second click too.
  * @param now Whether it has been asked for, and is not to wait.
  */
 export function usePanelOpen(wanted: boolean, now: boolean): boolean {
@@ -34,7 +34,9 @@ export function usePanelOpen(wanted: boolean, now: boolean): boolean {
     let cancelSecond: (() => void) | undefined;
     const cancel = afterPress(() => {
       const pressed = lastPress();
-      if (!pressed || !wouldCover(pressed)) return setOpen(true);
+      // A second click on a node opens it, and one on what the panel would cover must not miss it.
+      const again = pressed && (wouldCover(pressed) || document.elementFromPoint?.(pressed.x, pressed.y)?.closest(".react-flow__node"));
+      if (!again) return setOpen(true);
       // What was pressed may be pressed again by then, to drag it, and is not to move while it is.
       timer = setTimeout(() => (cancelSecond = afterPress(() => setOpen(true))), SECOND_CLICK);
     });

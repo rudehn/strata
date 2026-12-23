@@ -128,10 +128,12 @@ test.describe("adding and naming", () => {
     expect(Math.abs(two!.x! - one!.x!) >= 200 || Math.abs(two!.y! - one!.y!) >= 80).toBe(true);
   });
 
-  test("a double-click or Enter renames, and Escape leaves the name as it was", async ({ page, seed }) => {
+  test("Rename in the menu or Enter renames, and Escape leaves the name as it was", async ({ page, seed }) => {
     await open(page, seed);
 
-    await node(page, "API").getByText("API").dblclick();
+    await node(page, "API").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await expect(nameField(page)).toBeFocused();
     await nameField(page).fill("Gateway");
     await nameField(page).press("Enter");
     await expect(node(page, "Gateway")).toBeVisible();
@@ -594,7 +596,9 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 test("a name being typed stays when its node is zoomed out of view, and no key runs as a shortcut", async ({ page, seed }) => {
   const id = await open(page, seed);
-  await node(page, "Web").getByText("Web").dblclick();
+  await node(page, "Web").click();
+  await page.keyboard.press("Enter");
+  await expect(nameField(page)).toBeFocused();
   await page.keyboard.type("Pay");
 
   // Zooming in on the far corner takes the node off the screen.

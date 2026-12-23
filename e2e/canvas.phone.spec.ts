@@ -167,14 +167,14 @@ test("a long press opens the menu, from which a node can be deleted", async ({ p
   await expect.poll(async () => (await seed.read(id)).nodes).toHaveLength(0);
 });
 
-test("a double tap on a node starts naming it", async ({ page, seed }) => {
+test("a node is named from the menu of a long press", async ({ page, seed }) => {
   await open(page, seed);
   const on = await middle(page.getByRole("group", { name: "API, service" }));
 
-  await touch(page, [still(on.x, on.y)]);
-  await touch(page, [still(on.x, on.y)]);
+  await touch(page, [still(on.x, on.y)], 700);
+  await page.getByRole("menuitem", { name: "Rename" }).tap();
 
-  await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();
+  await expect(page.locator(".react-flow").getByRole("textbox", { name: "Name" })).toBeFocused();
 });
 
 test("a wide model opens whole, or from where it starts, and the bar at the top is one", async ({ page, seed }) => {

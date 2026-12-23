@@ -3,6 +3,7 @@ import { Check, CloudAlert, CloudOff, LoaderCircle, Maximize, PanelRight, Plus, 
 import { Link } from "react-router";
 import { useStore } from "zustand";
 import { Mark } from "../shell/Mark.tsx";
+import { Breadcrumbs } from "./Breadcrumbs.tsx";
 import type { Commands } from "./canvas/commands.ts";
 import { useEditor } from "./canvas/ui.ts";
 import type { SaveState } from "./store.ts";
@@ -24,7 +25,6 @@ const COMMAND = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
 export function EditorToolbar({ commands }: { commands: Commands }) {
   const { store, ui } = useEditor();
   const details = useStore(ui, (state) => state.details);
-  const name = useStore(store, (state) => state.graph.name);
   const saveState = useStore(store, (state) => state.saveState);
   const canUndo = useStore(store, (state) => state.canUndo);
   const canRedo = useStore(store, (state) => state.canRedo);
@@ -48,9 +48,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
         <Mark />
       </Link>
       <div className="flex min-w-0 flex-1 items-center gap-x-3 max-sm:flex-col max-sm:items-start sm:flex-wrap">
-        <h1 title={name} className="max-w-full truncate text-base font-semibold tracking-tight">
-          {name}
-        </h1>
+        <Breadcrumbs commands={commands} />
         <p
           role="status"
           className={cn(
