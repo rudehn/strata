@@ -29,6 +29,11 @@ describe("strataTools", () => {
     expect(clear.description).toContain("to keep something that is proposed for removal");
   });
 
+  it("tell the language model that a short id is the start of the whole one that a note gives", () => {
+    expect(INSTRUCTIONS).toContain("the start of its whole id");
+    expect(INSTRUCTIONS).toContain("The tools take both");
+  });
+
   it("say connection, never edge, and use no em dash", () => {
     const said = `${INSTRUCTIONS}\n${definitions(workbench().tools)}`;
 

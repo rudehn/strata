@@ -4,9 +4,10 @@ import { applyBatch } from "./apply.ts";
 import type { OperationError } from "./apply.ts";
 import { changesTo, diffGraphs } from "./diff.ts";
 import { nodeMark, recordMark } from "./fingerprint.ts";
+import { listOf, recordOf } from "./firstWrong.ts";
 import type { LayerId } from "./layers.ts";
 import { sameValue } from "./sameValue.ts";
-import { EDGE_FIELDS, LIMITS, MODEL_FIELDS, NODE_FIELDS, operationSchema } from "./schema.ts";
+import { EDGE_FIELDS, LIMITS, MODEL_FIELDS, NODE_FIELDS, operationSchema, propertyValueSchema } from "./schema.ts";
 import type { Graph, GraphEdge, GraphNode, Operation } from "./schema.ts";
 
 export interface Proposal {
@@ -31,19 +32,19 @@ const FIELD_KEY = new RegExp(
 );
 const REMOVED_KEY = new RegExp(`^(?:node|edge):${ID}$`);
 
-/** A record of at most so many entries, each with a key of this form. */
-const entries = <T extends z.ZodType>(key: RegExp, value: T, limit: number) =>
-  z
-    .record(z.string().regex(key), value)
-    .refine((record) => Object.keys(record).length <= limit, `Use at most ${limit} entries.`);
+// What a field can hold: a text, a number, nothing, or a property's value. Not anything of any depth, which could not be
+// sent back as JSON.
+const heldSchema = z.union([z.string(), z.number(), z.null(), propertyValueSchema]);
+
+const keyOf = (form: RegExp) => z.string().regex(form);
 
 // A browser sends it back, so it is checked: with an entry missing, a change made since would go unnoticed.
 export const proposalSchema: z.ZodType<Proposal> = z
   .strictObject({
-    operations: z.array(operationSchema).min(1).max(PROPOSAL_LIMIT),
+    operations: listOf(operationSchema, PROPOSAL_LIMIT, 1),
     baseline: z.strictObject({
-      fields: entries(FIELD_KEY, z.unknown(), BASELINE_LIMITS.fields),
-      removed: entries(REMOVED_KEY, z.string(), BASELINE_LIMITS.removed),
+      fields: recordOf(keyOf(FIELD_KEY), heldSchema, BASELINE_LIMITS.fields),
+      removed: recordOf(keyOf(REMOVED_KEY), z.string(), BASELINE_LIMITS.removed),
     }),
   })
   .refine(

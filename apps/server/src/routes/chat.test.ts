@@ -5,7 +5,7 @@ import { createAgent } from "@strata/agent";
 import type { Agent } from "@strata/agent";
 import { readAnswer, userMessage } from "@strata/agent/client";
 import type { Message } from "@strata/agent/client";
-import { LIMITS } from "@strata/core";
+import { CHAT_NOTE_LIMITS, LIMITS } from "@strata/core";
 import type { ChatNote, ModelDocument, ModelSummary, Proposal, ProposalUpdate, Settings } from "@strata/core";
 import { id } from "@strata/core/testFixtures";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
@@ -166,6 +166,73 @@ describe("POST /api/models/:id/chat", () => {
     }
     expect(language.requests).toEqual([]);
     expect(logged).not.toHaveBeenCalled();
+  });
+
+  const MEGABYTE = 1024 * 1024;
+  const zeros = (bytes: number) => `[${"0,".repeat(bytes / 2)}0]`;
+  const manyKeys = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, at) => [`k${at}`, 0]));
+  const withProposal = (operations: string, fields: unknown = {}) =>
+    `{"messages":[],"proposal":{"operations":${operations},"baseline":{"fields":${JSON.stringify(fields)},"removed":{}}}}`;
+  const badNode = { op: "addNode", node: { ...rack, id: id(5), properties: manyKeys(200_000) } };
+
+  it.each<[string, () => string]>([
+    ["2 MB of zeros for messages", () => `{"messages":${zeros(2 * MEGABYTE)},"proposal":null}`],
+    ["10 MB of zeros for messages", () => `{"messages":${zeros(10 * MEGABYTE)},"proposal":null}`],
+    [
+      "200,000 bad parts",
+      () => JSON.stringify({ messages: [{ role: "user", id: "u1", parts: Array(200_000).fill({ a: 1 }) }], proposal: null }),
+    ],
+    ["10 MB of zeros for operations", () => withProposal(zeros(10 * MEGABYTE))],
+    ["a baseline of bad keys", () => withProposal("[]", manyKeys(500_000))],
+    ["an operation with bad properties", () => withProposal(JSON.stringify([badNode]))],
+    ["a key of 1 MB too many", () => JSON.stringify({ ...asking(), ["x".repeat(MEGABYTE)]: 1 })],
+    ["a note with 10 MB of zeros selected", () => JSON.stringify(asking("Hi", note())).replace('"selected":[]', `"selected":${zeros(10 * MEGABYTE)}`)],
+    ["a note with 1,000,000 keys too many", () => JSON.stringify(asking("Hi", { ...note(), ...manyKeys(1_000_000) }))],
+  ])("refuses %s soon, and in few words", async (_, body) => {
+    const model = await makeModel();
+    const sent = body();
+    const started = Date.now();
+
+    const response = await chat(model, sent);
+    const reply = await response.text();
+
+    expect(response.status).toBe(400);
+    expect(reply.length).toBeLessThan(1024);
+    // Not a speed limit: what is guarded against takes minutes, or all the memory there is.
+    expect(Date.now() - started).toBeLessThan(20_000);
+    expect(language.requests).toEqual([]);
+  });
+
+  it("takes a long conversation", async () => {
+    const model = await makeModel();
+    const earlier = Array.from({ length: 500 }, (_, turn) => [
+      userMessage(`u${turn}`, `Question ${turn}`, note()).raw,
+      { id: `a${turn}`, role: "assistant", parts: [{ type: "text", text: `Answer ${turn}` }] },
+    ]).flat();
+    language.says([{ text: "Still here." }]);
+
+    const { message } = await answer(await chat(model, { messages: [...earlier, ...asking().messages], proposal: null }));
+
+    expect(message.parts).toEqual([{ type: "text", text: "Still here." }]);
+    expect(language.requests[0]!.body.messages).toHaveLength(1 + 1001);
+  });
+
+  it("takes a note up to the limits that the app is given, and no further", async () => {
+    const model = await makeModel();
+    const { selected, news, name } = CHAT_NOTE_LIMITS;
+    const thing = { kind: "node" as const, id: id(2), name: "n".repeat(name) };
+    const full = note({ selected: Array(selected).fill(thing), news: Array(news).fill("accepted") });
+    language.says([{ text: "Read." }]);
+
+    await answer(await chat(model, asking("Hi", full)));
+
+    for (const over of [
+      note({ selected: Array(selected + 1).fill(thing) }),
+      note({ news: Array(news + 1).fill("accepted") }),
+      note({ selected: [{ ...thing, name: "n".repeat(name + 1) }] }),
+    ]) {
+      expect((await chat(model, asking("Hi", over))).status).toBe(400);
+    }
   });
 
   it("takes no more than 32 MB", async () => {

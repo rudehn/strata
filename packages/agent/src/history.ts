@@ -62,23 +62,45 @@ const namedCall = toolPart.refine((part) => part.type !== "dynamic-tool" || part
 const isBlank = (value: string) => value.trim() === "";
 
 // No other part is taken. A file, above all, would have the provider fetch an address of the sender's choosing.
-const personsMessage = z.object({
-  role: z.literal("user"),
-  id: z.string(),
-  parts: z
-    .array(z.union([text, note]))
-    .refine((parts) => parts.some((part) => part.type === "text" && !isBlank(part.text)), "A message needs text."),
-});
-const answer = z.object({
-  role: z.literal("assistant"),
-  id: z.string(),
-  parts: z.array(z.union([text, reasoning, custom, stepStart, namedCall])),
-});
-const conversation = z
-  .array(z.discriminatedUnion("role", [personsMessage, answer]))
-  .refine((messages) => messages.at(-1)?.role === "user", "The last message must be the person's.");
+const personsPart = z.union([text, note]);
+const answerPart = z.union([text, reasoning, custom, stepStart, namedCall]);
+// A message but for what its parts are, which are checked one by one.
+const message = z.object({ role: z.enum(["user", "assistant"]), id: z.string(), parts: z.array(z.unknown()) });
 
-type AnswerPart = z.infer<typeof answer>["parts"][number];
+// Enough for any place and reason.
+const LONGEST_REFUSAL = 200;
+
+const refused = (at: string, what: string) => new InvalidConversation(`${at}: ${what}`.slice(0, LONGEST_REFUSAL));
+
+function checked<T>(schema: z.ZodType<T>, value: unknown, at: string): T {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  // Zod's account of what is wrong names places and kinds, and quotes nothing that was said.
+  const [issue] = result.error.issues;
+  throw refused([at, ...issue!.path.map(String)].join("."), issue!.message);
+}
+
+/**
+ * The messages as far as they are known, or a refusal at the first thing wrong. One by one, because a schema of the
+ * whole collects what is wrong with every part, which one request can make millions of.
+ */
+function conversationOf(messages: unknown) {
+  if (!Array.isArray(messages)) throw refused("messages", "Expected a list.");
+  const found = messages.map((each: unknown, index) => {
+    const at = `messages.${index}`;
+    const { role, id, parts } = checked(message, each, at);
+    const partsOf = <T>(schema: z.ZodType<T>) =>
+      parts.map((part, number) => checked(schema, part, `${at}.parts.${number}`));
+    if (role === "assistant") return { role, id, parts: partsOf(answerPart) };
+    const said = partsOf(personsPart);
+    if (!said.some((part) => part.type === "text" && !isBlank(part.text))) throw refused(at, "A message needs text.");
+    return { role, id, parts: said };
+  });
+  if (found.at(-1)?.role !== "user") throw refused("messages", "The last message must be the person's.");
+  return found;
+}
+
+type AnswerPart = z.infer<typeof answerPart>;
 
 /** Whether a part of an answer can be said again: an answer that was cut off has some that cannot. */
 function isWhole(part: AnswerPart): boolean {
@@ -135,12 +157,10 @@ export const toldText = ({ output }: { output: unknown }) => ({
 });
 
 export async function modelMessages(messages: unknown, noteText: (note: unknown) => string): Promise<ModelMessage[]> {
-  const checked = conversation.safeParse(messages);
-  // Zod's account of what is wrong names places and kinds, and quotes nothing that was said.
-  if (!checked.success) throw new InvalidConversation(z.prettifyError(checked.error));
+  const conversation = conversationOf(messages);
 
   // As parsed, which is rebuilt from the known keys. A tool's input, above all, is kept as it is.
-  const whole = checked.data.map((message) => ({
+  const whole = conversation.map((message) => ({
     ...message,
     parts:
       message.role === "assistant"

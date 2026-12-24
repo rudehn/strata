@@ -1,21 +1,19 @@
 // What the person's app noted with a message, as the text the language model is told.
 import { InvalidConversation } from "@strata/agent";
-import { LIMITS } from "@strata/core";
+import { CHAT_NOTE_LIMITS, listOf } from "@strata/core";
 import type { ChatNote } from "@strata/core";
 import { z } from "zod";
 import { BRIEF, quoted } from "../tools/lines.ts";
+import { firstWrong } from "./request.ts";
 
-// Far more than an app lists: the rest is counted in `more`.
-const MOST_SELECTED = 100;
-
-const thing = z.strictObject({ id: z.uuid().toLowerCase(), name: z.string().max(LIMITS.name) });
+const thing = z.strictObject({ id: z.uuid().toLowerCase(), name: z.string().max(CHAT_NOTE_LIMITS.name) });
 
 // It comes from a browser, and becomes words of Strata's own: nothing is taken that is not named here.
 const noteSchema: z.ZodType<ChatNote> = z.strictObject({
   layer: thing.nullable(),
-  selected: z.array(thing.extend({ kind: z.enum(["node", "connection"]) })).max(MOST_SELECTED),
+  selected: listOf(thing.extend({ kind: z.enum(["node", "connection"]) }), CHAT_NOTE_LIMITS.selected),
   more: z.int().nonnegative(),
-  news: z.array(z.enum(["accepted", "discarded", "undone", "redone", "broken"])).max(MOST_SELECTED),
+  news: listOf(z.enum(["accepted", "discarded", "undone", "redone", "broken"]), CHAT_NOTE_LIMITS.news),
 });
 
 const NEWS: Record<ChatNote["news"][number], string> = {
@@ -33,7 +31,7 @@ const NEWS: Record<ChatNote["news"][number], string> = {
 export function noteText(note: unknown): string {
   const parsed = noteSchema.safeParse(note);
   // Zod's account of what is wrong names places and kinds, and quotes nothing that was said.
-  if (!parsed.success) throw new InvalidConversation(z.prettifyError(parsed.error));
+  if (!parsed.success) throw new InvalidConversation(firstWrong(parsed.error));
   const { layer, selected, more, news } = parsed.data;
 
   const named = (kind: string, { id, name }: { id: string; name: string }) => `${kind} ${id} ${quoted(name, BRIEF)}`;

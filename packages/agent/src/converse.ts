@@ -130,11 +130,26 @@ export function agentFor(setup: Setup, { maxRounds = MAX_ROUNDS }: { maxRounds?:
         },
       });
 
+      // A part that cannot be written as JSON would break the answer off where it is made into events, unreported.
+      const sendable = new TransformStream<UIMessageChunk, UIMessageChunk>({
+        transform(chunk, controller) {
+          try {
+            JSON.stringify(chunk);
+            controller.enqueue(chunk);
+          } catch {
+            controller.enqueue({ type: "error", errorText: fail({ kind: "failed", code: "unsendable" }) });
+            controller.terminate();
+          }
+        },
+      });
+
       const stream = createUIMessageStream({
         onError,
         execute({ writer }) {
           options.start?.((name, data) => writer.write({ type: `data-${name}`, data, transient: true }));
 
+          // No time limit of our own on a silent provider: a thinking model can be silent in text for minutes while its
+          // connection stays alive, and a limit would cut good answers off. Node's limit on a dead connection stays.
           const result = streamText({
             model: setup.model,
             instructions: {
@@ -165,7 +180,7 @@ export function agentFor(setup: Setup, { maxRounds = MAX_ROUNDS }: { maxRounds?:
           writer.merge(answer.pipeThrough(reportShort));
         },
       });
-      return createUIMessageStreamResponse({ stream });
+      return createUIMessageStreamResponse({ stream: stream.pipeThrough(sendable) });
     },
   };
 }

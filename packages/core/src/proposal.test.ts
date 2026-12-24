@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addEdge, addNode, applied, edge, id, node, quickest } from "./testFixtures.ts";
-import { BASELINE_LIMITS, EDGE_FIELDS, emptyGraph, extendProposal, MODEL_FIELDS, NODE_FIELDS, PROPOSAL_LIMIT, proposalSchema, proposalSummary, standingOf } from "./index.ts";
+import { BASELINE_LIMITS, batchSchema, EDGE_FIELDS, emptyGraph, extendProposal, MODEL_FIELDS, NODE_FIELDS, PROPOSAL_LIMIT, proposalSchema, proposalSummary, standingOf } from "./index.ts";
 import type { Graph, Operation, Proposal } from "./index.ts";
 
 const build = (...operations: Operation[]): Graph => applied(emptyGraph("Shop"), operations).graph;
@@ -297,6 +297,40 @@ describe("a proposal as a browser sends it", () => {
       remove(1),
     ]);
     expect(proposalSchema.parse(made)).toEqual(made);
+  });
+
+  it("takes as what a field held only what a field can hold", () => {
+    const key = `node:${id(2)}:name`;
+    const deep: unknown = JSON.parse(`${"[".repeat(20_000)}${"]".repeat(20_000)}`);
+    for (const value of [deep, true, [], {}, { kind: "text" }, { kind: "text", value: "x", more: 1 }]) {
+      refused(sent(renamed, { fields: { [key]: value } }));
+    }
+    for (const value of ["", 0, null, { kind: "boolean", value: false }, { kind: "date", value: "2026-01-02" }]) {
+      expect(proposalSchema.safeParse(sent(renamed, { fields: { [key]: value } })).success).toBe(true);
+    }
+  });
+
+  it("names the first that is wrong, and nothing after it", () => {
+    const operations = [remove(1), 0, 0];
+    const fields = { junk: 1, more: 2 };
+    for (const [wrong, path] of [
+      [{ ...renamed, operations }, ["operations", 1]],
+      [sent(renamed, { fields }), ["baseline", "fields", "junk"]],
+      [{ ...renamed, operations: Array(PROPOSAL_LIMIT + 1).fill(0) }, ["operations"]],
+    ] as const) {
+      const result = proposalSchema.safeParse(wrong);
+      expect(result.error?.issues.map((issue) => issue.path)).toEqual([path]);
+    }
+  });
+
+  it("has a batch and a node's properties name the first that is wrong, and nothing after it", () => {
+    const properties = { a: 0, b: 0 };
+    for (const [wrong, path] of [
+      [[0, 0], [0]],
+      [[{ ...addNode(1), node: { ...node(1), properties } }], [0, "node", "properties", "a"]],
+    ] as const) {
+      expect(batchSchema.safeParse(wrong).error?.issues.map((issue) => issue.path)).toEqual([path]);
+    }
   });
 
   it("is refused without the baseline of a field it sets, or of what it removes", () => {

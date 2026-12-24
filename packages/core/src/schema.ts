@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { listOf, recordOf } from "./firstWrong.ts";
 
 export type PropertyValue =
   | { kind: "text"; value: string }
@@ -153,7 +154,7 @@ export const propertyValueSchema: z.ZodType<PropertyValue> = z.discriminatedUnio
 ]);
 
 // z.record skips a "__proto__" key without saying so, which would lose what the caller sent.
-function keyed<T extends z.ZodType>(valueSchema: T) {
+function keyed<T>(valueSchema: z.ZodType<T>) {
   return z.preprocess(
     (input, context) => {
       if (typeof input === "object" && input !== null && Object.hasOwn(input, "__proto__")) {
@@ -161,7 +162,7 @@ function keyed<T extends z.ZodType>(valueSchema: T) {
       }
       return input;
     },
-    z.record(propertyKeySchema, valueSchema),
+    recordOf(propertyKeySchema, valueSchema),
   );
 }
 
@@ -227,4 +228,4 @@ export const operationSchema: z.ZodType<Operation> = z.discriminatedUnion("op", 
   z.strictObject({ op: z.literal("removeEdge"), id: idSchema }),
 ]);
 
-export const batchSchema = z.array(operationSchema).min(1).max(LIMITS.batch);
+export const batchSchema = listOf(operationSchema, LIMITS.batch, 1);

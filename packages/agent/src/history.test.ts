@@ -298,6 +298,20 @@ describe("a conversation that is not one", () => {
     expect(sent).toEqual([]);
   });
 
+  it.each<[string, unknown, string]>([
+    ["messages", [0, 0, 0], "messages.0"],
+    ["parts", [{ role: "user", id: "u1", parts: [{ type: "text", text: "Hi" }, 0, 0] }], "messages.0.parts.1"],
+  ])("names the first of the %s that is wrong, in a few words", async (_, messages, where) => {
+    const refused = await ask(agent(), { messages }).then(
+      () => "",
+      (error: Error) => error.message,
+    );
+
+    expect(refused.startsWith(`${where}: `)).toBe(true);
+    expect(refused).not.toMatch(/messages\.0\.parts\.2|messages\.1/);
+    expect(refused.length).toBeLessThan(300);
+  });
+
   it("is not one with a stopped answer that had nothing yet", async () => {
     fakeFetch(claude([{ text: "Here." }]));
 

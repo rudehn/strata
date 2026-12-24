@@ -6,9 +6,10 @@ import type { View } from "./workspace.ts";
 
 export const MAX_LINES = 200;
 export const MAX_CHARACTERS = 20_000;
-// Kept free for the lines that follow what may not all fit: at most this many come after it.
+// Kept free for the lines that follow what may not all fit: at most this many come after it. The longest is read's, of
+// what a proposal removes from each of 20 nodes, with ids that are whole where short ones would be alike.
 const NOTE_LINES = 4;
-const NOTE_CHARACTERS = 1500;
+const NOTE_CHARACTERS = 3500;
 
 /** How to get back what a proposal removes: there is no change that takes back one removal. */
 export const KEEP = "To keep any, call clear_proposal and propose the rest again.";

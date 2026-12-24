@@ -1,4 +1,5 @@
 export * from "./apply.ts";
+export * from "./firstWrong.ts";
 export { diffGraphs } from "./diff.ts";
 export { freeSpot, roomFor } from "./freeSpot.ts";
 export type * from "./geometry.ts";
@@ -13,4 +14,4 @@ export * from "./schema.ts";
 export * from "./reverse.ts";
 export { sameValue } from "./sameValue.ts";
 export * from "./search.ts";
-export type * from "./api.ts";
+export * from "./api.ts";

@@ -514,6 +514,36 @@ describe("a model that changes meanwhile", () => {
     expect(warehouse.at(-1)).toBe(`${gone} 1 connection of node ${short(2)}. ${keep}`);
   });
 
+  it("keeps to the limits when 20 nodes with the longest ids have all lost something", async () => {
+    // Alike but for the end, so that only the whole id names each.
+    const long = (n: number) => `a1b2c3d4-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const ids = Array.from({ length: 20 }, (_, at) => long(at + 1));
+    const properties = Object.fromEntries(
+      Array.from({ length: 100 }, (_, at) => [`p${at}`, { kind: "text" as const, value: "x".repeat(300) }]),
+    );
+    const graph = graphOf(
+      [
+        ...ids.map((each, at) => node(at + 1, `Rack ${at}`, { id: each, ...(at === 0 && { properties }) })),
+        ...ids.map((each, at) => node(at + 1, "Disk", { id: long(100 + at), parentId: each })),
+      ],
+      ids.map((each, at) => edge(1, 1, 1, { id: long(200 + at), sourceId: each, targetId: ids[(at + 1) % 20]! })),
+    );
+    const removals = [
+      ...ids.map((_, at) => ({ op: "removeNode" as const, id: long(100 + at) })),
+      ...ids.map((_, at) => ({ op: "removeEdge" as const, id: long(200 + at) })),
+    ];
+    const bench = workbench(graph, proposed(graph, removals));
+
+    const { text } = await bench.call("read", { ids });
+
+    expect(text).toContain("more lines about");
+    expect(text).toContain("Not shown for want of room");
+    // The last asked for is in the note, by all of its id but the end.
+    expect(text).toContain(`of node ${long(20).slice(0, -1)}`);
+    expect(text.length).toBeLessThanOrEqual(MAX_CHARACTERS);
+    expect(text.split("\n").length).toBeLessThanOrEqual(MAX_LINES);
+  });
+
   it("says nothing of removals when what is read has lost nothing", async () => {
     const graph = bakery();
     const bench = workbench(graph, proposed(graph, [{ op: "removeEdge", id: fullId(101) }]));

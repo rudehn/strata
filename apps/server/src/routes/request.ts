@@ -16,6 +16,15 @@ export function modelId(c: Context): string {
   return id.data;
 }
 
+// Enough for any place and reason, and short of what a request could put in them, such as all its own key names.
+const LONGEST_REFUSAL = 200;
+
+/** The first thing wrong with what was sent, and where, in a few words. */
+export function firstWrong(error: z.ZodError): string {
+  const [issue] = error.issues;
+  return `${issue?.path.join(".") || "request"}: ${issue?.message}`.slice(0, LONGEST_REFUSAL);
+}
+
 /** The request's body, if it is of the schema and no larger than a request may be. */
 export async function parseBody<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
   // Reading fails only if the client leaves or garbles the upload, which is no fault of the server's to log. Nor of the
@@ -31,9 +40,6 @@ export async function parseBody<T>(c: Context, schema: z.ZodType<T>): Promise<T>
     throw new HttpError(400, "malformed", "The request is not valid JSON.");
   }
   const parsed = schema.safeParse(json);
-  if (!parsed.success) {
-    const [issue] = parsed.error.issues;
-    throw new HttpError(400, "malformed", `${issue?.path.join(".") || "request"}: ${issue?.message}`);
-  }
+  if (!parsed.success) throw new HttpError(400, "malformed", firstWrong(parsed.error));
   return parsed.data;
 }

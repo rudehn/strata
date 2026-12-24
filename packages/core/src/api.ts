@@ -1,6 +1,8 @@
-// What the server's REST API sends and receives. Types only, shared by the server and the web app.
+// What the server's REST API sends and receives, shared by the server and the web app: types, and the limits that both
+// have to keep to.
 import type { Effect } from "./apply.ts";
 import type { Proposal } from "./proposal.ts";
+import { LIMITS } from "./schema.ts";
 import type { GraphEdge, GraphNode, Operation } from "./schema.ts";
 
 export interface ModelSummary {
@@ -72,6 +74,9 @@ export interface ProposalUpdate {
   /** The revision of the model that the proposal was made against. */
   revision: number;
 }
+
+/** What a ChatNote holds at most: how many selected and how much news, and how long a name. */
+export const CHAT_NOTE_LIMITS = { selected: 100, news: 100, name: LIMITS.name };
 
 /** What the person's app notes with each message, so that "this" and "here" mean something. */
 export interface ChatNote {

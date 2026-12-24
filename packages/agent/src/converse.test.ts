@@ -24,6 +24,17 @@ describe("converse and readAnswer", () => {
     expect(last?.atLimit).toBeUndefined();
   });
 
+  it("ends an answer with a failure when a part of it cannot be sent", async () => {
+    const agent = scriptedAgent([[{ text: "Never sent." }]]);
+    const failures: Failure[] = [];
+
+    const { error } = await read(await ask(agent, { failures, start: (extra) => extra("unsendable", 1n) }));
+
+    expect(error).toBeInstanceOf(AnswerFailed);
+    expect((error as AnswerFailed).failure).toEqual({ kind: "failed", code: "unsendable" });
+    expect(failures).toEqual([{ kind: "failed", code: "unsendable" }]);
+  });
+
   it("shows thinking as it arrives, and marks when it is over", async () => {
     const agent = scriptedAgent([[{ thinking: ["First ", "then."] }, { text: "Done." }]]);
 
