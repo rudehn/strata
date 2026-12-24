@@ -171,7 +171,7 @@ export function Canvas() {
     viewBefore.current = view;
     const { selection, select } = store.getState();
     const nodes = [...selection.nodes].filter((id) => view.nodes.some((node) => node.id === id));
-    const edges = keptEdges(before, view, selection.edges);
+    const edges = keptEdges(before, view, selection);
     if (nodes.length < selection.nodes.size || edges.length < selection.edges.size) {
       select({ nodes: new Set(nodes), edges: new Set(edges) });
     }

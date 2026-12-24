@@ -259,18 +259,21 @@ export const isSelected = ({ edges }: LayerLine, selection: Selection) =>
 
 /**
  * The selected connections that stay selected as the view changes: those still drawn, without those of any line that
- * takes in a line that was drawn selected and is not so itself. What is selected would otherwise be deleted unseen.
+ * takes in a line that was drawn selected and is not so itself, which would otherwise be deleted unseen. A connection
+ * that is all that is selected stays while it is drawn, as the panel shows that very one, and may be being typed in.
  */
-export function keptEdges(before: LayerView, now: LayerView, selected: ReadonlySet<string>): string[] {
+export function keptEdges(before: LayerView, now: LayerView, selection: Selection): string[] {
+  const { nodes, edges: selected } = selection;
   if (selected.size === 0) return [];
-  const selection = { nodes: new Set<string>(), edges: selected };
+  const drawnOf = (lines: LayerView["lines"]) =>
+    lines.flatMap(({ edges }) => edges.flatMap(({ id }) => (selected.has(id) ? [id] : [])));
+  if (selected.size === 1 && nodes.size === 0) return drawnOf(now.lines);
   const marked = new Set(
     before.lines.filter((line) => isSelected(line, selection)).flatMap(({ edges }) => edges.map(({ id }) => id)),
   );
-  return now.lines.flatMap((line) => {
-    if (!isSelected(line, selection) && line.edges.some(({ id }) => marked.has(id))) return [];
-    return line.edges.flatMap(({ id }) => (selected.has(id) ? [id] : []));
-  });
+  return drawnOf(
+    now.lines.filter((line) => isSelected(line, selection) || !line.edges.some(({ id }) => marked.has(id))),
+  );
 }
 
 /**

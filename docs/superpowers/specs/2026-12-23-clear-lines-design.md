@@ -82,7 +82,7 @@ For a line with a card in its way:
 - Its lines count what they stand for as any other does. Selecting it lists the connections in the panel, each of which can be gone to, and it cannot be opened.
 - Several columns were tried in the mockups. Lines to the outer ones passed under the inner ones, and the gaps left only scraps of them.
 - It has no grabbing hand under the pointer, as it cannot be moved.
-- Cards of a column stand further apart where several lines fan out from them, so that no line of one runs behind the next, for up to 6 lines between two cards.
+- Cards of a column stand further apart where several lines fan out from them, so that with up to 6 lines between two cards a line of one hardly ever runs behind the next, and then with a gap.
   Where only a few lines fan out they stand as close as ever.
 
 ## Kinds of connection

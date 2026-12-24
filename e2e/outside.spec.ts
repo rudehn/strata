@@ -506,22 +506,106 @@ test.describe("a selected line that another tab adds to", () => {
   const POT = randomUUID();
   const two: Operation[] = [...TRAY_AND_SHED, node(POT, "Pot", 0, 0, SHED), typed(POT, SINK, "a"), typed(POT, SINK, "b")];
 
-  for (const [had, start] of [["two", two], ["one", two.slice(0, -1)]] as const) {
-    test(`is let go, so that Delete takes nothing unseen, from a line of ${had}`, async ({ page, seed }) => {
+  test("is let go, so that Delete takes nothing unseen", async ({ page, seed }) => {
+    const model = await openRack(page, seed, TRAY, two);
+    await page.getByRole("group", { name: /from Pot|from Shed/ }).press("Enter");
+    await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
+    await expect(panel(page)).toBeVisible();
+
+    await seed.change(model, [typed(POT, SINK, "c")]);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+    await expect(page.locator(".react-flow__edge.selected")).toHaveCount(0);
+    await expect(panel(page)).toHaveCount(0);
+    await page.keyboard.press("Delete");
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    expect((await seed.read(model)).edges).toHaveLength(4);
+  });
+
+  const newcomers: [string, Operation[], RegExp, Operation[]][] = [
+    ["another joins it", two.slice(0, -1), /from Pot|from Shed/, [typed(POT, SINK, "c")]],
+    [
+      "a 13th card folds its end",
+      [...TRAY_AND_SHED, ...fed(12)],
+      /from Feed 12 to Sink/,
+      [node(feeds[12]!, feed(12), 800, 1200), typed(feeds[12]!, SINK, "")],
+    ],
+  ];
+
+  for (const [cause, start, name, change] of newcomers) {
+    test(`keeps the panel of its one connection as ${cause}, for all that is typed there`, async ({ page, seed }) => {
       const model = await openRack(page, seed, TRAY, start);
-      const own = page.getByRole("group", { name: /from Pot|from Shed/ });
-      await own.press("Enter");
-      await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
-      await expect(panel(page)).toBeVisible();
+      await page.getByRole("group", { name }).press("Enter");
+      const field = panel(page).getByRole("textbox", { name: "Name" });
+      await field.focus();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("Main");
 
-      await seed.change(model, [typed(POT, SINK, "c")]);
+      await seed.change(model, change);
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      const combinedLine = page.locator('.react-flow__edge[data-id*=">"]');
+      await expect(combinedLine).toHaveCount(1);
+      await page.keyboard.type(" fee");
 
-      await expect(page.locator(".react-flow__edge.selected")).toHaveCount(0);
-      await expect(panel(page)).toHaveCount(0);
-      await page.keyboard.press("Delete");
-      await expect(page.getByRole("alertdialog")).toHaveCount(0);
-      expect((await seed.read(model)).edges).toHaveLength(had === "two" ? 4 : 3);
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue("Main fee");
+      await expect
+        .poll(async () => (await seed.read(model)).edges.map((each) => each.name))
+        .toContain("Main fee");
+      // Back to the line it is now part of.
+      await page.keyboard.press("Escape");
+      await expect(combinedLine).toBeFocused();
     });
   }
+});
+
+test.describe("what is picked or gone to", () => {
+  /** Drags the canvas by its empty top right, as far as asked, in as many goes as that takes. */
+  async function pan(page: Page, dx: number, dy: number): Promise<void> {
+    const box = (await page.locator("[data-canvas]").boundingBox())!;
+    const goes = Math.ceil(Math.max(Math.abs(dx) / (box.width / 3), Math.abs(dy) / (box.height / 3), 1));
+    for (let go = 0; go < goes; go++) {
+      const from = { x: box.x + box.width / 2, y: box.y + 20 };
+      await page.mouse.move(dx > 0 ? box.x + 20 : box.x + box.width - 20, from.y);
+      await page.mouse.down();
+      await page.mouse.move((dx > 0 ? box.x + 20 : box.x + box.width - 20) + dx / goes, from.y + dy / goes, { steps: 5 });
+      await page.mouse.up();
+    }
+  }
+
+  test("a picked card for the rest is brought into view, past the panel it opens", async ({ page, seed }) => {
+    // They lead out, so the card is on the right, where the panel opens.
+    const out = feeds.slice(0, 13).flatMap((id, n) => [node(id, feed(n), 800, n * 100), typed(SINK, id, "")]);
+    await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...out]);
+    const rest = more(page, 2);
+    const canvas = page.locator("[data-canvas]");
+    const [at, box] = [(await rest.boundingBox())!, (await canvas.boundingBox())!];
+    await pan(page, box.x + box.width - 8 - (at.x + at.width), 0);
+
+    await rest.click();
+
+    await expect(panel(page)).toBeVisible();
+    await expect(rest).toBeInViewport({ ratio: 0.99 });
+    await expect
+      .poll(async () => {
+        const [card, left] = await Promise.all([rest.boundingBox(), canvas.boundingBox()]);
+        return card!.x + card!.width - (left!.x + left!.width);
+      })
+      .toBeLessThanOrEqual(0);
+  });
+
+  test("the ends of the line of a connection gone to are brought into view", async ({ page, seed }) => {
+    await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...fed(13)]);
+    const box = (await page.locator("[data-canvas]").boundingBox())!;
+    await pan(page, box.width, box.height);
+    await expect(card(page, "Sink")).not.toBeInViewport();
+
+    // Twice between the same two, for a line that stands for several.
+    await page.keyboard.press("/");
+    await page.getByRole("combobox").fill("run 13");
+    await page.keyboard.press("Enter");
+
+    await expect(card(page, "Sink")).toBeInViewport({ ratio: 0.99 });
+    await expect(more(page, 2)).toBeInViewport({ ratio: 0.99 });
+  });
 });

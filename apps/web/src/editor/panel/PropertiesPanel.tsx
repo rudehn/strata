@@ -691,7 +691,10 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   /** Leaves the panel for what it is about on the canvas. */
   function back(): void {
     if (subject?.kind === "edge") {
-      document.querySelector<HTMLElement>(`.react-flow__edge[data-id="${subject.id}"]`)?.focus({ preventScroll: true });
+      // The line that draws it, which may stand for others too.
+      const { lines } = viewOf(store.getState().graph, layer, types);
+      const line = lines.find(({ edges }) => edges.some((edge) => edge.id === subject.id));
+      document.querySelector<HTMLElement>(`.react-flow__edge[data-id="${line?.id}"]`)?.focus({ preventScroll: true });
     } else if (subject?.kind === "own") {
       document.querySelector<HTMLElement>("[data-own-note]")?.focus({ preventScroll: true });
     } else focusNode(shownCard ?? selection.nodes.values().next().value);

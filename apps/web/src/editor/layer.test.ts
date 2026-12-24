@@ -134,17 +134,24 @@ describe("a marked line that another takes in", () => {
   const two = view(apply(base, addEdge(10, 4, 2)));
   const three = view(apply(base, addEdge(10, 4, 2), addEdge(11, 4, 2)));
 
+  const picked = (...edges: number[]) => ({ nodes: new Set<string>(), edges: new Set(edges.map((n) => id(n))) });
+
   it("is let go whole, so that nothing is selected that is not seen to be", () => {
-    expect(keptEdges(one, two, new Set([id(9)]))).toEqual([]);
-    expect(keptEdges(two, three, new Set([id(9), id(10)]))).toEqual([]);
+    expect(keptEdges(two, three, picked(9, 10))).toEqual([]);
+    expect(keptEdges(one, two, { ...picked(9), nodes: new Set([id(2)]) })).toEqual([]);
+  });
+
+  it("is kept when its one connection is all that is selected, which the panel shows", () => {
+    expect(keptEdges(one, two, picked(9))).toEqual([id(9)]);
   });
 
   it("stays selected as long as all of it is, and loses what is no longer drawn", () => {
-    expect(keptEdges(two, two, new Set([id(9), id(10)]))).toEqual([id(9), id(10)]);
-    expect(keptEdges(three, two, new Set([id(9), id(10), id(11)]))).toEqual([id(9), id(10)]);
+    expect(keptEdges(two, two, picked(9, 10))).toEqual([id(9), id(10)]);
+    expect(keptEdges(three, two, picked(9, 10, 11))).toEqual([id(9), id(10)]);
+    expect(keptEdges(two, one, picked(10))).toEqual([]);
   });
 
   it("leaves be one of a line's connections that was gone to on its own", () => {
-    expect(keptEdges(two, three, new Set([id(9)]))).toEqual([id(9)]);
+    expect(keptEdges(two, three, picked(9))).toEqual([id(9)]);
   });
 });
