@@ -5,6 +5,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import type { ModelDocument, ModelSummary, Operation } from "@strata/core";
 import { startStack } from "./harness.ts";
 import type { Stack } from "./harness.ts";
+import type { Language } from "./language.ts";
 
 interface Problems {
   /** Lets through errors that a test causes on purpose. */
@@ -45,11 +46,12 @@ class Seed {
 }
 
 /** Every test starts with an empty database, and fails on any console error, page error or policy violation. */
-export const test = base.extend<{ problems: Problems; seed: Seed }, { stack: Stack }>({
+export const test = base.extend<{ problems: Problems; seed: Seed; language: Language }, { chat: boolean; stack: Stack }>({
+  /** Whether the server has a language model, and so a chat. `test.use({ chat: false })` starts one without. */
+  chat: [true, { option: true, scope: "worker" }],
   stack: [
-    // eslint-disable-next-line no-empty-pattern -- Playwright reads the fixtures a fixture needs from this pattern.
-    async ({}, use) => {
-      const stack = await startStack();
+    async ({ chat }, use) => {
+      const stack = await startStack({ chat });
       await use(stack);
       await stack.stop();
     },
@@ -60,6 +62,13 @@ export const test = base.extend<{ problems: Problems; seed: Seed }, { stack: Sta
     await use(stack.url);
   },
   seed: async ({ request }, use) => use(new Seed(request)),
+  language: async ({ stack }, use) => {
+    const { language } = stack;
+    if (!language) throw new Error("This server was started without a chat.");
+    language.reset();
+    await use(language);
+    language.reset();
+  },
   problems: [
     async ({ page }, use) => {
       const found: string[] = [];

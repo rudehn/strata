@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import type { ServerType } from "@hono/node-server";
+import { createAgent } from "@strata/agent";
 import { createApp } from "./app.ts";
 import type { Config } from "./config.ts";
 import { connect } from "./db/connect.ts";
@@ -47,6 +48,8 @@ export async function run(config: Config, host: Host, limits: Limits = {}): Prom
   let purging: NodeJS.Timeout | undefined;
   let stopping = false;
   let upkeepRuns = false;
+  // An answer can take minutes, and would keep the server from closing.
+  const answering = new AbortController();
 
   function stop(): void {
     if (stopping) return;
@@ -57,6 +60,7 @@ export async function run(config: Config, host: Host, limits: Limits = {}): Prom
       return;
     }
     clearInterval(purging);
+    answering.abort();
     setTimeout(() => {
       console.error(`Stopping took over ${stopWithin} ms, so some requests are left unanswered.`);
       host.exit(1);
@@ -97,7 +101,8 @@ export async function run(config: Config, host: Host, limits: Limits = {}): Prom
     if (stopping) return await db.destroy();
     const webDist = fileURLToPath(new URL("../../web/dist", import.meta.url));
     const webRoot = existsSync(`${webDist}/index.html`) ? webDist : undefined;
-    const app = createApp({ store, allowedHosts: config.allowedHosts, webRoot });
+    const agent = config.agent ? createAgent(config.agent) : undefined;
+    const app = createApp({ store, allowedHosts: config.allowedHosts, webRoot, agent, stopping: answering.signal });
     server = await new Promise<ServerType>((resolve, reject) => {
       const starting: ServerType = serve({ fetch: app.fetch, port: config.port }, ({ port }) => {
         console.log(`Listening on port ${port}.`);

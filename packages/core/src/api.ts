@@ -1,5 +1,6 @@
 // What the server's REST API sends and receives. Types only, shared by the server and the web app.
 import type { Effect } from "./apply.ts";
+import type { Proposal } from "./proposal.ts";
 import type { GraphEdge, GraphNode, Operation } from "./schema.ts";
 
 export interface ModelSummary {
@@ -49,6 +50,38 @@ export interface ChangeResponse {
   revision: number;
   /** What the batch did to the graph the server applied it to. A repeated batch gets the same answer. */
   effects: Effect[];
+}
+
+/** The answer to GET /api/settings. */
+export interface Settings {
+  /** null where no language model is set up, and so there is no chat. */
+  chat: { model: string; sentTo: string } | null;
+}
+
+/** The body of POST /api/models/:id/chat, whose answer is streamed. */
+export interface ChatRequest {
+  /** The conversation so far, ending in the person's new message. The server checks it. */
+  messages: unknown[];
+  /** The open proposal, which the browser holds. */
+  proposal: Proposal | null;
+}
+
+/** Sent beside an answer, as its extra "proposal", whenever the open proposal changes. */
+export interface ProposalUpdate {
+  proposal: Proposal | null;
+  /** The revision of the model that the proposal was made against. */
+  revision: number;
+}
+
+/** What the person's app notes with each message, so that "this" and "here" mean something. */
+export interface ChatNote {
+  /** The open layer, or null for the top of the model. */
+  layer: { id: string; name: string } | null;
+  selected: { kind: "node" | "connection"; id: string; name: string }[];
+  /** How many more are selected than are listed. */
+  more: number;
+  /** What became of the proposal since the last message, in order. */
+  news: ("accepted" | "discarded" | "undone" | "redone" | "broken")[];
 }
 
 /** The body of every response that is not a success. */
