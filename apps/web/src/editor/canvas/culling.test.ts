@@ -34,20 +34,19 @@ describe("what is drawn of a large layer", () => {
 
     const drawn = cardsInView(nodes, BELOW, (node) => node.selected === true);
 
-    expect(drawn.map(({ id, hidden }) => [id, hidden === true])).toEqual([["a", true], ["b", true], ["c", false]]);
-    expect(drawn[2]).toBe(nodes[2]);
-    // The same object for the same, so that React Flow leaves it alone.
-    expect(cardsInView(nodes, BELOW, none)[0]).toBe(drawn[0]);
+    expect(drawn).toEqual([nodes[2]]);
+    expect(drawn[0]).toBe(nodes[2]);
   });
 
-  it("draws a card out of view that only ends a line as a bare end, with nothing to see or reach", () => {
+  it("gives a card out of view that only ends a line as a bare end, with nothing to see or reach", () => {
     const nodes = [card("a", 0, 0), card("c", 0, 2000), card("d", 0, 4000, { selected: true })];
 
     const drawn = cardsInView(nodes, BELOW, (node) => node.selected === true, new Set(["a", "c", "d"]));
 
-    expect(drawn.map(({ type, hidden }) => [type, hidden === true])).toEqual([["away", false], ["away", false], [undefined, false]]);
-    expect(drawn[1]).toMatchObject({ id: "c", position: { x: 0, y: 2000 }, width: 184, focusable: false, selectable: false });
-    expect(cardsInView(nodes, BELOW, none, new Set(["c"]))[1]).toBe(drawn[1]);
+    expect(drawn.map(({ id, type }) => [id, type])).toEqual([["a", "away"], ["c", "away"], ["d", undefined]]);
+    expect(drawn[1]).toMatchObject({ position: { x: 0, y: 2000 }, width: 184, focusable: false, selectable: false });
+    // The same object for the same, so that React Flow leaves it alone.
+    expect(cardsInView(nodes, BELOW, none, new Set(["c"]))[0]).toBe(drawn[1]);
   });
 
   it("keeps a line whose bend is in view, though neither card is", () => {

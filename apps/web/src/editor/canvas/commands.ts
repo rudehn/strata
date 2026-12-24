@@ -12,6 +12,7 @@ import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from 
 import type { Target } from "../layer.ts";
 import { useRefuse } from "../notices.ts";
 import { coveredTop, fitAll } from "../panel/usePanelPlacement.ts";
+import { cardOf, everyCard } from "./everyCard.ts";
 import { focusAfter, focusDrawn, focusNode, show } from "./focus.ts";
 import { freeSpot } from "./freeSpot.ts";
 import { snap } from "./places.ts";
@@ -75,7 +76,7 @@ export function useCommands() {
         { x: box.x + box.width / 2, y: box.y + box.height / 2 },
         { snapToGrid: false },
       );
-      const taken = flow.getNodes().map(({ position, width = 0, height = 0 }) => ({ ...position, width, height }));
+      const taken = everyCard().map(({ position, width = 0, height = 0 }) => ({ ...position, width, height }));
       const corner = freeSpot(cornerFor(middle), DEFAULT_NODE_SIZE, taken);
       if (!add(corner)) return;
       const from = flow.flowToScreenPosition(corner);
@@ -100,12 +101,12 @@ export function useCommands() {
     function rename(id: string): void {
       // In the first instant of a layer its cards are not yet known: the name field comes with the card.
       ui.setState({ naming: id });
-      const node = flow.getInternalNode(id);
+      const node = cardOf(id);
       const box = canvas()?.getBoundingClientRect();
       if (!node || !box) return;
       // A node out of sight is not drawn, so bring it into sight to name it.
-      const { x, y } = node.internals.positionAbsolute;
-      const middle = { x: x + (node.measured.width ?? 0) / 2, y: y + (node.measured.height ?? 0) / 2 };
+      const { x, y } = node.position;
+      const middle = { x: x + (node.width ?? 0) / 2, y: y + (node.height ?? 0) / 2 };
       const on = flow.flowToScreenPosition(middle);
       if (on.x < box.left || on.x > box.right || on.y < box.top + coveredTop() || on.y > box.bottom) {
         void flow.setCenter(middle.x, middle.y, { zoom: flow.getZoom() });
@@ -161,7 +162,7 @@ export function useCommands() {
     function remove({ what, operations }: Deletion): void {
       const { graph, edit } = store.getState();
       const gone = operations.flatMap((operation) => (operation.op === "removeNode" ? [operation.id] : []));
-      const next = focusAfter(graph, gone, flow.getNodes());
+      const next = focusAfter(graph, gone, everyCard());
       const error = edit(`Delete ${what}`, operations);
       if (error) return refused(error.message);
       focusNode(next);
@@ -261,7 +262,7 @@ export function useCommands() {
       if (ui.getState().dragging) return undefined;
       leave();
       const { graph, latest } = store.getState();
-      const next = focusAfter(graph, ids, flow.getNodes());
+      const next = focusAfter(graph, ids, everyCard());
       moveInto(store, ids, to, { places: memory.places, refused });
       if (store.getState().latest === latest) return undefined;
       // At once, so that no key pressed meanwhile is about what can no longer be seen.

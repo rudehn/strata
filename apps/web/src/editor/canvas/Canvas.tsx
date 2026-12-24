@@ -28,6 +28,7 @@ import { useEditor } from "./ui.ts";
 import { useCoarsePointer } from "./useCoarsePointer.ts";
 import { AwayEnd } from "./AwayEnd.tsx";
 import { useCulled } from "./useCulled.ts";
+import { keepCards } from "./everyCard.ts";
 import { useDrag } from "./useDrag.ts";
 import { useLabels } from "./useLabels.ts";
 import { useRoutes } from "./useRoutes.ts";
@@ -135,6 +136,7 @@ export function Canvas() {
   const edges = useMemo(() => place(lines, routes, labels), [lines, routes, labels]);
   const [focusedNode, setFocusedNode] = useState<string | null>(null);
   const focusedEdge = useStore(ui, (state) => state.focusedEdge);
+  useLayoutEffect(() => keepCards(nodes), [nodes]);
   const drawnNow = useCulled(nodes, edges, boxes, { focusedNode, focusedEdge, moving }, opening);
   useShortcuts(commands, places);
 

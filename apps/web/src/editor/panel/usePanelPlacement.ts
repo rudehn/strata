@@ -1,9 +1,10 @@
 // When the panel opens, and moving the view so that it covers nothing that was picked.
-import { getViewportForBounds } from "@xyflow/react";
+import { getNodesBounds, getViewportForBounds } from "@xyflow/react";
 import type { ReactFlowInstance } from "@xyflow/react";
 import { useLayoutEffect, useState } from "react";
 import { MIN_ZOOM } from "../canvas/elements.ts";
 import { FIT } from "../canvas/fit.ts";
+import { cardOf, everyCard } from "../canvas/everyCard.ts";
 import { afterPress, lastPress } from "../press.ts";
 
 // The panel's width, where it stands beside the canvas.
@@ -58,9 +59,10 @@ export const coveredTop = () => document.querySelector<HTMLElement>("[data-lost]
 /** Shows all of the model, below what lies over the top of the canvas. */
 export function fitAll(flow: ReactFlowInstance): void {
   const box = canvas()?.getBoundingClientRect();
+  const cards = everyCard();
+  if (!box || cards.length === 0) return;
   const covered = coveredTop();
-  if (!box || covered === 0) return void flow.fitView({ ...FIT, duration: 200 });
-  const bounds = flow.getNodesBounds(flow.getNodes());
+  const bounds = getNodesBounds([...cards]);
   const view = getViewportForBounds(bounds, box.width, box.height - covered, MIN_ZOOM, FIT.maxZoom, FIT.padding);
   void flow.setViewport({ ...view, y: view.y + covered }, { duration: 200 });
 }
@@ -82,9 +84,9 @@ export function revealAll(flow: ReactFlowInstance, ids: readonly string[]): void
   const sight = inSight();
   if (!sight) return;
   const { box, top, bottom } = sight;
-  const nodes = ids.flatMap((id) => flow.getInternalNode(id) ?? []);
+  const nodes = ids.flatMap((id) => cardOf(id) ?? []);
   if (nodes.length === 0) return;
-  const bounds = flow.getNodesBounds(nodes);
+  const bounds = getNodesBounds(nodes);
   const from = flow.flowToScreenPosition(bounds);
   const to = flow.flowToScreenPosition({ x: bounds.x + bounds.width, y: bounds.y + bounds.height });
   if (from.x >= box.left && to.x <= box.right && from.y >= top && to.y <= bottom) return;
@@ -98,13 +100,13 @@ export function revealAll(flow: ReactFlowInstance, ids: readonly string[]): void
  * @param anywhere Also from out of view on the other sides, for a node that was chosen without being pointed at.
  */
 export function reveal(flow: ReactFlowInstance, id: string, anywhere = false): void {
-  const node = flow.getInternalNode(id);
+  const node = cardOf(id);
   const sight = inSight();
   if (!node || !sight) return;
   const { box, top, bottom } = sight;
-  const { x, y } = node.internals.positionAbsolute;
+  const { x, y } = node.position;
   const from = flow.flowToScreenPosition({ x, y });
-  const to = flow.flowToScreenPosition({ x: x + (node.measured.width ?? 0), y: y + (node.measured.height ?? 0) });
+  const to = flow.flowToScreenPosition({ x: x + (node.width ?? 0), y: y + (node.height ?? 0) });
   /** How far to move along one side, never pushing the near edge out in order to bring the far one in. */
   function shift(start: number, end: number, min: number, max: number, near: boolean): number {
     if (end > max - MARGIN) return Math.min(0, Math.max(max - MARGIN - end, min + MARGIN - start));
