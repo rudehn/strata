@@ -277,7 +277,8 @@ test.describe("more outside than a side has room for", () => {
     await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...fed(13)]);
 
     await more(page, 2).click({ button: "right" });
-    await expect(page.getByRole("menuitem")).toHaveText(["List connections"]);
+    await expect(page.getByRole("menuitem")).toHaveCount(1);
+    await expect(page.getByRole("menuitem")).toHaveAccessibleName("List connections");
     await page.getByRole("menuitem").click();
     await expect(rows(panel(page).getByRole("list", { name: "Connections" }))).toHaveCount(2);
 

@@ -35,6 +35,10 @@ export interface CanvasUi {
   entering: boolean;
   /** Set on coming to a layer with something selected, for the panel to open before the layer is fitted to its room. */
   arrived: boolean;
+  /** A connection just made, both ends of which are to be brought into view once the panel has taken its room. */
+  made: string | null;
+  /** Whether the list of shortcuts is open. */
+  showingKeys: boolean;
   /** The edge that has the keyboard's focus. */
   focusedEdge: string | null;
   /** The node a connection being drawn would end on. */
@@ -55,6 +59,8 @@ export const resting = (): CanvasUi => ({
   details: false,
   entering: false,
   arrived: false,
+  made: null,
+  showingKeys: false,
   focusedEdge: null,
   target: null,
 });

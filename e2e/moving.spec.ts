@@ -52,7 +52,8 @@ test.describe("connecting across layers", () => {
 
     await expect(connection(page, "Web app to Router")).toBeAttached();
     await expect(card(page, "Router, outside Server")).toBeVisible();
-    await expect(card(page, "Web app")).toBeFocused();
+    // What was made is selected, to be named.
+    await expect(page.getByRole("complementary").getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
     await expect(goThere(page)).toHaveCount(0);
     await expect.poll(async () => (await seed.read(model)).edges.length).toBe(6);
   });
@@ -497,7 +498,8 @@ test.describe("more than can be saved at once", () => {
     await page.goto(`/models/${model}`);
     await zoomToFit(page);
 
-    await card(page, "Depot, 26000 inside").click();
+    // On its name: a count this long puts the button that opens it as far as the middle of the card.
+    await card(page, "Depot, 26000 inside").click({ position: { x: 20, y: 10 } });
     await page.keyboard.press("Delete");
     await page.getByRole("dialog", { name: /^Delete/ }).getByRole("button", { name: "Delete" }).click();
 

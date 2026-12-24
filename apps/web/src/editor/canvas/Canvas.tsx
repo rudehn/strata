@@ -3,12 +3,14 @@ import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow,
 import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow/react";
 import { Copy, CornerLeftUp, FolderInput, List, Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { FocusEvent, MouseEvent, TouchEvent } from "react";
+import type { ComponentProps, FocusEvent, MouseEvent, TouchEvent } from "react";
 import { isMore } from "@strata/core";
 import type { LayerView } from "@strata/core";
 import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
 import type { Point } from "../actions.ts";
+import { ariaShortcuts, shortcut } from "../keys.ts";
+import type { ShortcutId } from "../keys.ts";
 import { bothOutside, viewOf } from "../layer.ts";
 import type { Selection } from "../store.ts";
 import { cardsInBox, inModel } from "./box.ts";
@@ -20,7 +22,7 @@ import type { CardNode, LineEdge } from "./elements.ts";
 import { NodeCard } from "./NodeCard.tsx";
 import { placesOf, SNAP } from "./places.ts";
 import { onCanvas } from "./onCanvas.ts";
-import { openingViewport } from "./opening.ts";
+import { openingViewport, READABLE } from "./opening.ts";
 import type { Size } from "./opening.ts";
 import { reveal, roomOnCanvas } from "../panel/usePanelPlacement.ts";
 import { StandIn } from "./StandIn.tsx";
@@ -52,6 +54,22 @@ const GRID: [number, number] = [SNAP, SNAP];
 
 /** What a menu was opened on. */
 type Target = { node: string } | { edge: string } | { at: Point };
+
+/** A thing in a menu that keys do too, which it says. */
+function Item({ keyed, children, ...props }: ComponentProps<typeof MenuItem> & { keyed: ShortcutId }) {
+  return (
+    <MenuItem {...props} aria-keyshortcuts={ariaShortcuts(keyed)}>
+      {children}
+      {/* Said by the attribute, and so not part of what the item is called. */}
+      <kbd aria-hidden="true" className="ml-auto pl-4 font-sans text-xs text-muted-foreground">
+        {shortcut(keyed)}
+      </kbd>
+    </MenuItem>
+  );
+}
+
+/** Whether it is the button on a card that says what is inside, which opens the node. */
+const isOpenButton = (target: EventTarget) => (target as Element).closest("[data-open-inside]") !== null;
 
 /** `set` with every change of a changeset's to what is selected. */
 function reselect(set: ReadonlySet<string>, changes: NodeChangeset | EdgeChangeset): ReadonlySet<string> | undefined {
@@ -134,6 +152,13 @@ export function Canvas() {
   useLayoutEffect(() => {
     if (mounted) setSize(roomOnCanvas(room.current!));
   }, [mounted]);
+  // Said on the canvas when it is too far out for names to be read. The button on a card then takes no pointer: the card
+  // is a few pixels of screen, and a click on it is a click on the card.
+  useEffect(() => {
+    const look = () => room.current?.toggleAttribute("data-far", viewportStore.getState().transform[2] < READABLE);
+    look();
+    return viewportStore.subscribe(look);
+  }, [viewportStore]);
   if (size && opening.size !== size) {
     setOpening({ viewport: memory.viewportOf(layer) ?? openingViewport(nodes, size), size });
   }
@@ -183,6 +208,8 @@ export function Canvas() {
   }, [store, view]);
 
   const boxing = useRef(false);
+  // Whether the first click of the two that make a double click was on this canvas.
+  const clickedHere = useRef(false);
   // What had the keyboard when the window lost it, which gets it again when the window does.
   const leftWithWindow = useRef<Element>(null);
   const gestures = useTouchGestures(commands.openTarget);
@@ -274,8 +301,12 @@ export function Canvas() {
    * A stand-in cannot be selected, so a click on one is a click away from what is. A "more" card has what it stands for
    * listed.
    */
-  function onNodeClick(_: MouseEvent, node: CardNode) {
-    if (node.type === "standIn") onPaneClick();
+  function onNodeClick(event: MouseEvent, node: CardNode) {
+    if (isOpenButton(event.target)) {
+      // Not the second click of two, which lands on whatever the first one brought there. With a key held that adds to
+      // the selection, the click is for that.
+      if (event.detail <= 1 && !event.shiftKey && !event.metaKey && !event.ctrlKey) commands.openNode(node.id);
+    } else if (node.type === "standIn") onPaneClick();
     else if (isMore(node.id)) commands.list(node.id);
   }
 
@@ -300,11 +331,13 @@ export function Canvas() {
     keepCard(element);
     const back = element === leftWithWindow.current;
     leftWithWindow.current = null;
+    // The button on a card is the card's, as far as the view goes.
+    const holder = isOpenButton(element) ? element.closest(".react-flow__node")! : element;
     // Drawn for as long as it has the keyboard, wherever the view goes.
-    setFocusedNode(element.matches(".react-flow__node") ? element.getAttribute("data-id") : null);
-    if (!element.matches(".react-flow__node:focus-visible, .react-flow__edge:focus-visible")) return;
-    const id = element.getAttribute("data-id")!;
-    const line = element.matches(".react-flow__edge");
+    setFocusedNode(holder.matches(".react-flow__node") ? holder.getAttribute("data-id") : null);
+    if (!element.matches(":focus-visible") || !holder.matches(".react-flow__node, .react-flow__edge")) return;
+    const id = holder.getAttribute("data-id")!;
+    const line = holder.matches(".react-flow__edge");
     if (line) ui.setState({ focusedEdge: id });
     // Not for a window come back to, which may have been left with the view somewhere else.
     if (back || isPlacing() || ui.getState().drag) return;
@@ -349,6 +382,8 @@ export function Canvas() {
 
   function onDoubleClick(event: MouseEvent) {
     const element = event.target as Element;
+    // Two clicks of which the first opened this layer are no double click here, and neither are two on the button.
+    if (!clickedHere.current || isOpenButton(element)) return;
     if (commands.openTarget(element)) return;
     if (element.classList.contains("react-flow__pane")) {
       commands.addAt(flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }, { snapToGrid: false }));
@@ -363,48 +398,48 @@ export function Canvas() {
   const ofNodes = !onEdge && ("node" in target ? !isStandIn(target.node) : selection.nodes.size > 0);
   const items =
     "node" in target && isMore(target.node) ? (
-      <MenuItem icon={List} onClick={() => commands.openNode(target.node)}>
+      <Item keyed="enter" icon={List} onClick={() => commands.openNode(target.node)}>
         List connections
-      </MenuItem>
+      </Item>
     ) : "at" in target && !several ? (
       <>
         <MenuItem icon={Plus} onClick={() => commands.addAt(target.at)}>
           Add node here
         </MenuItem>
         <MenuSeparator />
-        <MenuItem icon={SquareDashed} onClick={commands.selectAll}>
+        <Item keyed="selectAll" icon={SquareDashed} onClick={commands.selectAll}>
           Select all
-        </MenuItem>
-        <MenuItem icon={Maximize} onClick={commands.fit}>
+        </Item>
+        <Item keyed="fit" icon={Maximize} onClick={commands.fit}>
           Zoom to fit
-        </MenuItem>
+        </Item>
       </>
     ) : (
       <>
         {"node" in target && (!several || isStandIn(target.node)) && (
-          <MenuItem icon={SquareArrowOutDownRight} onClick={() => commands.openNode(target.node)}>
+          <Item keyed="open" icon={SquareArrowOutDownRight} onClick={() => commands.openNode(target.node)}>
             Open
-          </MenuItem>
+          </Item>
         )}
         {"node" in target && !several && !isStandIn(target.node) && (
           <>
-            <MenuItem icon={Pencil} onClick={() => commands.rename(target.node)}>
+            <Item keyed="enter" icon={Pencil} onClick={() => commands.rename(target.node)}>
               Rename
-            </MenuItem>
-            <MenuItem icon={Spline} onClick={() => commands.startConnecting(target.node)}>
+            </Item>
+            <Item keyed="connect" icon={Spline} onClick={() => commands.startConnecting(target.node)}>
               Connect to…
-            </MenuItem>
+            </Item>
             <MenuSeparator />
           </>
         )}
         {ofNodes && (
           <>
-            <MenuItem icon={Copy} onClick={commands.duplicate}>
+            <Item keyed="duplicate" icon={Copy} onClick={commands.duplicate}>
               Duplicate
-            </MenuItem>
-            <MenuItem icon={FolderInput} onClick={commands.startMoving}>
+            </Item>
+            <Item keyed="moveInto" icon={FolderInput} onClick={commands.startMoving}>
               Move into…
-            </MenuItem>
+            </Item>
             {layer !== null && (
               <MenuItem icon={CornerLeftUp} onClick={commands.moveOut}>
                 Move out
@@ -414,13 +449,13 @@ export function Canvas() {
           </>
         )}
         {"node" in target && isStandIn(target.node) ? (
-          <MenuItem icon={Spline} onClick={() => commands.startConnecting(target.node)}>
+          <Item keyed="connect" icon={Spline} onClick={() => commands.startConnecting(target.node)}>
             Connect to…
-          </MenuItem>
+          </Item>
         ) : (
-          <MenuItem icon={Trash2} variant="destructive" onClick={commands.deleteSelected}>
+          <Item keyed="delete" icon={Trash2} variant="destructive" onClick={commands.deleteSelected}>
             Delete
-          </MenuItem>
+          </Item>
         )}
       </>
     );
@@ -447,6 +482,9 @@ export function Canvas() {
         onTouchEndCapture={gestures.onTouchEndCapture}
         onTouchCancelCapture={gestures.cancel}
         onDoubleClick={onDoubleClick}
+        onMouseDownCapture={(event) => {
+          if (event.detail === 1) clickedHere.current = true;
+        }}
         // A second click would select whatever words are nearest.
         onMouseDown={(event) => {
           if (event.detail > 1 && !(event.target as Element).closest("input")) event.preventDefault();

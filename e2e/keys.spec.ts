@@ -185,6 +185,8 @@ test("Tab to a card off the screen brings it into view", async ({ page, seed }) 
   await page.setViewportSize({ width: 700, height: 720 });
   expect(await inView(page, "Backup")).toBe(false);
 
+  // By way of the button on the Rack's own card.
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
 
   await expect(card(page, "Backup")).toBeFocused();
@@ -286,6 +288,8 @@ test.describe("when a row of the panel goes while it has the keyboard", () => {
     await card(page, "Router").click();
     await page.keyboard.press("c");
     await page.getByRole("option", { name: "Backup" }).click();
+    // What was made is what is selected: back to the Router, whose connections are to be listed.
+    await card(page, "Router").click();
     await row(page, "To Backup").focus();
 
     await page.keyboard.press("ControlOrMeta+z");

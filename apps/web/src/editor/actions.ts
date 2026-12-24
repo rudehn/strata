@@ -2,6 +2,7 @@
 import { DEFAULT_NODE_SIZE, deletionImpact } from "@strata/core";
 import type { EdgeColor, EdgePattern, Graph, GraphEdge, GraphNode, LayerId, LayerLine, Operation } from "@strata/core";
 import { randomId } from "../lib/randomId.ts";
+import type { Rect } from "./canvas/edgePaths.ts";
 import { roomFor } from "./canvas/freeSpot.ts";
 import { placesOf, positionOf, snap } from "./canvas/places.ts";
 import type { EditorStore, Selection } from "./store.ts";
@@ -61,6 +62,22 @@ export function connect(store: EditorStore, sourceId: string, targetId: string):
   if (!source || !target) return undefined;
   const edge = { id: randomId(), sourceId, targetId, type: "", name: "", color: null, pattern: null, properties: {} };
   return edit(`Connect ${nameOf(source)} to ${nameOf(target)}`, [{ op: "addEdge", edge }]) ? undefined : edge.id;
+}
+
+/**
+ * Turns a connection round, keeping all else that it is. One from a node to itself has no ends to swap.
+ * @returns why it was not made, or null.
+ */
+export function swapEnds(store: Pick<EditorStore, "getState">, id: string): string | null {
+  const { graph, edit } = store.getState();
+  const edge = graph.edges.get(id);
+  if (!edge || edge.sourceId === edge.targetId) return null;
+  const { sourceId, targetId } = edge;
+  const ends = `from ${nameOf(graph.nodes.get(sourceId))} to ${nameOf(graph.nodes.get(targetId))}`;
+  const error = edit(`Swap the ends of the connection ${ends}`, [
+    { op: "updateEdge", id, set: { sourceId: targetId, targetId: sourceId } },
+  ]);
+  return error?.message ?? null;
 }
 
 /**
@@ -239,6 +256,8 @@ export interface PlacingOptions {
   places?: Map<string, Point>;
   /** Told why nothing was changed. */
   refused?: (message: string) => void;
+  /** Whether a card there would be on a line, which copies keep clear of where they can. */
+  crossed?: (card: Rect) => boolean;
 }
 
 const childrenOf = (graph: Graph, layer: LayerId) => [...graph.nodes.values()].filter((node) => node.parentId === layer);
@@ -259,6 +278,7 @@ function arranged(
   layer: LayerId,
   places: Map<string, Point>,
   near: (corner: Point, size: { width: number; height: number }, taken: readonly GraphNode[]) => Point,
+  crossed?: PlacingOptions["crossed"],
 ): Point[] {
   const at = drawnAt(graph, nodes, places);
   const corner = { x: Math.min(...at.map(({ x }) => x)), y: Math.min(...at.map(({ y }) => y)) };
@@ -270,7 +290,7 @@ function arranged(
   placesOf(there, places);
   const taken = there.map((node) => ({ ...node, ...positionOf(node, places) }));
   const wanted = near(corner, size, taken);
-  const spot = roomFor({ x: snap(wanted.x), y: snap(wanted.y) }, size, taken);
+  const spot = roomFor({ x: snap(wanted.x), y: snap(wanted.y) }, size, taken, crossed);
   // Only the corner is on the grid: snapping each would shift those that are off it against one another.
   return at.map(({ x, y }) => ({ x: spot.x + (x - corner.x), y: spot.y + (y - corner.y) }));
 }
@@ -316,13 +336,13 @@ export function moveInto(
 export function duplicate(
   store: EditorStore,
   ids: readonly string[],
-  { places = new Map(), refused }: PlacingOptions = {},
+  { places = new Map(), refused, crossed }: PlacingOptions = {},
 ): string[] | undefined {
   const { graph, edit, selection } = store.getState();
   const nodes = outermost(graph, ids);
   const [first] = nodes;
   if (!first) return undefined;
-  const to = arranged(graph, nodes, first.parentId, places, (corner) => corner);
+  const to = arranged(graph, nodes, first.parentId, places, (corner) => corner, crossed);
   const placed = new Map(nodes.map(({ id }, index) => [id, to[index]!]));
   const copies = new Map([...withContents(graph, placed.keys())].map((id) => [id, randomId()]));
   const operations: Operation[] = [...copies].map(([id, copy]) => {

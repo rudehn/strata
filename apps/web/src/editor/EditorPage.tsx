@@ -20,6 +20,7 @@ import { MoveDialog } from "./canvas/MoveDialog.tsx";
 import { loadLabelFont } from "./canvas/labels.ts";
 import { createUi, EditorContext, resting, useEditor } from "./canvas/ui.ts";
 import { EditorToolbar } from "./EditorToolbar.tsx";
+import { KeysDialog } from "./KeysDialog.tsx";
 import { hiddenTypes } from "./hiddenTypes.ts";
 import { nameOf } from "./actions.ts";
 import { createMemory, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
@@ -200,6 +201,7 @@ function Workspace({ store }: { store: EditorStore }) {
       <MoveDialog commands={commands} />
       <DeleteDialog commands={commands} />
       <SearchDialog commands={commands} />
+      <KeysDialog />
     </>
   );
 }

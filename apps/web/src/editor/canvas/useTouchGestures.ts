@@ -62,7 +62,8 @@ export function useTouchGestures(onDoubleTap: (target: Element) => void) {
         const id = on?.dataset.id ?? on?.dataset.edge;
         const last = tapped.current;
         tapped.current = null;
-        if (!id || event.timeStamp - from.at > TAP || from.target.closest("input")) return;
+        // A tap on a button does what it says, at once.
+        if (!id || event.timeStamp - from.at > TAP || from.target.closest("input, button")) return;
         if (last?.id === id && from.at - last.at < BETWEEN_TAPS) {
           // The clicks a browser makes of a tap would take the focus back from the field.
           event.preventDefault();

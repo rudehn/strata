@@ -5,7 +5,7 @@ import type { LayerId, MoreId } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
 import { useNavigate } from "react-router";
-import { addNode, connect, deletionOf, duplicate, moveInto, moveNodes, nameOf } from "../actions.ts";
+import { addNode, connect, deletionOf, duplicate, moveInto, moveNodes, nameOf, swapEnds } from "../actions.ts";
 import type { Deletion, Point } from "../actions.ts";
 import { changeElsewhere } from "../elsewhere.ts";
 import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
@@ -15,9 +15,13 @@ import { byKeyboard } from "../press.ts";
 import { coveredTop, fitAll } from "../panel/usePanelPlacement.ts";
 import { cardOf, everyCard } from "./everyCard.ts";
 import { focusAfter, focusDrawn, focusNode, revealEnds, show } from "./focus.ts";
+import type { Rect } from "./edgePaths.ts";
 import { freeSpot } from "./freeSpot.ts";
+import { onLines } from "./onLines.ts";
+import { routerOf } from "./routers.ts";
 import { snap } from "./places.ts";
 import { useEditor } from "./ui.ts";
+import { isCoarse } from "./useCoarsePointer.ts";
 
 const BLOCKED = {
   undo: "Nothing was undone, because newer changes are in the way.",
@@ -46,6 +50,14 @@ export function useCommands() {
       if (drag || moving.size === 0) return;
       moveNodes(store, moving);
       ui.setState({ moving: new Map() });
+    }
+
+    /** Whether a card there would be on a line of this layer. */
+    function crossed(): (card: Rect) => boolean {
+      const boxes = new Map(
+        everyCard().map(({ id, position, width = 0, height = 0 }) => [id, { ...position, width, height }]),
+      );
+      return onLines(viewAt(here()).lines, boxes, routerOf(memory, here()).routes);
     }
 
     const cornerFor = ({ x, y }: Point) => ({
@@ -78,7 +90,7 @@ export function useCommands() {
         { snapToGrid: false },
       );
       const taken = everyCard().map(({ position, width = 0, height = 0 }) => ({ ...position, width, height }));
-      const corner = freeSpot(cornerFor(middle), DEFAULT_NODE_SIZE, taken);
+      const corner = freeSpot(cornerFor(middle), DEFAULT_NODE_SIZE, taken, crossed());
       if (!add(corner)) return;
       const from = flow.flowToScreenPosition(corner);
       const to = flow.flowToScreenPosition({
@@ -284,7 +296,7 @@ export function useCommands() {
     function duplicateSelected(): void {
       if (ui.getState().drag) return;
       leave();
-      const [first, ...others] = duplicate(store, picked(), { places: memory.places, refused }) ?? [];
+      const [first, ...others] = duplicate(store, picked(), { places: memory.places, refused, crossed: crossed() }) ?? [];
       if (first === undefined) return;
       const target = { node: first, with: others };
       // The keyboard goes to a copy in the drawing that first shows it, and until then to the canvas.
@@ -330,6 +342,17 @@ export function useCommands() {
       if (!focus) focusDrawn(store.getState().graph, here(), unseen(), { edge: id });
       // Once the panel shows it, which settles how much room there is.
       requestAnimationFrame(() => revealEnds(flow, line));
+    }
+
+    /** Selects a connection that has just been made here, for its name and type to be given. */
+    function selectMade(id: string): void {
+      const line = viewAt(here()).lines.find(({ edges }) => edges.some((edge) => edge.id === id))!;
+      // Behind a "more" card, among others: its line there is selected, and it is marked in what the panel lists.
+      if (line.edges.length > 1 && (isMore(line.sourceId) || isMore(line.targetId))) return showEdge(id);
+      leave();
+      store.getState().select({ nodes: new Set(), edges: new Set([id]) });
+      // A finger has not asked for the keyboard, which would lie over half of what was just drawn.
+      ui.setState({ made: id, listing: null, details: false, entering: !isCoarse() });
     }
 
     /** Opens a node of this layer. A stand-in opens where its node is, with it selected. */
@@ -412,8 +435,10 @@ export function useCommands() {
         settle();
         const id = connect(store, sourceId, targetId);
         if (id === undefined) return;
+        // What has just been made is to be seen. It has no type, and connections of no type may be hidden.
+        hidden.getState().show(store.getState().graph.edges.get(id)!.type);
+        if (viewAt(here()).lines.some(({ edges }) => edges.some((edge) => edge.id === id))) return selectMade(id);
         const { graph } = store.getState();
-        if (viewAt(here()).lines.some(({ edges }) => edges.some((edge) => edge.id === id))) return;
         const [source, target] = [graph.nodes.get(sourceId)!, graph.nodes.get(targetId)!];
         offer(
           `Connected ${nameOf(source)} to ${nameOf(target)}`,
@@ -438,6 +463,11 @@ export function useCommands() {
         if (layer !== null && ids.length > 0) moveTo(ids, layerOf(store.getState().graph, layer));
       },
       duplicate: duplicateSelected,
+      swapEnds(id: string) {
+        settle();
+        const error = swapEnds(store, id);
+        if (error) refused(error);
+      },
       /** Deletes the selection, asking first if that would take more than what is selected. */
       deleteSelected: () => {
         if (ui.getState().drag) return;

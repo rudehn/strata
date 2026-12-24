@@ -67,8 +67,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
      * it, wherever the keyboard is for the moment.
      */
     function isCovered(): boolean {
-      const { connecting, movingInto, searching, asking } = ui.getState();
-      const asked = connecting !== null || movingInto !== null || searching !== null || asking;
+      const { connecting, movingInto, searching, asking, showingKeys } = ui.getState();
+      const asked = connecting !== null || movingInto !== null || searching !== null || asking || showingKeys;
       return asked || document.querySelector(OPEN_OVER) !== null;
     }
 
@@ -152,8 +152,10 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       const onCanvas = target === document.body || target.closest("[data-canvas]") !== null;
       const key = event.key;
       const undoing = command && !event.altKey && key.toLowerCase() === "z";
+      // The list of shortcuts, which the panel has no use of its own for.
+      const asking = key === "?" && !command && !target.closest("[data-key-sink]");
       // In the panel, or where a field was taken away, letters mean nothing: only undo and redo are asked for.
-      if (!undoing && target.closest("[data-no-letters]")) return;
+      if (!undoing && !asking && target.closest("[data-no-letters]")) return;
       // These are about the selection, which is not what has the keyboard when a stand-in does.
       const aboutSelection = ["delete", "backspace", "e", "m"].includes(key.toLowerCase()) || key in ARROWS;
       let done = true;
@@ -161,7 +163,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       if (undoing) {
         stop();
         void (event.shiftKey ? commands.redo() : commands.undo());
-      } else if (command && !event.altKey && key.toLowerCase() === "a") commands.selectAll();
+      } else if (asking) ui.setState({ showingKeys: true });
+      else if (command && !event.altKey && key.toLowerCase() === "a") commands.selectAll();
       else if (command || event.altKey) return;
       else if (aboutSelection && focused && isStandIn(focused)) done = true;
       else if (event.shiftKey && event.code === "Digit1") commands.fit();

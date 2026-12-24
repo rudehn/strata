@@ -2,7 +2,7 @@ import { applyBatch, emptyGraph, LIMITS } from "@strata/core";
 import type { Graph, GraphNode, Operation } from "@strata/core";
 import { addEdge, addNode, id } from "@strata/core/testFixtures";
 import { describe, expect, it, vi } from "vitest";
-import { addNode as addCard, deletionOf, duplicate, moveInto, setLook } from "./actions.ts";
+import { addNode as addCard, deletionOf, duplicate, moveInto, setLook, swapEnds } from "./actions.ts";
 import { randomId } from "../lib/randomId.ts";
 import { modelServer } from "./fakeModelServer.ts";
 import { createEditorStore } from "./store.ts";
@@ -410,4 +410,34 @@ describe("duplicating nodes", () => {
     expect(refused).toEqual(["That is too much to change at once. Nothing was changed."]);
     store.dispose();
   }, 30_000);
+});
+
+describe("swapping the ends of a connection", () => {
+  const typed = addEdge(10, 1, 2, { type: "power", name: "feeds", color: "red", pattern: "dotted", properties: { amps: { kind: "number", value: 2 } } });
+
+  function open(...operations: Operation[]) {
+    const server = modelServer(graph(...operations));
+    const tab = server.client();
+    return createEditorStore(server.document(), tab.api, () => {});
+  }
+
+  it("turns it round as one change that one undo takes back, and keeps everything else", async () => {
+    const store = open(addNode(1), addNode(2), typed);
+    const before = store.getState().graph.edges.get(id(10))!;
+
+    expect(swapEnds(store, id(10))).toBeNull();
+
+    const after = store.getState().graph.edges.get(id(10))!;
+    expect(after).toEqual({ ...before, sourceId: id(2), targetId: id(1) });
+    await store.getState().undo();
+    expect(store.getState().graph.edges.get(id(10))).toEqual(before);
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  it("does nothing to one from a node to itself, which has no ends to swap", () => {
+    const store = open(addNode(1), addEdge(10, 1, 1));
+
+    expect(swapEnds(store, id(10))).toBeNull();
+    expect(store.getState().canUndo).toBe(false);
+  });
 });

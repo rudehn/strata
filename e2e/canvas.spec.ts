@@ -268,7 +268,10 @@ test.describe("connecting", () => {
     await page.mouse.move(0, 0);
 
     await expect(dots).toHaveCSS("opacity", "0");
-    // The keyboard still shows them where it is.
+    // The keyboard still shows them where it is, once it has left the name of what was made.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await node(page, "Ledger").focus();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
     await expect(node(page, "Ledger")).toBeFocused();
@@ -302,7 +305,8 @@ test.describe("connecting", () => {
     await page.keyboard.press("Enter");
 
     await expect(dialog).toBeHidden();
-    await expect(node(page, "Ledger")).toBeFocused();
+    // What was made is selected, to be named.
+    await expect(page.getByRole("complementary").getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
     await reload(page);
     await expect(connection(page, "Ledger to Web")).toBeVisible();
   });

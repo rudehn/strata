@@ -21,7 +21,7 @@ export interface Route {
 export const STRAIGHT: Route = { bend: 0, gaps: [] };
 
 // How near a line may come to a card it does not touch before it is bent round it.
-const CLEAR = 12;
+export const CLEAR = 12;
 // How far before and after a card a line that passes under it stops.
 const SHORT = 9;
 // Bends are tried this much further apart each time.
@@ -363,6 +363,11 @@ export class Router {
       if (region && overlaps(region, view)) return true;
     }
     return false;
+  }
+
+  /** The routes worked out so far. */
+  get routes(): Routes {
+    return this.#routes;
   }
 
   #isHeld({ ends }: Group): boolean {

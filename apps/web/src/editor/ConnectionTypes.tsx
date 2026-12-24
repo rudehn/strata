@@ -4,7 +4,7 @@ import { Button, Checkbox, cn, Popover, Tooltip } from "@rudehn/ui";
 import { lineLook } from "@strata/core";
 import type { TypeRank } from "@strata/core";
 import { Cable } from "lucide-react";
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import type { ComponentProps } from "react";
 import { useStore } from "zustand";
 import { useEditor } from "./canvas/ui.ts";
@@ -40,6 +40,51 @@ function Type({ rank: { type, count, look } }: { rank: TypeRank }) {
         <span className="sr-only">{count === 1 ? " connection" : " connections"}</span>
       </span>
     </li>
+  );
+}
+
+// What is left between a popup and the edge of the window, as the popup has it elsewhere.
+const MARGIN = 8;
+
+/**
+ * How tall the list can be: all of it where the window has the room, and else down to the middle of the last row there
+ * is room to begin, so that it is seen to go on.
+ */
+function fitList(list: HTMLElement): void {
+  const popup = list.closest<HTMLElement>('[role="dialog"]');
+  const trigger = document.querySelector("[data-connections]");
+  if (!popup || !trigger) return;
+  list.style.maxHeight = "";
+  // The popup stands as far under the button as it is to stay off the window's edge.
+  const room = window.innerHeight - trigger.getBoundingClientRect().bottom - MARGIN * 2;
+  const allowed = room - (popup.offsetHeight - list.offsetHeight);
+  if (list.offsetHeight <= allowed) return;
+  const rows = [...list.children] as HTMLElement[];
+  const middle = (row: HTMLElement) => row.offsetTop + row.offsetHeight / 2;
+  // Never less than one row and a part of the next.
+  const cut = rows.findLast((row, index) => index === 1 || middle(row) <= allowed);
+  if (cut) list.style.maxHeight = `${middle(cut)}px`;
+}
+
+function List({ ranks }: { ranks: ReadonlyMap<string, TypeRank> }) {
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    const fit = () => fitList(list.current!);
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  });
+  return (
+    /*
+      Each checkbox has a hidden input, fixed in place, which would otherwise stretch the page: the list contains them. A
+      scroll that reaches its end stops there.
+    */
+    // The most used first. With its sample beside each, the list is the key to the picture.
+    <ul ref={list} aria-label="Types shown" className={cn(COLUMNS, "relative content-start overflow-y-auto overscroll-contain contain-paint")}>
+      {[...ranks.values()].map((rank) => (
+        <Type key={rank.type} rank={rank} />
+      ))}
+    </ul>
   );
 }
 
@@ -81,8 +126,16 @@ function Trigger({ ranks, ...props }: TriggerProps) {
       align="end"
       className="w-72"
       trigger={
-        <Button {...props} variant="ghost" size="icon" aria-label={some ? "Connections, some hidden" : "Connections"}>
+        <Button
+          {...props}
+          variant="ghost"
+          size="sm"
+          data-connections
+          aria-label={some ? "Connections, some hidden" : "Connections"}
+          className="relative max-lg:aspect-square max-lg:px-0"
+        >
           <Cable aria-hidden="true" />
+          <span className="max-lg:sr-only">Connections</span>
           {some && <span aria-hidden="true" data-some-hidden className="absolute top-1 right-1 size-2 rounded-full bg-primary ring-2 ring-card" />}
         </Button>
       }
@@ -91,19 +144,7 @@ function Trigger({ ranks, ...props }: TriggerProps) {
         <p className="text-sm text-muted-foreground">There are no connections yet.</p>
       ) : (
         <>
-          {/*
-            Each checkbox has a hidden input, fixed in place, which would otherwise stretch the page: the list contains
-            them. A scroll that reaches its end stops there.
-          */}
-          {/* The most used first. With its sample beside each, the list is the key to the picture. */}
-          <ul
-            aria-label="Types shown"
-            className={cn(COLUMNS, "max-h-[min(18rem,50dvh)] content-start overflow-y-auto overscroll-contain contain-paint")}
-          >
-            {[...ranks.values()].map((rank) => (
-              <Type key={rank.type} rank={rank} />
-            ))}
-          </ul>
+          <List ranks={ranks} />
           <DoubleKey />
           <Button
             variant="outline"
@@ -125,7 +166,7 @@ export function ConnectionTypes() {
   const edges = useStore(store, (state) => state.graph.edges);
   return (
     <Tooltip content="Connections" side="bottom">
-      <Trigger ranks={ranksOf(edges)} className="relative" />
+      <Trigger ranks={ranksOf(edges)} />
     </Tooltip>
   );
 }

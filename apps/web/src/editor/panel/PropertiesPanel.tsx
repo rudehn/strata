@@ -3,7 +3,7 @@ import { Button, SidePanel } from "@rudehn/ui";
 import { connectionsFromInside, modelSchema, operationSchema } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, MoreId, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
-import { ArrowLeft, ArrowRight, Copy, CornerLeftUp, FolderInput, RefreshCw, SquareArrowOutDownRight, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, ArrowRight, Copy, CornerLeftUp, FolderInput, RefreshCw, Spline, SquareArrowOutDownRight, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
@@ -24,7 +24,7 @@ import { PropertyList } from "./PropertyList.tsx";
 import type { Suggestion } from "./PropertyList.tsx";
 import type { PropertyKind } from "./PropertyValueInput.tsx";
 import type { Parsed } from "./useDraft.ts";
-import { reveal, usePanelOpen } from "./usePanelPlacement.ts";
+import { reveal, revealAll, usePanelOpen } from "./usePanelPlacement.ts";
 
 type Subject =
   | { kind: "node" | "edge"; id: string }
@@ -392,6 +392,17 @@ function Own({ store }: { store: StoreApi<EditorState> }) {
   );
 }
 
+/** Deletes what is selected, which is what the panel shows. */
+function DeleteButton() {
+  const commands = useCommands();
+  return (
+    <Button variant="outline" className="text-destructive-text" onClick={commands.deleteSelected}>
+      <Trash2 aria-hidden="true" />
+      Delete
+    </Button>
+  );
+}
+
 /** What can be done with the selected nodes. */
 function NodeActions() {
   const { layer } = useEditor();
@@ -452,7 +463,12 @@ function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
             <SquareArrowOutDownRight aria-hidden="true" />
             {inside > 0 ? `Open · ${inside} inside` : "Open"}
           </Button>
+          <Button variant="outline" onClick={() => commands.startConnecting(id)}>
+            <Spline aria-hidden="true" />
+            Connect to…
+          </Button>
           <NodeActions />
+          <DeleteButton />
         </div>
       )}
       <Connections graph={graph} node={node} />
@@ -463,6 +479,7 @@ function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
 
 function EdgeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }) {
   const { thing, graph, change, field } = useThing(store, "edge", id);
+  const commands = useCommands();
   const edge = thing as GraphEdge | undefined;
   const source = edge && graph.nodes.get(edge.sourceId);
   const target = edge && graph.nodes.get(edge.targetId);
@@ -491,6 +508,16 @@ function EdgeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
         suggestions={suggestionsFor(graph.edges.values(), edge)}
         change={(summary, properties, visit) => change(summary, { properties }, visit)}
       />
+      <div className="flex flex-wrap gap-2">
+        {/* One from a node to itself has no ends to swap. */}
+        {source !== target && (
+          <Button variant="outline" onClick={() => commands.swapEnds(id)}>
+            <ArrowLeftRight aria-hidden="true" />
+            Swap ends
+          </Button>
+        )}
+        <DeleteButton />
+      </div>
     </>
   );
 }
@@ -587,7 +614,6 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
   const nodes = useStore(store, (state) => state.selection.nodes.size);
   const picked = useStore(store, (state) => state.selection.edges);
   const edges = picked.size;
-  const commands = useCommands();
   const line = useLineSelected(store);
   const parts = [...(nodes > 0 ? [count(nodes, "node")] : []), ...(edges > 0 ? [count(edges, "connection")] : [])];
   return (
@@ -608,10 +634,7 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
       )}
       <div className="flex flex-wrap gap-2">
         {nodes > 0 && <NodeActions />}
-        <Button variant="outline" className="text-destructive-text" onClick={commands.deleteSelected}>
-          <Trash2 aria-hidden="true" />
-          Delete
-        </Button>
+        <DeleteButton />
       </div>
     </>
   );
@@ -652,6 +675,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const nothingSelected = selection.nodes.size + selection.edges.size === 0;
   const entering = useStore(ui, (state) => state.entering);
   const arrived = useStore(ui, (state) => state.arrived);
+  const made = useStore(ui, (state) => state.made);
   const open = usePanelOpen(subject !== null, entering || arrived);
   const kind = subject?.kind;
   const id = subject && "id" in subject ? subject.id : undefined;
@@ -686,6 +710,19 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   useEffect(() => {
     if (arrived) ui.setState({ arrived: false });
   }, [ui, arrived]);
+
+  useEffect(() => {
+    if (!open || made === null) return;
+    // Once the canvas has taken its new size.
+    const frame = requestAnimationFrame(() => {
+      const { lines } = viewOf(store.getState().graph, layer, types);
+      const line = lines.find(({ edges }) => edges.some((edge) => edge.id === made));
+      // Zoomed out if need be, so that where it went is seen.
+      if (line) revealAll(flow, [line.sourceId, line.targetId]);
+      ui.setState({ made: null });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, made, store, ui, layer, types, flow]);
 
   useLayoutEffect(() => {
     if (!open || shownCard === undefined) return;
