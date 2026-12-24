@@ -117,7 +117,7 @@ function firstByName(limit: number) {
     count: () => count,
     add(hit: Hit): void {
       count += 1;
-      if (first.length >= limit && byName(hit, first.at(-1)!) >= 0) return;
+      if (first.length >= limit && (limit === 0 || byName(hit, first.at(-1)!) >= 0)) return;
       // After those it equals, so that they stay in the order they came in.
       let low = 0;
       let high = first.length;

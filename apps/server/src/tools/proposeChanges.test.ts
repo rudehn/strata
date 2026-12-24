@@ -49,7 +49,7 @@ describe("propose_changes", () => {
     expect(result.title).toBe("Proposed: 1 node added, 1 connection added");
     expect(result.text.split("\n")).toEqual([
       "Proposed. Nothing is saved until the person accepts it.",
-      `new:backup is node ${disk.id.slice(0, 8)} "Backup disk" (disk) at ${disk.x},48 size 184x64, in "Warehouse" (proposed)`,
+      `new:backup is node ${disk.id.slice(0, 8)} "Backup disk" ("disk") at ${disk.x},48 size 184x64, in "Warehouse" (proposed)`,
       `new:link is connection ${link.id.slice(0, 8)} "backs up to": from node ${short(7)} "Stock server" to node ${disk.id.slice(0, 8)} "Backup disk" (proposed)`,
       "The proposal now has 2 of 500 operations.",
     ]);
@@ -114,7 +114,7 @@ describe("propose_changes", () => {
       pattern: "dotted",
     });
     expect(result.title).toBe("Proposed: model changed, 2 nodes moved, 1 node changed, 1 connection added, 1 connection changed");
-    expect(result.text).toContain(`moved node ${short(6)} "Office PC" (computer) at ${moved.x},${moved.y} size 184x64, in "Warehouse"`);
+    expect(result.text).toContain(`moved node ${short(6)} "Office PC" ("computer") at ${moved.x},${moved.y} size 184x64, in "Warehouse"`);
     expect(result.text).toContain("new connection is connection ");
   });
 
@@ -252,12 +252,58 @@ describe("propose_changes", () => {
     const first = await propose(bench, ...add(0, PROPOSAL_LIMIT));
     expect(first.text).toContain("The proposal now has 500 of 500 operations.");
     expect(first.text.split("\n").length).toBeLessThanOrEqual(200);
-    expect(first.text).toMatch(/\d+ more new or moved things are not listed: open_layer and search give their ids\./);
+    expect(first.text).toMatch(/\d+ more new or moved things? (is|are) not listed: open_layer and search give their ids\./);
 
     expect(await refusal(propose(bench, ...add(500, 1)))).toBe(
       "A proposal holds at most 500 operations, and these changes would take it past that. Propose fewer, or ask the person to accept what there is first.",
     );
     expect(bench.told).toHaveLength(1);
+  });
+
+  it("keeps to 200 lines with every note that can follow", async () => {
+    const bench = workbench();
+    const adds = Array.from({ length: 300 }, (_, n) => ({ do: "add_node", as: `new:${n}`, inside: null, name: "A" }));
+
+    const { text } = await propose(bench, ...adds, { do: "remove_node", node: short(1) });
+
+    expect(text.split("\n").length).toBeLessThanOrEqual(200);
+    expect(text).toContain("This call removes");
+    expect(text).toContain("more new or moved thing");
+    expect(text).toContain("The proposal now has");
+  });
+
+  it("says that nothing changed when a call changes nothing", async () => {
+    const bench = workbench();
+
+    const result = await propose(bench, { do: "change_node", node: short(1), name: "Shop" });
+
+    expect(result).toEqual({
+      title: "Proposed no change",
+      text: "Nothing changed: it is all as these changes would have it already.\nThere is no open proposal.",
+    });
+    expect(bench.told).toEqual([]);
+
+    await propose(bench, { do: "change_node", node: short(1), name: "Store" });
+    const again = await propose(bench, { do: "change_node", node: short(1), name: "Store" });
+
+    expect(again.text).toContain("The proposal stays as it was, with 1 of 500 operations.");
+    expect(bench.told).toHaveLength(1);
+  });
+
+  it("says what is full when the record of what a proposal removes is", async () => {
+    const shelves = [1, 2].map((n) => node(n, `Shelf ${n}`));
+    const loaves = Array.from({ length: 998 }, (_, n) => node(n + 10, "Loaf", { parentId: fullId(n < 499 ? 1 : 2) }));
+    const bench = workbench(graphOf([...shelves, node(3, "Oven"), ...loaves]));
+    const remove = (ns: number[]) => ns.map((n) => ({ do: "remove_node", node: fullId(n) }));
+    for (const shelf of [1, 2]) {
+      await propose(bench, ...remove(loaves.slice((shelf - 1) * 499, shelf * 499).map((_, n) => (shelf - 1) * 499 + n + 10)));
+      await propose(bench, ...remove([shelf]));
+    }
+
+    expect(await refusal(propose(bench, ...remove([3])))).toBe(
+      "The proposal would remove more than can be kept track of: at most 1000 removals, counting those inside " +
+        "later ones. Ask the person to accept what there is first.",
+    );
   });
 
   it("keeps both of two calls made at once", async () => {

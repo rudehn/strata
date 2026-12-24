@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   applyBatch,
+  BASELINE_LIMITS,
   DEFAULT_NODE_SIZE,
   diffGraphs,
   EDGE_COLORS,
@@ -16,6 +17,7 @@ import { ToolError } from "@strata/agent";
 import type { Tool } from "@strata/agent";
 import { z } from "zod";
 import { connectionLine, counted, Lines, linksTo, mark, placed, quoted, whereIs } from "./lines.ts";
+import type { Item } from "./lines.ts";
 import type { Kind } from "./names.ts";
 import type { View, Workspace } from "./workspace.ts";
 
@@ -245,6 +247,17 @@ function numbered<T>(index: number, run: () => T): T {
   }
 }
 
+/** Which of a proposal's limits the changes would take it past. */
+function tooMany(of: "operations" | "record"): ToolError {
+  const full =
+    of === "record"
+      ? "The proposal would remove more than can be kept track of: at most " +
+        `${BASELINE_LIMITS.removed} removals, counting those inside later ones. Ask the person to accept what there is first.`
+      : `A proposal holds at most ${PROPOSAL_LIMIT} operations, and these changes would take it past that. ` +
+        "Propose fewer, or ask the person to accept what there is first.";
+  return new ToolError(full);
+}
+
 /** Why the model does not take an operation, in the words of the call. */
 function refusal({ index, code }: OperationError): ToolError {
   const why = {
@@ -294,6 +307,12 @@ function countsOf(before: Graph, after: Graph) {
   return { said: said.join(", "), removed };
 }
 
+/** How long the proposal now is, or that there is none. */
+const proposalHolds = (view: View, verb: string): string => {
+  const length = view.proposal?.operations.length;
+  return length ? `The proposal ${verb} ${length} of ${PROPOSAL_LIMIT} operations.` : "There is no open proposal.";
+};
+
 function result(view: View, after: View, made: Made, length: number) {
   const lines = new Lines();
   const links = linksTo(after);
@@ -302,26 +321,29 @@ function result(view: View, after: View, made: Made, length: number) {
   const { said, removed } = countsOf(view.graph, after.graph);
   const node = (id: string) => {
     const each = after.graph.nodes.get(id)!;
-    links.node(id);
     return `${placed(after, each)}, ${whereIs(after, each.parentId)}${mark(after, id)}`;
   };
-  const items = [
+  const items: Item[] = [
     // Without what a later change of the same call removed again.
     ...made.added
       .filter(({ kind, id }) => (kind === "node" ? after.graph.nodes : after.graph.edges).has(id))
-      .map(({ as, kind, id }) => () => {
+      .map(({ as, kind, id }): Item => {
         const name = as ?? `new ${kind}`;
-        if (kind === "node") return `${name} is ${node(id)}`;
-        links.connection(id);
-        return `${name} is ${connectionLine(after, after.graph.edges.get(id)!)}${mark(after, id)}`;
+        if (kind === "node") return { line: () => `${name} is ${node(id)}`, link: () => links.node(id) };
+        return {
+          line: () => `${name} is ${connectionLine(after, after.graph.edges.get(id)!)}${mark(after, id)}`,
+          link: () => links.connection(id),
+        };
       }),
     ...[...made.unplaced]
       .filter((id) => view.graph.nodes.has(id) && after.graph.nodes.has(id))
-      .map((id) => () => `moved ${node(id)}`),
+      .map((id): Item => ({ line: () => `moved ${node(id)}`, link: () => links.node(id) })),
   ];
   const shown = lines.addEach(items);
   if (shown < items.length) {
-    lines.note(`${items.length - shown} more new or moved things are not listed: open_layer and search give their ids.`);
+    const rest = items.length - shown;
+    const are = rest === 1 ? "thing is" : "things are";
+    lines.note(`${rest} more new or moved ${are} not listed: open_layer and search give their ids.`);
   }
   for (const operation of made.operations) {
     if (operation.op === "updateNode") links.node(operation.id);
@@ -364,13 +386,18 @@ export function proposeChanges(workspace: Workspace): Tool<z.infer<typeof input>
           applied.graph,
           [...made.unplaced].filter((id) => applied.graph.nodes.has(id)),
         );
-        const extended = extendProposal(view.base, view.proposal, [...made.operations, ...places]);
+        const operations = [...made.operations, ...places];
+        const placedGraph = applyBatch(applied.graph, places);
+        if (placedGraph.ok && diffGraphs(view.graph, placedGraph.graph).length === 0) {
+          return {
+            title: "Proposed no change",
+            text: `Nothing changed: it is all as these changes would have it already.\n${proposalHolds(view, "stays as it was, with")}`,
+          };
+        }
+        const extended = extendProposal(view.base, view.proposal, operations);
         if (!extended.ok) {
           // Too many is all there can be: the operations have just been applied to what the proposal makes.
-          throw new ToolError(
-            `A proposal holds at most ${PROPOSAL_LIMIT} operations, and these changes would take it past that. ` +
-              "Propose fewer, or ask the person to accept what there is first.",
-          );
+          throw tooMany("of" in extended.error ? extended.error.of : "operations");
         }
         const after = workspace.propose(view, extended.proposal, extended.graph);
         return result(view, after, made, extended.proposal?.operations.length ?? 0);

@@ -47,11 +47,11 @@ describe("describe_model", () => {
       'node property names: "bought" 1, "drawers" 1, "insured" 1, "ip" 1, "manual" 1',
       "connection property names: none",
       "the top two layers:",
-      `node ${short(1)} "Shop" (site), 2 inside`,
-      `  node ${short(3)} "Counter" (room), 2 inside`,
-      `  node ${short(6)} "Office PC" (computer)`,
-      `node ${short(2)} "Warehouse" (site), 1 inside`,
-      `  node ${short(7)} "Stock server" (computer)`,
+      `node ${short(1)} "Shop" ("site"), 2 inside`,
+      `  node ${short(3)} "Counter" ("room"), 2 inside`,
+      `  node ${short(6)} "Office PC" ("computer")`,
+      `node ${short(2)} "Warehouse" ("site"), 1 inside`,
+      `  node ${short(7)} "Stock server" ("computer")`,
     ]);
     expect(result.links).toContainEqual({ kind: "node", id: fullId(1), name: "Shop" });
   });
@@ -73,8 +73,8 @@ describe("describe_model", () => {
     expect(lines).toContain(
       "A proposal is open: what it would add or change is marked (proposed), and what it would remove is not shown.",
     );
-    expect(lines).toContain(`  node ${short(8)} "Backup disk" (disk) (proposed)`);
-    expect(lines).toContain(`  node ${short(7)} "Vault" (computer) (proposed)`);
+    expect(lines).toContain(`  node ${short(8)} "Backup disk" ("disk") (proposed)`);
+    expect(lines).toContain(`  node ${short(7)} "Vault" ("computer") (proposed)`);
     expect(lines.join("\n")).not.toContain("Office PC");
   });
 
@@ -82,9 +82,10 @@ describe("describe_model", () => {
     const many = Array.from({ length: 300 }, (_, n) => node(n + 1, `Shelf ${n + 1}`));
     const inside = many.map((each, n) => node(n + 1001, "Loaf", { parentId: each.id }));
 
-    const { text } = await workbench(graphOf([...many, ...inside])).call("describe_model");
+    const { text, links } = await workbench(graphOf([...many, ...inside])).call("describe_model");
 
     fits(text);
+    for (const link of links!) expect(text).toContain(link.id.slice(0, 8));
     expect(text).toContain("the top layer:");
     expect(text).not.toContain("Loaf");
     expect(text).toMatch(/\d+ more lines: call open_layer with node null and from \d+\./);
@@ -97,14 +98,14 @@ describe("open_layer", () => {
 
     expect(result.title).toBe('Opened "Shop": 2 nodes');
     expect(result.text.split("\n")).toEqual([
-      `layer node ${short(1)} "Shop" (site), at the top`,
+      `layer node ${short(1)} "Shop" ("site"), at the top`,
       "2 nodes, 3 connections, 1 outside",
-      `node ${short(3)} "Counter" (room) at 0,0 size 184x64, 2 inside`,
-      `node ${short(6)} "Office PC" (computer) at 368,0 size 184x64`,
-      `connection ${short(102)} (network) "sends sales": from node ${short(4)} "Till" inside node ${short(3)} "Counter" to node ${short(7)} "Stock server" inside node ${short(2)} "Warehouse" (outside this layer), color teal`,
-      `connection ${short(103)} (network): from node ${short(6)} "Office PC" to node ${short(7)} "Stock server" inside node ${short(2)} "Warehouse" (outside this layer)`,
+      `node ${short(3)} "Counter" ("room") at 0,0 size 184x64, 2 inside`,
+      `node ${short(6)} "Office PC" ("computer") at 368,0 size 184x64`,
+      `connection ${short(102)} ("network") "sends sales": from node ${short(4)} "Till" inside node ${short(3)} "Counter" to node ${short(7)} "Stock server" inside node ${short(2)} "Warehouse" (outside this layer), color teal`,
+      `connection ${short(103)} ("network"): from node ${short(6)} "Office PC" to node ${short(7)} "Stock server" inside node ${short(2)} "Warehouse" (outside this layer)`,
       `connection ${short(104)}: from node ${short(5)} "Card reader" inside node ${short(3)} "Counter" to node ${short(6)} "Office PC"`,
-      `outside node ${short(2)} "Warehouse" (site)`,
+      `outside node ${short(2)} "Warehouse" ("site")`,
     ]);
     expect(result.links).toContainEqual({ kind: "connection", id: fullId(102), name: "sends sales" });
   });
@@ -147,8 +148,8 @@ describe("open_layer", () => {
 
     const lines = await bench.lines("open_layer", { node: short(2) });
 
-    expect(lines).toContain(`node ${short(7)} "Vault" (computer) at 80,48 size 184x64 (proposed)`);
-    expect(lines).toContain(`node ${short(8)} "Backup disk" (disk) at 368,48 size 184x64 (proposed)`);
+    expect(lines).toContain(`node ${short(7)} "Vault" ("computer") at 80,48 size 184x64 (proposed)`);
+    expect(lines).toContain(`node ${short(8)} "Backup disk" ("disk") at 368,48 size 184x64 (proposed)`);
     expect(lines).toContain(
       `connection ${short(105)} "backs up to": from node ${short(7)} "Vault" to node ${short(8)} "Backup disk" (proposed)`,
     );
@@ -162,7 +163,7 @@ describe("search", () => {
     expect(result.title).toBe('Searched for "10.0.0": 1 found');
     expect(result.text.split("\n")).toEqual([
       "1 found",
-      `node ${short(4)} "Till" (device) at 0,0 size 184x64, in "Shop" / "Counter", matched property "ip"`,
+      `node ${short(4)} "Till" ("device") at 0,0 size 184x64, in "Shop" / "Counter", matched property "ip"`,
     ]);
     expect(result.links).toEqual([{ kind: "node", id: fullId(4), name: "Till" }]);
   });
@@ -171,7 +172,7 @@ describe("search", () => {
     const lines = await workbench().lines("search", { text: "sales" });
 
     expect(lines[1]).toBe(
-      `connection ${short(102)} (network) "sends sales": from node ${short(4)} "Till" to node ${short(7)} "Stock server", color teal`,
+      `connection ${short(102)} ("network") "sends sales": from node ${short(4)} "Till" to node ${short(7)} "Stock server", color teal`,
     );
   });
 
@@ -196,6 +197,14 @@ describe("search", () => {
     expect(lines).toHaveLength(2);
   });
 
+  it("says to narrow it, not to ask for more, at the most it gives", async () => {
+    const many = Array.from({ length: 150 }, (_, n) => node(n + 1, `Loaf ${n + 1}`));
+
+    const lines = await workbench(graphOf(many)).lines("search", { text: "loaf", limit: 100 });
+
+    expect(lines[0]).toBe("150 found, 100 shown: narrow it with text, type or inside");
+  });
+
   it("says when nothing is found", async () => {
     const result = await workbench().call("search", { text: "oven" });
 
@@ -217,23 +226,23 @@ describe("read", () => {
     const till = await bench.call("read", { ids: [short(4)] });
     expect(till.title).toBe('Read "Till"');
     expect(till.text.split("\n")).toEqual([
-      `node ${short(4)} "Till" (device) at 0,0 size 184x64`,
+      `node ${short(4)} "Till" ("device") at 0,0 size 184x64`,
       `  in "Shop" / "Counter" (directly in node ${short(3)})`,
       '  property "ip": "10.0.0.4"',
       '  property "bought": date "2025-03-01"',
       '  property "manual": link "https://example.com/till"',
       '  property "drawers": 2',
       '  property "insured": true',
-      `  connection ${short(101)} (usb) "pays with": from this to node ${short(5)} "Card reader"`,
-      `  connection ${short(102)} (network) "sends sales": from this to node ${short(7)} "Stock server", color teal`,
+      `  connection ${short(101)} ("usb") "pays with": from this to node ${short(5)} "Card reader"`,
+      `  connection ${short(102)} ("network") "sends sales": from this to node ${short(7)} "Stock server", color teal`,
     ]);
 
     expect(await bench.lines("read", { ids: [short(3)] })).toEqual([
-      `node ${short(3)} "Counter" (room) at 0,0 size 184x64, 2 inside`,
+      `node ${short(3)} "Counter" ("room") at 0,0 size 184x64, 2 inside`,
       `  in "Shop" (directly in node ${short(1)})`,
-      `  inside: node ${short(4)} "Till" (device)`,
-      `  inside: node ${short(5)} "Card reader" (device)`,
-      `  from inside: connection ${short(102)} (network) "sends sales": from node ${short(4)} "Till" to node ${short(7)} "Stock server", color teal`,
+      `  inside: node ${short(4)} "Till" ("device")`,
+      `  inside: node ${short(5)} "Card reader" ("device")`,
+      `  from inside: connection ${short(102)} ("network") "sends sales": from node ${short(4)} "Till" to node ${short(7)} "Stock server", color teal`,
       `  from inside: connection ${short(104)}: from node ${short(5)} "Card reader" to node ${short(6)} "Office PC"`,
     ]);
     const { links } = await bench.call("read", { ids: [short(3)] });
@@ -245,14 +254,33 @@ describe("read", () => {
 
     expect(result.title).toBe('Read "network" and "Office PC"');
     expect(result.text.split("\n")).toEqual([
-      `connection ${short(103)} (network): from node ${short(6)} "Office PC" (computer) to node ${short(7)} "Stock server" (computer)`,
+      `connection ${short(103)} ("network"): from node ${short(6)} "Office PC" ("computer") to node ${short(7)} "Stock server" ("computer")`,
       "  color automatic, pattern automatic",
-      `node ${short(6)} "Office PC" (computer) at 368,0 size 184x64`,
+      `node ${short(6)} "Office PC" ("computer") at 368,0 size 184x64`,
       `  in "Shop" (directly in node ${short(1)})`,
       '  description "Keeps the books."',
-      `  connection ${short(103)} (network): from this to node ${short(7)} "Stock server"`,
+      `  connection ${short(103)} ("network"): from this to node ${short(7)} "Stock server"`,
       `  connection ${short(104)}: from node ${short(5)} "Card reader" to this`,
     ]);
+  });
+
+  it("never lets a type pass for the mark of what is proposed", async () => {
+    const bench = workbench(graphOf([node(1, "Till", { type: "proposed" })]));
+
+    const lines = await bench.lines("open_layer", { node: null });
+
+    expect(lines[2]).toBe(`node ${short(1)} "Till" ("proposed") at 0,0 size 184x64`);
+  });
+
+  it("escapes what turns text around or cannot be seen, and leaves it out of titles", async () => {
+    const hidden = "a\u202eb\u2066c\u200fd\u{e0041}e\u0085f";
+    const bench = workbench(graphOf([node(1, hidden)]));
+
+    const { text, title } = await bench.call("read", { ids: [short(1)] });
+
+    expect(text).toContain('"a\\u202eb\\u2066c\\u200fd\\udb40\\udc41e\\u0085f"');
+    expect(title).toBe('Read "abcdef"');
+    expect((await bench.call("search", { text: hidden })).title).toBe('Searched for "abcdef": 1 found');
   });
 
   it("keeps text in a model from looking like a line of its own", async () => {
@@ -293,7 +321,7 @@ describe("read", () => {
     expect(text).toContain(`"${"d".repeat(10_000)}"`);
   });
 
-  it("keeps to the limit with more than fits, and says which it left out", async () => {
+  it("shows the first asked for as far as there is room, and says which it left out", async () => {
     const long = { kind: "text" as const, value: "v".repeat(10_000) };
     const nodes = [1, 2, 3].map((n) => node(n, `Big ${n}`, { properties: { a: long, b: long, c: long } }));
     const bench = workbench(graphOf(nodes));
@@ -301,17 +329,71 @@ describe("read", () => {
     const { text } = await bench.call("read", { ids: [short(1), short(2), short(3)] });
 
     fits(text);
-    expect(text).toContain("(cut, 10000 characters)");
-    expect(text).toContain(`Not shown for want of room: ${short(2)}, ${short(3)}. Read them in another call.`);
+    expect(text).toContain(`property "a": "${long.value}"`);
+    expect(text).toContain(`2 more lines about ${short(1)}: call read with ids ["${short(1)}"] and from 3.`);
+    expect(text).toContain(`Not shown for want of room: call read with ids ["${short(2)}","${short(3)}"].`);
   });
 
-  it("says how many connections it did not list", async () => {
-    const nodes = Array.from({ length: 80 }, (_, n) => node(n + 1, `Loaf ${n + 1}`));
-    const edges = nodes.slice(1).map((_, n) => edge(n + 1001, 1, n + 2));
+  /** Reads one thing to its end by the notes alone, and gives all the lines but the notes. */
+  async function readOn(bench: ReturnType<typeof workbench>, id: string) {
+    const lines: string[] = [];
+    let input: { ids: string[]; from?: number } | undefined = { ids: [id] };
+    while (input) {
+      const { text }: { text: string } = await bench.call("read", input);
+      fits(text);
+      const next: RegExpExecArray | null = /call read with ids (\[[^\]]*\]) and from (\d+)\./.exec(text);
+      lines.push(...text.split("\n").filter((line) => !line.includes("call read with")));
+      input = next ? { ids: JSON.parse(next[1]!) as string[], from: Number(next[2]) } : undefined;
+    }
+    return lines;
+  }
 
-    const { text } = await workbench(graphOf(nodes, edges)).call("read", { ids: [short(1)] });
+  it.each([
+    ["many short lines", 100, "v"],
+    ["long ones", 100, "v".repeat(900)],
+    ["the longest there are", 3, "v".repeat(10_000)],
+  ])("gives all of a node with more than fits, of %s, everything once", async (_, count, value) => {
+    const properties = Object.fromEntries(
+      Array.from({ length: count }, (__, n) => [`key ${n}`, { kind: "text" as const, value }]),
+    );
+    const children = Array.from({ length: 25 }, (__, n) => node(n + 2, `Child ${n}`, { parentId: fullId(1) }));
+    const others = Array.from({ length: 120 }, (__, n) => node(n + 100, `Other ${n}`));
+    const edges = others.map((other, n) => edge(n + 1000, 1, n + 100, { name: `link ${n}` }));
+    const big = node(1, "Big", { description: "d".repeat(10_000), properties });
+    const bench = workbench(graphOf([big, ...children, ...others], edges));
 
-    expect(text).toContain("  29 more connections: open_layer on its layer lists them");
+    const lines = await readOn(bench, short(1));
+
+    expect(lines[0]).toBe(`node ${short(1)} "Big" at 0,0 size 184x64, 25 inside`);
+    expect(lines.filter((line) => line.startsWith("  description"))).toEqual([`  description "${"d".repeat(10_000)}"`]);
+    expect(lines.filter((line) => line.startsWith("  property"))).toEqual(
+      Object.keys(properties).map((key) => `  property "${key}": "${value}"`),
+    );
+    expect(lines.filter((line) => line.startsWith("  inside: "))).toHaveLength(25);
+    expect(lines.filter((line) => line.startsWith("  connection "))).toHaveLength(120);
+    expect(new Set(lines).size).toBe(lines.length);
+  });
+
+  it("splits a text over calls where one line cannot hold it", async () => {
+    const description = `${"\u0001".repeat(9_000)}end`;
+    const bench = workbench(graphOf([node(1, "Big", { description })]));
+
+    const lines = await readOn(bench, short(1));
+
+    const parts = lines.filter((line) => line.startsWith("  description, part "));
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.map((line) => JSON.parse(line.slice(line.indexOf(": ") + 2)) as string).join("")).toBe(description);
+  });
+
+  it("reads on in one thing at a time, and says when there is no more", async () => {
+    const bench = workbench();
+
+    expect(await refusal(bench.call("read", { ids: [short(1), short(2)], from: 1 }))).toBe(
+      "With from, give one id: the one to read on in.",
+    );
+    expect((await bench.call("read", { ids: [short(2)], from: 40 })).text).toBe(
+      "Nothing from 40 on: there are 5 lines.",
+    );
   });
 
   it("takes 1 to 20 ids", () => {
@@ -329,6 +411,15 @@ describe("an id", () => {
     for (const id of [fullId(4), fullId(4).slice(0, 13), short(4).toUpperCase()]) {
       expect((await bench.call("read", { ids: [id] })).title).toBe('Read "Till"');
     }
+  });
+
+  it("may be given as a link writes it", async () => {
+    const bench = workbench();
+
+    expect((await bench.call("read", { ids: [`node:${short(4)}`, `connection:${short(101)}`] })).title).toBe(
+      'Read "Till" and "pays with"',
+    );
+    expect((await bench.call("open_layer", { node: `node:${short(1)}` })).title).toBe('Opened "Shop": 2 nodes');
   });
 
   it("that fits nothing, or is too short, or is of the wrong kind, is refused with what to do", async () => {
@@ -371,6 +462,39 @@ describe("a model that changes meanwhile", () => {
     expect(text).toContain("Oven");
     const inside = await bench.call("open_layer", { node: short(2) });
     expect(inside.text).toContain("Vault");
+  });
+
+  it("says that the proposal removes what is named, and what can be done", async () => {
+    const graph = bakery();
+    const bench = workbench(graph, proposed(graph, vault));
+    const removed = (id: string, kind: string) =>
+      `"${id}" is a ${kind} that the open proposal removes, so it is not shown. ` +
+      "To keep it, call clear_proposal and propose the rest again.";
+
+    expect(await refusal(bench.call("read", { ids: [short(6)] }))).toBe(removed(short(6), "node"));
+    expect(await refusal(bench.call("open_layer", { node: short(6) }))).toBe(removed(short(6), "node"));
+    expect(await refusal(bench.call("read", { ids: [short(103)] }))).toBe(removed(short(103), "connection"));
+  });
+
+  it("says when a search or a layer would have held what the proposal removes", async () => {
+    const graph = bakery();
+    const bench = workbench(graph, proposed(graph, vault));
+    const keep = "To keep any, call clear_proposal and propose the rest again.";
+
+    expect(await bench.lines("search", { text: "books" })).toEqual([
+      "0 found",
+      `1 more that would be found is removed by the open proposal and not shown. ${keep}`,
+    ]);
+    expect(await bench.lines("search", { text: "", inside: short(1), type: "computer" })).toContain(
+      `1 more that would be found is removed by the open proposal and not shown. ${keep}`,
+    );
+    expect(await bench.lines("search", { text: "books", inside: short(2) })).toEqual(["0 found"]);
+    expect(await bench.lines("open_layer", { node: short(1) })).toContain(
+      `The open proposal removes 1 node and 2 connections here, which are not shown. ${keep}`,
+    );
+    expect((await bench.call("open_layer", { node: short(3) })).text).toContain(
+      "The open proposal removes 1 connection here",
+    );
   });
 
   it("is shown without a proposal that no longer fits it, and says so", async () => {

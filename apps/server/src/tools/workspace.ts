@@ -53,7 +53,7 @@ function viewOf(base: Graph, revision: number, proposal: Proposal | null, graph:
     broken,
     proposed: (id) => marked.has(id),
     get names() {
-      return (names ??= namesOf(graph));
+      return (names ??= namesOf(graph, base));
     },
   };
 }

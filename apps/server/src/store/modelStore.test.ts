@@ -266,6 +266,58 @@ describe("read", () => {
     expect(await change(model, [addNode(1)])).toMatchObject({ status: "applied", revision: 2 });
   });
 
+  /** The database, counting how often connections are read, and holding back the answer to the first until let go. */
+  function watched() {
+    const queries = new WeakMap<object, string>();
+    const gate = Promise.withResolvers<void>();
+    const count = { edges: 0, models: 0 };
+    const seen = db.withPlugin({
+      transformQuery({ node, queryId }) {
+        queries.set(queryId, JSON.stringify(node));
+        return node;
+      },
+      async transformResult({ result, queryId }) {
+        const query = queries.get(queryId)!;
+        if (!query.includes('"SelectQueryNode"')) return result;
+        if (query.includes('"name":"models"')) count.models += 1;
+        else if (query.includes('"name":"edges"') && ++count.edges === 1) await gate.promise;
+        return result;
+      },
+    });
+    return { store: new ModelStore(seen), count, release: () => gate.resolve() };
+  }
+
+  it("reads a graph once for calls made while it is being read", async () => {
+    const model = await create();
+    await change(model, [addNode(1)]);
+    const slow = watched();
+
+    const first = slow.store.read(model);
+    await expect.poll(() => slow.count.edges).toBe(1);
+    const second = slow.store.read(model);
+    await expect.poll(() => slow.count.models).toBe(2);
+    slow.release();
+
+    expect((await second)?.graph).toBe((await first)?.graph);
+    expect(slow.count.edges).toBe(1);
+  });
+
+  it("keeps the newer graph when a read that began before a change ends after it", async () => {
+    const model = await create();
+    await change(model, [addNode(1)]);
+    const slow = watched();
+
+    const older = slow.store.read(model);
+    await expect.poll(() => slow.count.edges).toBe(1);
+    await slow.store.change(model, request([addNode(2)]));
+    slow.release();
+    expect((await older)?.revision).toBe(1);
+    const read = slow.count.edges;
+
+    expect((await slow.store.read(model))?.revision).toBe(2);
+    expect(slow.count.edges).toBe(read);
+  });
+
   it("finds no model that is in the trash, or never was", async () => {
     const model = await create();
     await store.read(model);

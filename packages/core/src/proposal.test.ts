@@ -82,7 +82,7 @@ describe("extendProposal", () => {
     const many = Array.from({ length: PROPOSAL_LIMIT }, (_, i) => addNode(100 + i));
     const full = proposal(shop, many);
     expect(full.operations).toHaveLength(500);
-    expect(extendProposal(shop, full, [addNode(4)])).toEqual({ ok: false, error: { code: "too-many" } });
+    expect(extendProposal(shop, full, [addNode(4)])).toEqual({ ok: false, error: { code: "too-many", of: "operations" } });
   });
 });
 
@@ -330,7 +330,7 @@ describe("a proposal as a browser sends it", () => {
     expect(Object.keys(made.baseline.removed)).toHaveLength(BASELINE_LIMITS.removed);
     expect(proposalSchema.parse(made)).toEqual(made);
 
-    expect(extendProposal(graph, made, [remove(3)])).toEqual({ ok: false, error: { code: "too-many" } });
+    expect(extendProposal(graph, made, [remove(3)])).toEqual({ ok: false, error: { code: "too-many", of: "record" } });
   });
 });
 

@@ -6,18 +6,25 @@ import type { View } from "./workspace.ts";
 
 export const MAX_LINES = 200;
 export const MAX_CHARACTERS = 20_000;
-// Kept free for the lines that say how to get what did not fit.
-const NOTE_LINES = 2;
+// Kept free for the lines that follow what may not all fit: at most this many come after it.
+const NOTE_LINES = 4;
 const NOTE_CHARACTERS = 1500;
+
+/** How to get back what a proposal removes: there is no change that takes back one removal. */
+export const KEEP = "To keep any, call clear_proposal and propose the rest again.";
 
 /** How much of a name, or of another short text, a line that lists things shows. */
 export const BRIEF = 100;
 
-// JSON leaves these as they are, and each can be taken for the end of a line.
-const BREAKS = /[\u007f-\u009f\u2028\u2029]/g;
+// What JSON leaves as it is, and can be taken for the end of a line, turn the text around it, or not be seen at all:
+// controls, line and paragraph separators, the controls of writing direction, and the invisible tags.
+const UNSAFE = /[\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\u{e0000}-\u{e007f}]/gu;
+
+const unitEscaped = (unit: string) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`;
 
 const escaped = (text: string): string =>
-  JSON.stringify(text).replace(BREAKS, (each) => `\\u${each.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  // By its code units, of which a tag has two.
+  JSON.stringify(text).replace(UNSAFE, (each) => each.split("").map(unitEscaped).join(""));
 
 /** The start of a text, without half of a character at its end. */
 export function start(text: string, length: number): string {
@@ -36,12 +43,18 @@ export function quoted(text: string, most = Infinity): string {
 
 /** A name as a title or an error shows it: on one line, and short. */
 export function label(name: string): string {
-  const line = name.replace(/\s+/g, " ").trim();
+  const line = name.replace(/\s+/g, " ").replace(UNSAFE, "").trim();
   return line.length <= 40 ? line : `${start(line, 40)}...`;
 }
 
 /** "1 node", "2 nodes". */
 export const counted = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** A line that there may or may not be room for, and the links that go with it if there is. */
+export interface Item {
+  line: () => string;
+  link?: () => void;
+}
 
 export class Lines {
   readonly #lines: string[] = [];
@@ -49,8 +62,7 @@ export class Lines {
 
   /** Adds a line if there is room for it, and says whether there was. */
   add(line: string): boolean {
-    if (this.#lines.length >= MAX_LINES - NOTE_LINES) return false;
-    if (this.#characters + line.length + 1 > MAX_CHARACTERS - NOTE_CHARACTERS) return false;
+    if (!this.#fits(1, line.length + 1)) return false;
     this.note(line);
     return true;
   }
@@ -65,18 +77,32 @@ export class Lines {
    * Adds these from the one at `from` on, and says how many were added. Each is made only when its turn comes, as there
    * can be many thousands.
    */
-  addEach(items: readonly (() => string)[], from = 0): number {
+  addEach(items: readonly Item[], from = 0): number {
     let at = from;
-    while (at < items.length && this.add(items[at]!())) at += 1;
+    while (at < items.length && this.add(items[at]!.line())) items[at++]!.link?.();
     return Math.max(at - from, 0);
   }
 
-  /** Adds all of another's lines, or none of them if they do not fit. */
-  addAll(other: Lines): boolean {
-    if (this.#lines.length + other.#lines.length > MAX_LINES - NOTE_LINES) return false;
-    if (this.#characters + other.#characters > MAX_CHARACTERS - NOTE_CHARACTERS) return false;
-    for (const line of other.#lines) this.note(line);
+  /** Adds all of these, or none of them if they do not fit. */
+  addAll(items: readonly Item[]): boolean {
+    const made: string[] = [];
+    let characters = 0;
+    for (const item of items) {
+      const line = item.line();
+      made.push(line);
+      characters += line.length + 1;
+      if (!this.#fits(made.length, characters)) return false;
+    }
+    for (const line of made) this.note(line);
+    for (const item of items) item.link?.();
     return true;
+  }
+
+  #fits(lines: number, characters: number): boolean {
+    return (
+      this.#lines.length + lines <= MAX_LINES - NOTE_LINES &&
+      this.#characters + characters <= MAX_CHARACTERS - NOTE_CHARACTERS
+    );
   }
 
   text(): string {
@@ -93,11 +119,8 @@ export function linesOn(view: View): Lines {
   return lines;
 }
 
-/** A type as it follows a name. A plain word is written as it is, and anything else is quoted. */
-export function typeOf(type: string): string {
-  if (type === "") return "";
-  return /^[\p{L}\p{N}_.-]{1,40}$/u.test(type) ? ` (${type})` : ` (${quoted(type, BRIEF)})`;
-}
+/** A type as it follows a name: quoted like all text from a model, so that none can pass for the mark below. */
+export const typeOf = (type: string): string => (type === "" ? "" : ` (${quoted(type, BRIEF)})`);
 
 export const mark = (view: View, id: string): string => (view.proposed(id) ? " (proposed)" : "");
 
@@ -142,6 +165,8 @@ export function valueShown(value: PropertyValue, most = Infinity): string {
   const text = quoted(value.value, most);
   return value.kind === "text" ? text : `${value.kind} ${text}`;
 }
+
+export type Links = ReturnType<typeof linksTo>;
 
 /** What a result mentions, for people to go to. */
 export function linksTo(view: View) {

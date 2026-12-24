@@ -3,7 +3,8 @@ import type { Found, Graph, GraphEdge, GraphNode } from "@strata/core";
 import { ToolError } from "@strata/agent";
 import type { Tool } from "@strata/agent";
 import { z } from "zod";
-import { connectionLine, label, linesOn, linksTo, mark, placed, quoted, whereIs } from "./lines.ts";
+import { connectionLine, KEEP, label, linesOn, linksTo, mark, placed, quoted, whereIs } from "./lines.ts";
+import type { Item } from "./lines.ts";
 import type { View, Workspace } from "./workspace.ts";
 
 const DEFAULT_LIMIT = 20;
@@ -37,10 +38,9 @@ function isInside(graph: Graph, container: string): (id: string) => boolean {
 }
 
 /** The part of a model that a search looks in: connections with either end inside the node, and of the type. */
-function narrowed(view: View, container: string | undefined, type: string | undefined): Graph {
-  const { graph } = view;
+function narrowed(graph: Graph, container: string | undefined, type: string | undefined): Graph {
   if (container === undefined && type === undefined) return graph;
-  const inside = container === undefined ? () => true : isInside(graph, view.names.find(container, "node").id);
+  const inside = container === undefined ? () => true : isInside(graph, container);
   const wanted = type === undefined ? undefined : fold(type);
   const typed = (thing: GraphNode | GraphEdge) => wanted === undefined || fold(thing.type) === wanted;
   return {
@@ -65,6 +65,24 @@ function everything(graph: Graph, limit: number): { found: Found[]; total: numbe
   return { found: all.slice(0, limit).map(({ kind, thing }) => ({ kind, id: thing.id })), total: all.length };
 }
 
+/** Of a part of the stored model, what the proposal removes. */
+function removedOf({ graph }: View, part: Graph): Graph {
+  return {
+    ...part,
+    nodes: new Map([...part.nodes].filter(([id]) => !graph.nodes.has(id))),
+    edges: new Map([...part.edges].filter(([id]) => !graph.edges.has(id))),
+  };
+}
+
+/** How much of what the proposal removes the search would have found. */
+function removedFound(view: View, text: string, container: string | undefined, type: string | undefined): number {
+  if (!view.proposal?.operations.some(({ op }) => op === "removeNode" || op === "removeEdge")) return 0;
+  // Inside by where things are as stored, as what is removed is no longer anywhere else.
+  const gone = removedOf(view, narrowed(view.base, container, type));
+  // Only the count is wanted.
+  return text ? searchGraph(gone, text, 0).total : everything(gone, 0).total;
+}
+
 const matched = (match: Found["match"]) => {
   if (!match) return "";
   return match.field === "property" ? `, matched property ${quoted(match.key, 60)}` : `, matched its ${match.field}`;
@@ -75,37 +93,47 @@ function look(view: View, given: z.infer<typeof input>) {
   if (!text && given.type === undefined && given.inside === undefined) {
     throw new ToolError("Give some text to look for, or a type or a node to look inside.");
   }
-  const within = narrowed(view, given.inside, given.type);
+  const container = given.inside === undefined ? undefined : view.names.find(given.inside, "node").id;
+  const within = narrowed(view.graph, container, given.type);
   const limit = given.limit ?? DEFAULT_LIMIT;
   const { found, total } = text ? searchGraph(within, text, limit) : everything(within, limit);
 
   const links = linksTo(view);
-  const items = found.map(({ kind, id, match }) => () => {
+  const items = found.map(({ kind, id, match }): Item => {
     if (kind === "edge") {
-      links.connection(id);
-      return connectionLine(view, view.graph.edges.get(id)!) + matched(match) + mark(view, id);
+      return {
+        line: () => connectionLine(view, view.graph.edges.get(id)!) + matched(match) + mark(view, id),
+        link: () => links.connection(id),
+      };
     }
-    links.node(id);
     const node = view.graph.nodes.get(id)!;
-    return `${placed(view, node)}, ${whereIs(view, node.parentId)}${matched(match)}${mark(view, id)}`;
+    return {
+      line: () => `${placed(view, node)}, ${whereIs(view, node.parentId)}${matched(match)}${mark(view, id)}`,
+      link: () => links.node(id),
+    };
   });
   // How many are shown is known only once they are in, and is said first.
   const trial = linesOn(view);
   // As long as that line can be.
   trial.add(" ".repeat(150));
-  const shown = trial.addEach(items);
+  const shown = trial.addEach(items.map(({ line }) => ({ line })));
   const lines = linesOn(view);
+  // Asking for more helps only if the limit, not the room, is what held them back, and it can still be raised.
+  const more = shown === found.length && limit < MOST ? "ask for more with limit, or " : "";
   lines.add(
-    shown < total
-      ? `${total} found, ${shown} shown: ask for more with limit, or narrow it with text, type or inside`
-      : `${total} found`,
+    shown < total ? `${total} found, ${shown} shown: ${more}narrow it with text, type or inside` : `${total} found`,
   );
   lines.addEach(items.slice(0, shown));
+  const removed = removedFound(view, text, container, given.type);
+  if (removed > 0) {
+    const are = removed === 1 ? "is" : "are";
+    lines.note(`${removed} more that would be found ${are} removed by the open proposal and not shown. ${KEEP}`);
+  }
 
   let asked: string;
   if (text) asked = `Searched for "${label(text)}"`;
   else if (given.type !== undefined) asked = `Listed type "${label(given.type)}"`;
-  else asked = `Listed what is inside "${label(view.graph.nodes.get(view.names.find(given.inside!).id)!.name)}"`;
+  else asked = `Listed what is inside "${label(view.graph.nodes.get(container!)!.name)}"`;
   return { title: `${asked}: ${total} found`, text: lines.text(), links: links.all() };
 }
 

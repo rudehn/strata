@@ -187,8 +187,12 @@ async function writeEffects(db: Kysely<Database>, modelId: string, graph: Graph,
 /** All reads and writes of models. Callers parse what they pass in; the store checks no values again. */
 export class ModelStore {
   readonly #db: Kysely<Database>;
-  // The most recently used graphs, least recent first.
-  readonly #graphs = new Map<string, Versioned>();
+  // The most recently used graphs, least recent first, each with when it was seen in the database.
+  readonly #graphs = new Map<string, Versioned & { seen: number }>();
+  // The graphs being read now, by the model and its version.
+  readonly #reading = new Map<string, Promise<Graph>>();
+  // Counts the sightings, to tell which of two is later. A restored backup takes revision and time back, so they cannot.
+  #seen = 0;
 
   constructor(db: Kysely<Database>) {
     this.#db = db;
@@ -246,14 +250,16 @@ export class ModelStore {
   /** The model's graph and revision, kept in memory and read again only when the model has changed. */
   async read(id: string): Promise<{ graph: Graph; revision: number } | null> {
     if (!isId(id)) return null;
+    let seen = 0;
     const version = await this.#snapshot(async (trx): Promise<Versioned | null> => {
       const model = await liveModel(trx, id).executeTakeFirst();
       if (!model) return null;
-      const graph = this.#kept(model) ?? (await readGraph(trx, model));
+      seen = ++this.#seen;
+      const graph = this.#kept(model) ?? (await this.#readOnce(trx, model));
       return { revision: model.revision, updatedAt: model.updated_at, graph };
     });
     if (!version) return null;
-    this.#remember(id, version);
+    this.#remember(id, version, seen);
     return { graph: version.graph, revision: version.revision };
   }
 
@@ -319,7 +325,7 @@ export class ModelStore {
     });
 
     // Only now, because until the commit the database may still refuse the change.
-    if (committed) this.#remember(id, committed);
+    if (committed) this.#remember(id, committed, ++this.#seen);
     return result;
   }
 
@@ -393,10 +399,23 @@ export class ModelStore {
     return kept?.revision === revision && kept.updatedAt.getTime() === updated_at.getTime() ? kept.graph : undefined;
   }
 
-  #remember(id: string, version: Versioned): void {
+  /** Reads a model's graph, or waits for the read of the same version that is under way. */
+  #readOnce(trx: Kysely<Database>, model: ModelRow): Promise<Graph> {
+    const version = `${model.id} ${model.revision} ${model.updated_at.getTime()}`;
+    let reading = this.#reading.get(version);
+    if (!reading) {
+      reading = readGraph(trx, model).finally(() => this.#reading.delete(version));
+      this.#reading.set(version, reading);
+    }
+    return reading;
+  }
+
+  #remember(id: string, version: Versioned, seen: number): void {
+    // A read that began before a change can end after it, and must not put the older graph back.
+    if ((this.#graphs.get(id)?.seen ?? 0) > seen) return;
     // Deleting first moves the model to the end of the map's order.
     this.#graphs.delete(id);
-    this.#graphs.set(id, version);
+    this.#graphs.set(id, { ...version, seen });
     const [oldest] = this.#graphs.keys();
     if (this.#graphs.size > CACHED_GRAPHS && oldest !== undefined) this.#graphs.delete(oldest);
   }

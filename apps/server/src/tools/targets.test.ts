@@ -52,6 +52,12 @@ function proposalOn(graph: Graph, operations: Operation[]): Proposal {
   return result.proposal;
 }
 
+const fiveHundred = (): Operation[] =>
+  Array.from({ length: 250 }, (_, n): Operation[] => [
+    { op: "addNode", node: node(20_000 + n, `New ${n}`, { parentId: fullId(21), x: n * 248, y: -96 }) },
+    { op: "updateNode", id: fullId(1001 + n), set: { name: `Renamed ${n}` } },
+  ]).flat();
+
 const CALLS: [string, string, object][] = [
   ["describe_model", "describe_model", {}],
   ["open_layer at the top", "open_layer", { node: null }],
@@ -72,14 +78,18 @@ beforeAll(() => {
   graph = large();
 });
 
+// Each message makes a workspace of its own, which works out how the proposal stands and every short id once.
+it("answers the first call of a message within 200 ms, with a proposal of 500 operations", async () => {
+  const proposal = proposalOn(graph, fiveHundred());
+  const first = () => workbench(graph, proposal).call("open_layer", { node: short(21) });
+
+  expect(await quickest(first)).toBeLessThan(200);
+});
+
 describe.each([
   [
     "a proposal of 500 operations",
-    (): Operation[] =>
-      Array.from({ length: 250 }, (_, n): Operation[] => [
-        { op: "addNode", node: node(20_000 + n, `New ${n}`, { parentId: fullId(21), x: n * 248, y: -96 }) },
-        { op: "updateNode", id: fullId(1001 + n), set: { name: `Renamed ${n}` } },
-      ]).flat(),
+    fiveHundred,
   ],
   [
     "a proposal that removes most of the model",

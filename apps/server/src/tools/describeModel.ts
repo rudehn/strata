@@ -2,6 +2,7 @@ import type { GraphNode } from "@strata/core";
 import type { Tool } from "@strata/agent";
 import { z } from "zod";
 import { BRIEF, counted, linesOn, linksTo, mark, nodeTitle, quoted } from "./lines.ts";
+import type { Item } from "./lines.ts";
 import type { View, Workspace } from "./workspace.ts";
 
 // The most types or property names on a line.
@@ -54,25 +55,21 @@ function describe(view: View) {
     else contents.set(node.parentId, [node]);
   }
   const top = contents.get(null) ?? [];
-  const line = (node: GraphNode, indent: string) => () => {
-    links.node(node.id);
-    const inside = contents.get(node.id)?.length;
-    return `${indent}${nodeTitle(view, node)}${inside ? `, ${inside} inside` : ""}${mark(view, node.id)}`;
-  };
+  const line = (node: GraphNode, indent: string): Item => ({
+    line: () => {
+      const inside = contents.get(node.id)?.length;
+      return `${indent}${nodeTitle(view, node)}${inside ? `, ${inside} inside` : ""}${mark(view, node.id)}`;
+    },
+    link: () => links.node(node.id),
+  });
   const two = top.flatMap((node) => [line(node, ""), ...(contents.get(node.id) ?? []).map((each) => line(each, "  "))]);
 
   // Two layers if they fit, and otherwise the top alone, which open_layer can give the rest of.
-  const trial = linesOn(view);
-  trial.addAll(lines);
-  trial.add("the top two layers:");
-  if (trial.addEach(two) === two.length) {
-    lines.add("the top two layers:");
-    lines.addEach(two);
-  } else {
+  if (!lines.addAll([{ line: () => "the top two layers:" }, ...two])) {
     lines.add("the top layer:");
     const added = lines.addEach(top.map((node) => line(node, "")));
     if (added < top.length) {
-      lines.note(`${top.length - added} more lines: call open_layer with node null and from ${added}.`);
+      lines.note(`${counted(top.length - added, "more line")}: call open_layer with node null and from ${added}.`);
     }
   }
   return { title, text: lines.text(), links: links.all() };

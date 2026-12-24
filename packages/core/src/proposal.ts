@@ -273,7 +273,10 @@ export function extendProposal(
   graph: Graph,
   proposal: Proposal | null,
   operations: Operation[],
-): { ok: true; proposal: Proposal | null; graph: Graph } | { ok: false; error: OperationError | { code: "too-many" } } {
+):
+  | { ok: true; proposal: Proposal | null; graph: Graph }
+  // Too many operations, or too much in the record of what they were made against.
+  | { ok: false; error: OperationError | { code: "too-many"; of: "operations" | "record" } } {
   const made = withoutTakenIn(graph, proposal?.operations ?? []);
   // As one batch, which copies the model once. An error then names an operation by its place among the new ones.
   const result = applyBatch(graph, [...made, ...operations]);
@@ -284,13 +287,13 @@ export function extendProposal(
     return { ok: false, error: { ...result.error, index, message } };
   }
   const all = diffGraphs(graph, result.graph);
-  if (all.length > PROPOSAL_LIMIT) return { ok: false, error: { code: "too-many" } };
+  if (all.length > PROPOSAL_LIMIT) return { ok: false, error: { code: "too-many", of: "operations" } };
   if (all.length === 0) return { ok: true, proposal: null, graph: result.graph };
   const baseline = baselineOf(graph, result.graph, all, proposal);
   const tooLarge = (["fields", "removed"] as const).some(
     (each) => Object.keys(baseline[each]).length > BASELINE_LIMITS[each],
   );
-  if (tooLarge) return { ok: false, error: { code: "too-many" } };
+  if (tooLarge) return { ok: false, error: { code: "too-many", of: "record" } };
   return { ok: true, proposal: { operations: all, baseline }, graph: result.graph };
 }
 
