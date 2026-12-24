@@ -1,6 +1,7 @@
 // Finding things in a model by their names, types, descriptions and properties.
 import { asText } from "./schema.ts";
 import type { Graph, GraphEdge, GraphNode, PropertyValue } from "./schema.ts";
+import { collator } from "./order.ts";
 
 export interface Found {
   kind: "node" | "edge";
@@ -101,9 +102,6 @@ interface Hit {
   thing: GraphNode | GraphEdge;
   name: string;
 }
-
-// One order for everyone, whatever their language, with numbers in names by their size.
-const collator = new Intl.Collator("en", { numeric: true });
 
 /** By name, and what has none after all that has. */
 const byName = (a: Hit, b: Hit) => Number(!a.name) - Number(!b.name) || collator.compare(a.name, b.name);

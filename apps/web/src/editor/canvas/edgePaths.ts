@@ -20,26 +20,20 @@ export interface EdgePath {
   /** Between the two ends, as the crow flies. */
   chord: Point;
   /**
-   * The line without the parts to leave out, each from 0 to 1 along it. A line always touches its own two cards, so its
-   * first and last 8 px are kept whatever is to be left out.
+   * The stretches of the line that are drawn when these are to be left out. A line always touches its own two cards, so
+   * its first and last 8 px are kept whatever is to be left out.
    */
-  pieces: (gaps: readonly Span[]) => Piece[];
-  /** The same parts as the data of one path, for a line without a pattern. */
-  drawn: (gaps: readonly Span[]) => string;
+  kept: (gaps: readonly Span[]) => Span[];
+  /**
+   * Those stretches as path data.
+   *
+   * @param dashes The dash array the line is drawn with, if it has a pattern, which is then in step past every gap.
+   */
+  drawn: (gaps: readonly Span[], dashes?: readonly number[]) => string;
 }
 
 /** A stretch of a line, from 0 at its start to 1 at its end. */
 export type Span = readonly [number, number];
-
-/** A part of a line that is drawn. */
-export interface Piece {
-  path: string;
-  /** How far along the line it starts, in px, so that a pattern of dashes goes on evenly past a gap. */
-  offset: number;
-  /** The stretch of the line it is. */
-  from: number;
-  to: number;
-}
 
 export interface Point {
   x: number;
@@ -179,22 +173,58 @@ function kept({ length, tAt }: ReturnType<typeof ruler>, gaps: readonly Span[]):
   return spans;
 }
 
+// Left at the end of a line that stops in a space of its pattern, for the arrowhead to sit on: far too short to see.
+const SLIVER = 0.25;
+
+/**
+ * The stretch from a to b, which a gap comes before, so drawn that its dashes are those of the whole line. A browser
+ * starts them anew at each part of a path. So what is left of the period the stretch begins in is a part for each of its
+ * dashes, and the rest one part from where the next period begins.
+ */
+function inStep(
+  points: readonly Point[],
+  { lengthAt, tAt }: ReturnType<typeof ruler>,
+  [a, b]: Span,
+  dashes: readonly number[],
+): string {
+  const [from, to] = [lengthAt(a), lengthAt(b)];
+  const at = (far: number) => (far === from ? a : far === to ? b : tAt(far));
+  const parts: string[] = [];
+  let reached = from;
+  const add = (start: number, stop: number) => {
+    // Nothing, or all but nothing, which rounding would make a part of no length.
+    if (stop - start < 0.01) return;
+    parts.push(written(stretch(points, at(start), at(stop))));
+    reached = stop;
+  };
+  const period = dashes.reduce((sum, length) => sum + length, 0);
+  let next = Math.floor(from / period) * period;
+  for (let i = 0; i < dashes.length; i += 2) {
+    add(Math.max(next, from), Math.min(next + dashes[i]!, to));
+    next += dashes[i]! + dashes[i + 1]!;
+  }
+  add(next, to);
+  // The arrowhead sits where the path ends.
+  if (b === 1 && reached < to) parts.push(written(stretch(points, tAt(to - SLIVER), 1)));
+  return parts.join(" ");
+}
+
 /** @param points The control points of the line's curve: two where it is straight. */
-function parts(points: readonly Point[]): Pick<EdgePath, "pieces" | "drawn"> {
+function parts(points: readonly Point[]): Pick<EdgePath, "kept" | "drawn"> {
   return {
-    drawn: (gaps) =>
-      gaps.length === 0
-        ? written(points)
-        : kept(ruler(points), gaps).map(([a, b]) => written(stretch(points, a, b))).join(" "),
-    pieces: (gaps) => {
-      if (gaps.length === 0) return [{ path: written(points), offset: 0, from: 0, to: 1 }];
+    kept: (gaps) => kept(ruler(points), gaps),
+    drawn: (gaps, dashes = []) => {
+      if (gaps.length === 0) return written(points);
       const along = ruler(points);
-      return kept(along, gaps).map(([a, b]) => ({
-        path: written(stretch(points, a, b)),
-        offset: a === 0 ? 0 : round(along.lengthAt(a)),
-        from: a,
-        to: b,
-      }));
+      return kept(along, gaps)
+        .map((span) =>
+          span[0] === 0 || dashes.length === 0
+            ? written(stretch(points, ...span))
+            : inStep(points, along, span, dashes),
+        )
+        // A stretch that is all space has nothing to draw.
+        .filter(Boolean)
+        .join(" ");
     },
   };
 }

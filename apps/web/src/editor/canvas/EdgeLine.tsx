@@ -6,6 +6,7 @@ import type { EdgeProps, InternalNode } from "@xyflow/react";
 import { memo, useRef, useState } from "react";
 import type { Ref } from "react";
 import { useStore } from "zustand";
+import { DASHES } from "./dashes.ts";
 import { edgePath } from "./edgePaths.ts";
 import type { EdgePath, Span } from "./edgePaths.ts";
 import type { LineData, LineEdge } from "./elements.ts";
@@ -66,10 +67,7 @@ interface StrokeProps {
   ref?: Ref<SVGPathElement>;
 }
 
-/**
- * A line in its look. Without a pattern it is one path, in parts where there are gaps. A pattern starts anew with each
- * part of a path, so a line with one is a path for each, which takes the pattern up where the line has got to.
- */
+/** A line in its look: one path, in parts where there are gaps. */
 function Stroke({ look, line, gaps, head, className, ref }: StrokeProps) {
   const style = cn(className, "strata-line");
   if (look === "double") {
@@ -81,18 +79,18 @@ function Stroke({ look, line, gaps, head, className, ref }: StrokeProps) {
       </>
     );
   }
-  const styled = { className: style, "data-color": look.color, "data-pattern": look.pattern };
-  if (look.pattern === "solid") return <path ref={ref} {...styled} d={line.drawn(gaps)} markerEnd={head} />;
-  return line.pieces(gaps).map(({ path, offset, from }, index, all) => (
+  const dashes = DASHES[look.pattern];
+  return (
     <path
-      key={from}
-      ref={index === 0 ? ref : undefined}
-      {...styled}
-      d={path}
-      strokeDashoffset={offset}
-      markerEnd={index === all.length - 1 ? head : undefined}
+      ref={ref}
+      className={style}
+      data-color={look.color}
+      data-pattern={look.pattern}
+      d={line.drawn(gaps, dashes)}
+      strokeDasharray={dashes.join(" ") || undefined}
+      markerEnd={head}
     />
-  ));
+  );
 }
 
 /**

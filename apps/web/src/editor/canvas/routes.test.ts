@@ -97,7 +97,7 @@ function drawnOverCards({ cards, lines }: Layer, routes: ReadonlyMap<string, Rou
     const points = Array.from({ length: 401 }, (_, i) => path.at(i / 400));
     const along = [0];
     for (let i = 1; i <= 400; i++) along.push(along[i - 1]! + Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y));
-    for (const { from, to } of path.pieces(route.gaps)) {
+    for (const [from, to] of path.kept(route.gaps)) {
       for (let i = Math.ceil(from * 400); i <= to * 400; i++) {
         if (along[i]! <= 8.5 || along[400]! - along[i]! <= 8.5) continue;
         for (const [other, box] of cards) {

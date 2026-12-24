@@ -1,3 +1,4 @@
+import { collator } from "./order.ts";
 import type { EdgeColor, EdgePattern, GraphEdge } from "./schema.ts";
 
 export interface Look {
@@ -28,8 +29,10 @@ export function rankTypes(edges: Iterable<GraphEdge>): TypeRank[] {
   for (const { type } of edges) counts.set(type, (counts.get(type) ?? 0) + 1);
   const untyped = counts.get("");
   counts.delete("");
-  // Names by their code units, not by a locale, so that every browser gives the same looks.
-  const typed = [...counts].sort(([a, many], [b, others]) => others - many || (a < b ? -1 : 1));
+  // By code units where the names are one to a reader, so that every browser gives the same looks.
+  const typed = [...counts].sort(
+    ([a, many], [b, others]) => others - many || collator.compare(a, b) || (a < b ? -1 : 1),
+  );
   // One type has nothing to be told apart from.
   const ranks = typed.map(([type, count], rank) => ({
     type,

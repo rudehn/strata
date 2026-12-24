@@ -305,11 +305,12 @@ test("500 nodes and 1,000 edges, all in view", async ({ page, browser, seed }) =
 
   // The layer's 1,000 lines are routed round its 500 cards: some pass under one, and so are drawn in pieces.
   await open(page, id, 500, 1000);
-  const pieces = await page
-    .locator(".react-flow__edge-path")
-    .evaluateAll((paths) => paths.reduce((sum, path) => sum + path.getAttribute("d")!.split("M").length - 1, 0));
-  record("500 nodes, pieces of 1,000 lines", [pieces], String);
-  expect(pieces, "pieces of lines, more than one to a line where it passes under a card").toBeGreaterThan(1000);
+  // Told by the solid ones: a pattern is cut into more parts than there are gaps.
+  const cut = await page
+    .locator('.react-flow__edge-path[data-pattern="solid"]')
+    .evaluateAll((paths) => paths.filter((path) => path.getAttribute("d")!.split("M").length > 2).length);
+  record("500 nodes, solid lines in pieces", [cut], String);
+  expect(cut, "lines in pieces, as they pass under a card").toBeGreaterThan(0);
   const dragged = idOf("node", 250);
   const draggedFrames = await frames(page, "500 nodes, dragging a node", cardOf(dragged), async () =>
     drag(page, await middleOf(page, dragged), { x: 120, y: 80 }),

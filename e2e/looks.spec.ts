@@ -18,6 +18,21 @@ const edge = (sourceId: string, targetId: string, type: string, name = ""): Oper
   edge: { id: randomUUID(), sourceId, targetId, type, name, color: null, pattern: null, properties: {} },
 });
 
+/** The same again under ids of their own, for a second model: ids are the database's to keep apart. */
+function fresh(operations: Operation[]): Operation[] {
+  const ids = new Map<string, string>();
+  const own = (id: string) => ids.get(id) ?? ids.set(id, randomUUID()).get(id)!;
+  return operations.map((operation) => {
+    if (operation.op === "addNode") {
+      const { id, parentId } = operation.node;
+      return { ...operation, node: { ...operation.node, id: own(id), parentId: parentId && own(parentId) } };
+    }
+    if (operation.op !== "addEdge") return operation;
+    const { id, sourceId, targetId } = operation.edge;
+    return { ...operation, edge: { ...operation.edge, id: own(id), sourceId: own(sourceId), targetId: own(targetId) } };
+  });
+}
+
 /** Web calls API and publishes to Mail, API writes to Ledger, and Shop, which holds seven parts, feeds each of them. */
 const MODEL: Operation[] = [
   node(WEB, "Web", 0, 0),
@@ -85,6 +100,48 @@ test("the types most used each get a look, and the list of them is the key to it
   const samples = await list.locator(".strata-line").evaluateAll((paths) => paths.map((path) => `${path.getAttribute("data-color")} ${path.getAttribute("data-pattern")}`));
   expect(samples).toEqual(["teal solid", "orange dashed", "violet dotted"]);
   await expectAccessible(page);
+});
+
+test("the list explains the double line where the layer has one, also of one type that looks different", async ({ page, seed }) => {
+  await open(page, seed);
+  const list = page.getByRole("dialog", { name: "Connections" });
+  const key = list.getByText("Several kinds together");
+  await page.getByRole("button", { name: "Connections" }).click();
+  await expect(list.getByRole("listitem")).toHaveCount(3);
+  await expect(key).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("Escape");
+
+  // All of one type still, but one of the seven is red.
+  const red = MODEL.map((operation) =>
+    operation.op === "addEdge" && operation.edge.targetId === PARTS[0]
+      ? { op: operation.op, edge: { ...operation.edge, id: randomUUID(), color: "red" as const } }
+      : operation,
+  );
+  await open(page, seed, fresh(red));
+  await page.getByRole("button", { name: "Connections" }).click();
+
+  await expect(key).toBeVisible();
+  // To a screen reader it is no type, and says what it is.
+  await expect(list.getByRole("listitem")).toHaveCount(3);
+  await expect(list.locator("p", { hasText: "Several kinds together" })).toHaveText("Double line: Several kinds together");
+  const lefts = await list.locator("svg.strata-sample").evaluateAll((samples) => samples.map((it) => it.getBoundingClientRect().x));
+  expect(lefts).toHaveLength(4);
+  expect(new Set(lefts).size).toBe(1);
+  await expectAccessible(page);
+});
+
+test("the menu buttons' words start where the Type field's do", async ({ page, seed }) => {
+  await open(page, seed);
+  await select(page, "Connection from Web to API: calls");
+
+  const type = await panel(page)
+    .getByRole("combobox", { name: "Type" })
+    .evaluate((input) => input.getBoundingClientRect().x + parseFloat(getComputedStyle(input).paddingLeft) + parseFloat(getComputedStyle(input).borderLeftWidth));
+  const color = (await field(page, "Color").locator("svg.strata-sample").boundingBox())!;
+
+  expect(color.x).toBeCloseTo(type, 0);
 });
 
 test("a color chosen for a line of seven is all seven's, one change that one undo takes back", async ({ page, seed }) => {
@@ -157,6 +214,11 @@ test("a line of unlike connections is a gray double one, and selected it is blue
   const both = "Connections from Web to Shop: serves ×7, calls";
   await expect(strokes(page, both)).toHaveAttribute("data-double", "true");
   await expect(connection(page, both).locator(".strata-line-between")).toHaveCount(1);
+  const gray = await look(page, both);
+  await select(page, both);
+  const blue = await look(page, both);
+  expect([gray.strokeWidth, blue.strokeWidth]).toEqual(["4.5px", "6px"]);
+  expect(blue.stroke).not.toBe(gray.stroke);
 
   const before = await look(page, "Connection from Web to Mail: publishes");
   await select(page, "Connection from Web to Mail: publishes");
@@ -180,20 +242,24 @@ test("a pattern goes on evenly past the gaps where a line passes under cards", a
     edge(one, other, "b"),
     edge(one, other, "b"),
   ]);
-  const parts = strokes(page, "Connection from From to To: a");
-  await expect(parts).toHaveCount(2);
+  // One path, however many gaps.
+  const line = strokes(page, "Connection from From to To: a");
+  await expect(line).toHaveCount(1);
+  await expect(line).toHaveAttribute("marker-end", "url(#strata-arrow-orange)");
 
-  const [first, second] = await parts.evaluateAll((paths: SVGPathElement[]) =>
-    paths.map((path) => ({
-      offset: Number(path.getAttribute("stroke-dashoffset") ?? 0),
-      start: path.getPointAtLength(0).x,
-      arrow: path.hasAttribute("marker-end"),
-    })),
-  );
-
-  // A straight and level line, so how far along it the second part starts is how far right it starts.
-  expect(second!.offset).toBeCloseTo(second!.start - first!.start, -0.5);
-  expect([first!.arrow, second!.arrow]).toEqual([false, true]);
+  const { d, dashes } = await line.evaluate((path) => ({
+    d: path.getAttribute("d")!,
+    dashes: getComputedStyle(path).strokeDasharray,
+  }));
+  expect(dashes).toBe("7px, 4px");
+  const parts = d.split("M").slice(1).map((part) => (part.match(/-?[\d.]+/g) ?? []).map(Number));
+  const [start, end] = [parts[0]![0]!, parts.at(-1)!.at(-2)!];
+  // A straight and level line, so how far along it a part starts is how far right it starts. The browser begins a dash
+  // there, which has to be where one falls in the pattern of the whole line, or within one that is already begun.
+  const inDash = parts.map(([x]) => (x! - start + 0.01) % 11 < 7.02);
+  expect(parts.length).toBeGreaterThan(1);
+  expect(inDash).not.toContain(false);
+  expect(end - start).toBeGreaterThan(600);
 });
 
 /** The contrast of two colors as the browser gives them. */

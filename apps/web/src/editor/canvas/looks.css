@@ -1,5 +1,5 @@
-/* How a line looks: its color by name, so that each theme has its own shade, and its pattern. The canvas, its
-   arrowheads and the samples of looks share these. */
+/* How a line looks: its color by name, so that each theme has its own shade, and its width. The canvas, its
+   arrowheads and the samples of looks share these. The dash arrays of the patterns are in dashes.ts. */
 @layer components {
   [data-color="gray"] {
     --look: var(--gray-9);
@@ -33,18 +33,6 @@
   }
   .strata-line[data-color="gray"][data-pattern="solid"] {
     stroke-width: 1.25;
-  }
-  .strata-line[data-pattern="dashed"] {
-    stroke-dasharray: 7 4;
-  }
-  .strata-line[data-pattern="dotted"] {
-    stroke-dasharray: 1.5 4;
-  }
-  .strata-line[data-pattern="dash-dot"] {
-    stroke-dasharray: 10 3 2 3;
-  }
-  .strata-line[data-pattern="long-dashed"] {
-    stroke-dasharray: 14 4;
   }
   /* Two lines of 1.25 with 2 between: a wide one, and the ground painted along its middle. */
   .strata-line[data-double] {

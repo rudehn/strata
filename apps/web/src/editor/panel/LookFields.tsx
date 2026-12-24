@@ -55,7 +55,8 @@ function Choice<V extends string>({ label, values, chosen, automatic, lookWith, 
       <Menu
         className="min-w-(--anchor-width)"
         trigger={
-          <Button variant="outline" aria-labelledby={`${labelled} ${said}`} className="w-full justify-start pointer-coarse:min-h-11">
+          // Padded at the sides as the fields above are.
+          <Button variant="outline" aria-labelledby={`${labelled} ${said}`} className="w-full justify-start px-3 pointer-coarse:min-h-11">
             {now?.look && <LookSample look={now.look} />}
             <span id={said} className="min-w-0 truncate font-normal">
               {now?.text ?? "Mixed"}

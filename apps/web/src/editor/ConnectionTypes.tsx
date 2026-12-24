@@ -1,11 +1,14 @@
-// The toolbar's "Connections" button: the types of connection in the model, each of which can be hidden.
+// The toolbar's "Connections" button: the types of connection in the model, each of which can be hidden, and the key to
+// how they are drawn.
 import { Button, Checkbox, cn, Popover, Tooltip } from "@rudehn/ui";
+import { lineLook } from "@strata/core";
 import type { TypeRank } from "@strata/core";
 import { Cable } from "lucide-react";
 import { useId } from "react";
 import type { ComponentProps } from "react";
 import { useStore } from "zustand";
 import { useEditor } from "./canvas/ui.ts";
+import { viewOf } from "./layer.ts";
 import { LookSample } from "./LookSample.tsx";
 import { ranksOf } from "./ranks.ts";
 import { typeName } from "./typeName.ts";
@@ -40,6 +43,31 @@ function Type({ rank: { type, count, look } }: { rank: TypeRank }) {
   );
 }
 
+// The types and the key under them share their columns: the name, the sample and the number.
+const COLUMNS = "grid grid-cols-[minmax(0,1fr)_2rem_2.5rem] gap-x-3 -mx-1 px-1 [scrollbar-gutter:stable]";
+
+/** What a gray double line stands for, while the layer on screen has one. */
+function DoubleKey() {
+  const { store, layer, hidden } = useEditor();
+  const graph = useStore(store, (state) => state.graph);
+  const unseen = useStore(hidden, (state) => state.types);
+  const ranks = ranksOf(graph.edges);
+  if (!viewOf(graph, layer, unseen).lines.some(({ edges }) => lineLook(edges, ranks) === "double")) return null;
+  return (
+    // No type, so not one of the list: nothing to hide.
+    // Its divider is as wide as the one above "No type", inside what the columns reach out by.
+    <div className="mt-1 border-t border-border pt-1">
+      <div className={cn(COLUMNS, "items-center overflow-hidden text-sm")}>
+        <p className="py-1">
+          <span className="sr-only">Double line: </span>
+          Several kinds together
+        </p>
+        <LookSample look="double" />
+      </div>
+    </div>
+  );
+}
+
 type TriggerProps = ComponentProps<typeof Button> & { ranks: ReadonlyMap<string, TypeRank> };
 
 /** The button and what it opens. It takes what a tooltip around it hands down, and passes that to the button. */
@@ -51,7 +79,7 @@ function Trigger({ ranks, ...props }: TriggerProps) {
     <Popover
       title="Connections"
       align="end"
-      className="w-64"
+      className="w-72"
       trigger={
         <Button {...props} variant="ghost" size="icon" aria-label={some ? "Connections, some hidden" : "Connections"}>
           <Cable aria-hidden="true" />
@@ -70,12 +98,13 @@ function Trigger({ ranks, ...props }: TriggerProps) {
           {/* The most used first. With its sample beside each, the list is the key to the picture. */}
           <ul
             aria-label="Types shown"
-            className="-mx-1 grid max-h-[min(18rem,50dvh)] grid-cols-[minmax(0,1fr)_auto_auto] content-start gap-x-3 overflow-y-auto overscroll-contain px-1 contain-paint"
+            className={cn(COLUMNS, "max-h-[min(18rem,50dvh)] content-start overflow-y-auto overscroll-contain contain-paint")}
           >
             {[...ranks.values()].map((rank) => (
               <Type key={rank.type} rank={rank} />
             ))}
           </ul>
+          <DoubleKey />
           <Button
             variant="outline"
             size="sm"
