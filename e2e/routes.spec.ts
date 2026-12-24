@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { Operation } from "@strata/core";
 import type { Locator, Page } from "@playwright/test";
-import { expect, expectAccessible, test } from "./fixtures.ts";
+import { expect, expectAccessible, test, zoomToFit } from "./fixtures.ts";
 
 const WEB = randomUUID();
 const LEDGER = randomUUID();
@@ -39,6 +39,7 @@ async function open(page: Page, seed: Seeding, operations: Operation[]): Promise
   const { id } = await seed.model("Shop");
   await seed.change(id, operations);
   await page.goto(`/models/${id}`);
+  await zoomToFit(page);
   await expect(page.locator(".react-flow__node")).toHaveCount(operations.filter(({ op }) => op === "addNode").length);
   await page.evaluate(() => document.fonts.ready);
 }

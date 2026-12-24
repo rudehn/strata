@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { EDGE_COLORS, EDGE_PATTERNS } from "@strata/core";
 import type { Operation } from "@strata/core";
 import type { Page } from "@playwright/test";
-import { expect, expectAccessible, test } from "./fixtures.ts";
+import { expect, expectAccessible, test, zoomToFit } from "./fixtures.ts";
 import type { Seeding } from "./rack.ts";
 
 const [WEB, API, LEDGER, MAIL, SHOP] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
@@ -302,6 +302,7 @@ test.describe("on a phone", () => {
     test(`a look is chosen by touch in the ${colorScheme} theme`, async ({ page, seed }) => {
       await page.emulateMedia({ colorScheme });
       const id = await open(page, seed);
+      await zoomToFit(page);
       await connection(page, "Connection from Web to Mail: publishes").locator(".react-flow__edge-interaction").tap({ force: true });
       await expect(panel(page)).toBeVisible();
 

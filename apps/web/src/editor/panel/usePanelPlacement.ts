@@ -5,6 +5,7 @@ import { useLayoutEffect, useState } from "react";
 import { MIN_ZOOM } from "../canvas/elements.ts";
 import { FIT } from "../canvas/fit.ts";
 import { cardOf, everyCard } from "../canvas/everyCard.ts";
+import type { Size } from "../canvas/opening.ts";
 import { afterPress, lastPress } from "../press.ts";
 
 // The panel's width, where it stands beside the canvas.
@@ -59,15 +60,22 @@ export function usePanelOpen(wanted: boolean, now: boolean): boolean {
  */
 export const coveredTop = () => document.querySelector<HTMLElement>("[data-over-canvas]")?.offsetHeight ?? 0;
 
-/** Shows all of the model, below what lies over the top of the canvas. */
+/** Shows all of the model, clear of what lies over the canvas. */
 export function fitAll(flow: ReactFlowInstance): void {
-  const box = canvas()?.getBoundingClientRect();
+  const sight = inSight();
   const cards = everyCard();
-  if (!box || cards.length === 0) return;
-  const covered = coveredTop();
+  if (!sight || cards.length === 0) return;
+  const { box, top, bottom } = sight;
   const bounds = getNodesBounds([...cards]);
-  const view = getViewportForBounds(bounds, box.width, box.height - covered, MIN_ZOOM, FIT.maxZoom, FIT.padding);
-  void flow.setViewport({ ...view, y: view.y + covered }, { duration: 200 });
+  const view = getViewportForBounds(bounds, box.width, bottom - top, MIN_ZOOM, FIT.maxZoom, FIT.padding);
+  void flow.setViewport({ ...view, y: view.y + top - box.top }, { duration: 200 });
+}
+
+/** How much of the canvas there is, and of that what lies over its top and its bottom. */
+export function roomOnCanvas(element: HTMLElement): Size {
+  const { clientWidth: width, clientHeight: height } = element;
+  const sight = inSight();
+  return { width, height, covered: coveredTop(), under: sight ? sight.box.bottom - sight.bottom : 0 };
 }
 
 /**

@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import type { Operation } from "@strata/core";
 import type { Locator, Page } from "@playwright/test";
-import { expect, expectAccessible, test } from "./fixtures.ts";
+import { expect, expectAccessible, test, zoomToFit } from "./fixtures.ts";
 import { card, combined, connection, edge, node, openRack } from "./rack.ts";
 
 const [TRAY, SINK, TAP, SHED] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
@@ -577,6 +577,7 @@ test.describe("what is picked or gone to", () => {
     // They lead out, so the card is on the right, where the panel opens.
     const out = feeds.slice(0, 13).flatMap((id, n) => [node(id, feed(n), 800, n * 100), typed(SINK, id, "")]);
     await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...out]);
+    await zoomToFit(page);
     const rest = more(page, 2);
     const canvas = page.locator("[data-canvas]");
     const [at, box] = [(await rest.boundingBox())!, (await canvas.boundingBox())!];

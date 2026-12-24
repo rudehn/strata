@@ -33,6 +33,8 @@ export interface CanvasUi {
   details: boolean;
   /** Set to have the panel take the keyboard, as soon as it is there. */
   entering: boolean;
+  /** Set on coming to a layer with something selected, for the panel to open before the layer is fitted to its room. */
+  arrived: boolean;
   /** The edge that has the keyboard's focus. */
   focusedEdge: string | null;
   /** The node a connection being drawn would end on. */
@@ -52,6 +54,7 @@ export const resting = (): CanvasUi => ({
   sought: null,
   details: false,
   entering: false,
+  arrived: false,
   focusedEdge: null,
   target: null,
 });

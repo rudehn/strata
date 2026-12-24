@@ -22,7 +22,7 @@ import { placesOf, SNAP } from "./places.ts";
 import { onCanvas } from "./onCanvas.ts";
 import { openingViewport } from "./opening.ts";
 import type { Size } from "./opening.ts";
-import { coveredTop, reveal } from "../panel/usePanelPlacement.ts";
+import { reveal, roomOnCanvas } from "../panel/usePanelPlacement.ts";
 import { StandIn } from "./StandIn.tsx";
 import { MoreCard } from "./MoreCard.tsx";
 import { useKeptCard } from "./useKeptCard.ts";
@@ -123,12 +123,17 @@ export function Canvas() {
   const lines = useMemo(() => linesOf(graph, view, selection, memory), [graph, view, selection, memory]);
   // The room there is, which how the model is first shown depends on.
   const room = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(false);
+  const attach = useCallback((element: HTMLDivElement | null) => {
+    room.current = element;
+    setMounted(element !== null);
+  }, []);
   const [size, setSize] = useState<Size | null>(null);
   const [opening, setOpening] = useState({ viewport: { x: 0, y: 0, zoom: 1 }, size: { width: 0, height: 0 } });
+  // Measured a drawing later than the first, by when the panel has closed or opened for what is selected here.
   useLayoutEffect(() => {
-    const { clientWidth: width, clientHeight: height } = room.current!;
-    setSize({ width, height, covered: coveredTop() });
-  }, []);
+    if (mounted) setSize(roomOnCanvas(room.current!));
+  }, [mounted]);
   if (size && opening.size !== size) {
     setOpening({ viewport: memory.viewportOf(layer) ?? openingViewport(nodes, size), size });
   }
@@ -450,7 +455,7 @@ export function Canvas() {
         onBlur={onBlur}
       >
         <ArrowHeads />
-        <div ref={room} className="size-full">
+        <div ref={attach} className="size-full">
           {size && opening.size === size && <ReactFlow<CardNode, LineEdge>
             aria-label="Canvas"
             ariaLabelConfig={ARIA_LABELS}

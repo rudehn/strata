@@ -651,7 +651,8 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const subject = subjectOf(selection, behind === undefined ? null : listing, details, layer);
   const nothingSelected = selection.nodes.size + selection.edges.size === 0;
   const entering = useStore(ui, (state) => state.entering);
-  const open = usePanelOpen(subject !== null, entering);
+  const arrived = useStore(ui, (state) => state.arrived);
+  const open = usePanelOpen(subject !== null, entering || arrived);
   const kind = subject?.kind;
   const id = subject && "id" in subject ? subject.id : undefined;
   const node = subject?.kind === "node" ? subject.id : undefined;
@@ -680,6 +681,11 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
     if (kind === "edge" && field instanceof HTMLTextAreaElement) field.select();
     ui.setState({ entering: false });
   }, [ui, open, entering, kind]);
+
+  // Said once: what is asked for later waits as usual.
+  useEffect(() => {
+    if (arrived) ui.setState({ arrived: false });
+  }, [ui, arrived]);
 
   useLayoutEffect(() => {
     if (!open || shownCard === undefined) return;

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { devices } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
-import { expect, expectAccessible, test } from "./fixtures.ts";
+import { expect, expectAccessible, test, zoomToFit } from "./fixtures.ts";
 import { card, cards, connection, edge, ID, node, openRack, RACK } from "./rack.ts";
 import type { Seeding } from "./rack.ts";
 
@@ -414,6 +414,7 @@ test.describe("by touch", () => {
 
   test("a long press leads to duplicating and moving", async ({ page, seed }) => {
     const model = await openRack(page, seed);
+    await zoomToFit(page);
 
     await hold(card(page, "Router"));
     await item(page, "Duplicate").tap();
@@ -494,6 +495,7 @@ test.describe("more than can be saved at once", () => {
     test.setTimeout(120_000);
     const model = await crowded(seed, 26_000, () => ({}), true);
     await page.goto(`/models/${model}`);
+    await zoomToFit(page);
 
     await card(page, "Depot, 26000 inside").click();
     await page.keyboard.press("Delete");

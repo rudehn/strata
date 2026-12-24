@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { Operation } from "@strata/core";
 import type { Page } from "@playwright/test";
-import { expect } from "./fixtures.ts";
+import { expect, zoomToFit } from "./fixtures.ts";
 import type { test } from "./fixtures.ts";
 
 export const ACROSS = 28;
@@ -44,7 +44,8 @@ export async function open(page: Page, seed: Seeding, count = CARDS): Promise<st
   const { id } = await seed.model("Depot");
   await seed.change(id, operations(count));
   await page.goto(`/models/${id}`);
-  // A phone opens close on the first of them, with not all in view.
+  // A layer this large opens close on its middle, so all of it is asked for, to start from the first card.
+  await zoomToFit(page);
   const first = page.locator(`.react-flow__node[data-id="${ids[0]!}"]`);
   await expect(first).toBeVisible();
   const corner = (await first.boundingBox())!;

@@ -167,7 +167,7 @@ function useArrival(): void {
     } else if (!typing && (from === null || graph.nodes.has(from))) {
       document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
     }
-    ui.setState(resting());
+    ui.setState({ ...resting(), arrived: target !== undefined });
     store.getState().select(selectionOf(target));
   }, [store, ui, layer, memory]);
 }

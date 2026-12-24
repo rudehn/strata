@@ -45,10 +45,11 @@ On a slower one, set `PERF_SLACK` to multiply them, for example `PERF_SLACK=2 np
 Panning is a real mouse drag and zooming a real wheel, one event per frame.
 The models' connections have several types, and one in ten has none, so that lines of every pattern are among those drawn.
 
-Edge names show only from a zoom of 0.35, below which they are too small to read.
-All 500 nodes fit the screen only further out than that, so their opening, and the panning and zooming with all of them in view, draw no names.
+Edge names show only from a zoom of 0.5, below which they are too small to read.
+All 500 nodes fit the screen only further out than that, so the panning and zooming with all of them in view draw no names.
 Panning and zooming are therefore also measured in close, at a zoom of 0.5, with names showing.
-No opening with names is measured here, since this model does not open close enough to have any.
+A layer too large to be read whole opens in close, on the card in its middle, and so its opening draws names; the measurements with everything in view zoom out to it first.
+The results below were taken before this, when such a layer opened with all of it in view and no names.
 A frame time is the time between two animation frames, so 17 ms means no frame was missed on a 60 Hz screen.
 An edit's time runs from the key going down, or the button lifting, to the first frame that shows the result.
 It does not include saving, which happens after and does not hold the screen up.
