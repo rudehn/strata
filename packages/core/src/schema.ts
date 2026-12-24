@@ -40,6 +40,31 @@ export interface GraphEdge {
   properties: Properties;
 }
 
+// Every field by name, for what has to go through them all. The types make sure that a field added to the model, a
+// node or a connection is added here.
+export const NODE_FIELDS = Object.keys({
+  id: 0,
+  parentId: 0,
+  type: 0,
+  name: 0,
+  description: 0,
+  x: 0,
+  y: 0,
+  width: 0,
+  height: 0,
+} satisfies Record<Exclude<keyof GraphNode, "properties">, 0>) as Exclude<keyof GraphNode, "properties">[];
+export const EDGE_FIELDS = Object.keys({
+  id: 0,
+  sourceId: 0,
+  targetId: 0,
+  type: 0,
+  name: 0,
+} satisfies Record<Exclude<keyof GraphEdge, "properties">, 0>) as Exclude<keyof GraphEdge, "properties">[];
+export const MODEL_FIELDS = Object.keys({
+  name: 0,
+  description: 0,
+} satisfies Record<Exclude<keyof Graph, "nodes" | "edges">, 0>) as Exclude<keyof Graph, "nodes" | "edges">[];
+
 export interface Graph {
   readonly name: string;
   readonly description: string;

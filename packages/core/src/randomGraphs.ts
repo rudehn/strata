@@ -2,7 +2,7 @@
 import * as fc from "fast-check";
 import { applied, edge, id, node } from "./testFixtures.ts";
 import { applyBatch, emptyGraph } from "./index.ts";
-import type { Graph, Operation, PropertyValue } from "./index.ts";
+import type { Graph, GraphEdge, GraphNode, Operation, PropertyValue } from "./index.ts";
 
 // The pools are small so that a batch often meets the same thing again, including adding and removing it.
 const NODE_IDS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -34,9 +34,31 @@ const wish = fc.record({
 
 type Wish = typeof wish extends fc.Arbitrary<infer T> ? T : never;
 
+// A value for each field that can be set by itself. The types make sure that a new field gets one.
+const nodeValues = ({ word, third }: Wish) =>
+  ({
+    type: word,
+    name: word,
+    description: word,
+    x: third % 3,
+    y: third % 2 ? null : 1,
+    width: 100 + (third % 3),
+    height: 100 + (third % 2),
+  }) satisfies Record<Exclude<keyof GraphNode, "id" | "parentId" | "properties">, unknown>;
+const edgeValues = ({ word }: Wish) =>
+  ({ type: word, name: word }) satisfies Record<
+    Exclude<keyof GraphEdge, "id" | "sourceId" | "targetId" | "properties">,
+    unknown
+  >;
+
+/** A change to one of the fields, whichever the number picks. */
+const oneField = (values: Record<string, unknown>, n: number) =>
+  Object.fromEntries([Object.entries(values)[n % Object.keys(values).length]!]);
+
 const pick = <T>(items: T[], n: number): T | undefined => items[n % Math.max(items.length, 1)];
 
-function toOperation(graph: Graph, { op, first, second, third, word, key, value }: Wish): Operation | null {
+function toOperation(graph: Graph, wished: Wish): Operation | null {
+  const { op, first, second, third, word, key, value } = wished;
   const nodes = [...graph.nodes.keys()];
   const edges = [...graph.edges.keys()];
   const parentId = pick([null, ...nodes], second) ?? null;
@@ -53,7 +75,12 @@ function toOperation(graph: Graph, { op, first, second, third, word, key, value 
     }
     case "updateNode": {
       const target = pick(nodes, first);
-      const sets = [{ parentId }, { name: word }, { x: third % 3 }, { y: null, type: word }, { parentId, x: third % 2, y: 0 }];
+      const sets = [
+        { parentId },
+        oneField(nodeValues(wished), second),
+        { y: null, type: word },
+        { parentId, x: third % 2, y: 0 },
+      ];
       const set = sets[third % sets.length];
       return target === undefined ? null : { op, id: target, ...(set && { set }), properties: { [key]: value } };
     }
@@ -75,7 +102,7 @@ function toOperation(graph: Graph, { op, first, second, third, word, key, value 
       const target = pick(edges, first);
       const end = pick(nodes, second);
       if (target === undefined || end === undefined) return null;
-      const set = [{ sourceId: end }, { targetId: end }, { name: word }, { type: word }][third % 4];
+      const set = [{ sourceId: end }, { targetId: end }, oneField(edgeValues(wished), first)][third % 3];
       return { op, id: target, ...(set && { set }), properties: { [key]: value } };
     }
     case "removeEdge": {

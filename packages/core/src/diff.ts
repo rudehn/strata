@@ -1,4 +1,5 @@
 // What it takes to make one graph of another.
+import { MODEL_FIELDS } from "./schema.ts";
 import type { Graph, GraphEdge, GraphNode, Operation, PropertyPatch } from "./schema.ts";
 import { sameValue } from "./sameValue.ts";
 
@@ -44,7 +45,7 @@ function depthsIn(graph: Graph): (id: string) => number {
 /** The fewest operations that make `after` of `before`. */
 export function diffGraphs(before: Graph, after: Graph): Operation[] {
   const operations: Operation[] = [];
-  const model = (["name", "description"] as const).filter((field) => before[field] !== after[field]);
+  const model = MODEL_FIELDS.filter((field) => before[field] !== after[field]);
   if (model.length > 0) {
     operations.push({ op: "updateModel", set: Object.fromEntries(model.map((field) => [field, after[field]])) });
   }

@@ -92,13 +92,16 @@ function placeInLayer(
   let next = beside;
   let columnTop = beside.y;
   let inColumn = 0;
-  // The sizes that there is no room for anywhere, as under a card that covers everything.
-  const nowhere = new Set<string>();
+  // The sizes that there is no room for anywhere, as under a card that covers everything. None at least as wide and
+  // as high has room either.
+  const nowhere: { width: number; height: number }[] = [];
   const aside = (size: { width: number; height: number }) => {
-    const key = `${size.width} ${size.height}`;
-    const spot = nowhere.has(key) ? undefined : spots.nearest(next, size);
+    if (nowhere.some(({ width, height }) => size.width >= width && size.height >= height)) return next;
+    const spot = spots.nearest(next, size);
     if (!spot) {
-      nowhere.add(key);
+      // Where not even the smallest card has room, that settles every size at once.
+      const none = { width: 0, height: 0 };
+      nowhere.push(spots.nearest(next, none) ? size : none);
       return next;
     }
     // The next column starts level with this one, which may have had to go far to find room.

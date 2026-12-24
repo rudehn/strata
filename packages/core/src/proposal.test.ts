@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addEdge, addNode, applied, edge, id, node, quickest } from "./testFixtures.ts";
-import { BASELINE_LIMITS, emptyGraph, extendProposal, PROPOSAL_LIMIT, proposalSchema, proposalSummary, standingOf } from "./index.ts";
+import { BASELINE_LIMITS, EDGE_FIELDS, emptyGraph, extendProposal, MODEL_FIELDS, NODE_FIELDS, PROPOSAL_LIMIT, proposalSchema, proposalSummary, standingOf } from "./index.ts";
 import type { Graph, Operation, Proposal } from "./index.ts";
 
 const build = (...operations: Operation[]): Graph => applied(emptyGraph("Shop"), operations).graph;
@@ -187,6 +187,10 @@ describe("standingOf", () => {
     const standing = standingOf(current, made);
     expect(standing).toMatchObject({ state: "changed" });
     expect(standing.state === "changed" && [...standing.graph.nodes]).toEqual([]);
+    // What accepting applies.
+    expect(standing.state === "changed" && applied(current, standing.operations).graph).toEqual(
+      standing.state === "changed" && standing.graph,
+    );
     // And it can still be added to.
     expect(proposal(current, [addNode(4)], made).operations.map(({ op }) => op)).toEqual(["addNode", "removeNode"]);
   });
@@ -273,6 +277,17 @@ describe("a proposal as a browser sends it", () => {
       refused(sent(removal, { removed: { [key]: "x" } }));
     },
   );
+
+  it("is accepted with a key for every field there is", () => {
+    const fields = Object.fromEntries(
+      [
+        ...NODE_FIELDS.filter((field) => field !== "id").map((field) => `node:${id(2)}:${field}`),
+        ...EDGE_FIELDS.filter((field) => field !== "id").map((field) => `edge:${id(11)}:${field}`),
+        ...MODEL_FIELDS.map((field) => `model::${field}`),
+      ].map((key) => [key, "x"]),
+    );
+    expect(proposalSchema.safeParse(sent(renamed, { fields })).success).toBe(true);
+  });
 
   it("is accepted with every kind of key", () => {
     const made = proposal(shop, [
@@ -372,6 +387,20 @@ describe("a proposal for a large model", () => {
     expect(quickest(() => proposal(large, [remove(9000)], first))).toBeLessThan(200);
     expect(quickest(() => standingOf(large, first))).toBeLessThan(200);
     expect(standingOf(large, first).state).toBe("fits");
+  });
+
+  // 1,000 nodes each inside the one before, with 9,000 in the innermost: each removal has nearly all the others in it.
+  it("is judged within 200 ms with 1,000 removals each inside the next", { timeout: 20_000 }, () => {
+    const chain = Array.from({ length: 1000 }, (_, i) => addNode(i + 1, { parentId: i === 0 ? null : id(i) }));
+    const inside = Array.from({ length: 9000 }, (_, i) => addNode(1001 + i, { parentId: id(1000) }));
+    const edges = Array.from({ length: 20_000 }, (_, i) => addEdge(20_000 + i, (i % 10_000) + 1, ((i * 7) % 10_000) + 1));
+    const deep = build(...chain, ...inside, ...edges);
+    const removed = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`node:${id(i + 1)}`, "other"]));
+    const sent = proposalSchema.parse({ operations: [remove(1)], baseline: { fields: {}, removed } });
+
+    expect(quickest(() => standingOf(deep, sent))).toBeLessThan(200);
+    const standing = standingOf(deep, sent);
+    expect(standing.state === "changed" && standing.changes).toHaveLength(1000);
   });
 
   function node4(): Operation {

@@ -33,7 +33,8 @@ describe("a proposal, for any graph and any change", () => {
         expect(proposed).toEqual(change.graph);
         if (!proposal) return void expect(change.graph).toEqual(graph);
         expect(proposalSchema.parse(proposal)).toEqual(proposal);
-        expect(standingOf(graph, proposal)).toEqual({ state: "fits", graph: change.graph });
+        const standing = standingOf(graph, proposal);
+        expect(standing).toEqual({ state: "fits", graph: change.graph, operations: proposal.operations });
         const accepted = applied(graph, proposal.operations);
         const undo = planReversal(accepted.graph, accepted.effects);
         expect(undo.conflicts).toEqual([]);
@@ -54,7 +55,7 @@ describe("a proposal, for any graph and any change", () => {
 
         expect(both.graph).toEqual(two.graph);
         expect(once.graph).toEqual(two.graph);
-        if (both.proposal) expect(standingOf(graph, both.proposal)).toEqual({ state: "fits", graph: two.graph });
+        if (both.proposal) expect(standingOf(graph, both.proposal)).toMatchObject({ state: "fits", graph: two.graph });
       }),
       { numRuns: 1000 },
     );
@@ -69,6 +70,8 @@ describe("a proposal, for any graph and any change", () => {
 
         const standing = standingOf(current, proposal);
 
+        if (standing.state === "broken") return;
+        expect(applied(current, standing.operations).graph).toEqual(standing.graph);
         if (standing.state !== "fits") return;
         // What it takes away is what it would have taken away when it was made.
         const gone = (before: Graph, after: Graph) => ({

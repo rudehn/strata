@@ -129,6 +129,17 @@ describe("placeNodes", () => {
     expect(quickest(() => placeNodes(graph, many.map(id)))).toBeLessThan(200);
   });
 
+  it.each<[string, (i: number) => number]>([
+    ["wider", (i) => 100 + i],
+    ["narrower", (i) => 700 - i],
+  ])("is as quick where each of 499 nodes is %s than the last and there is no room", { timeout: 60_000 }, (_, width) => {
+    const many = Array.from({ length: 499 }, (_, i) => 100 + i);
+    const covering = addNode(1, { x: -1e300, y: -1e300, width: 1e308, height: 1e308 });
+    const graph = build(covering, ...many.map((n, i) => addNode(n, { ...unplaced, width: width(i) })));
+
+    expect(quickest(() => placeNodes(graph, many.map(id)))).toBeLessThan(200);
+  });
+
   it("keeps clear of a card a million across", () => {
     const graph = build(addNode(1, { x: 0, y: 0, width: 1_000_000, height: 1_000_000 }), isNew(2), addEdge(11, 1, 2));
     place(graph, [2]);

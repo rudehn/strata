@@ -3,11 +3,10 @@ import { z } from "zod";
 import { applyBatch } from "./apply.ts";
 import type { OperationError } from "./apply.ts";
 import { changesTo, diffGraphs } from "./diff.ts";
-import { fingerprint } from "./fingerprint.ts";
-import type { Marks } from "./fingerprint.ts";
+import { nodeMark, recordMark } from "./fingerprint.ts";
 import type { LayerId } from "./layers.ts";
 import { sameValue } from "./sameValue.ts";
-import { LIMITS, operationSchema } from "./schema.ts";
+import { EDGE_FIELDS, LIMITS, MODEL_FIELDS, NODE_FIELDS, operationSchema } from "./schema.ts";
 import type { Graph, GraphEdge, GraphNode, Operation } from "./schema.ts";
 
 export interface Proposal {
@@ -22,10 +21,11 @@ export const BASELINE_LIMITS = { fields: 50_000, removed: 1000 };
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const PROPERTY_FIELD = `properties\\..{1,${LIMITS.propertyKey}}`;
+const oneOf = (fields: readonly string[]) => fields.filter((field) => field !== "id").join("|");
 const FIELD_KEY = new RegExp(
-  `^(?:node:${ID}:(?:parentId|type|name|description|x|y|width|height|${PROPERTY_FIELD})` +
-    `|edge:${ID}:(?:sourceId|targetId|type|name|${PROPERTY_FIELD})` +
-    "|model::(?:name|description))$",
+  `^(?:node:${ID}:(?:${oneOf(NODE_FIELDS)}|${PROPERTY_FIELD})` +
+    `|edge:${ID}:(?:${oneOf(EDGE_FIELDS)}|${PROPERTY_FIELD})` +
+    `|model::(?:${oneOf(MODEL_FIELDS)}))$`,
   // A property's name can hold a line break.
   "s",
 );
@@ -153,10 +153,31 @@ function contentsOf(graph: Graph): Map<string, string[]> {
 }
 
 /**
- * The fingerprint of each of these things and of all that would go with it from this graph: what is in and on a
- * node, without what the operations move away first. All are made in one walk, as there may be very many.
+ * These nodes and all that is in them, but for what is moved away, each once and after everything in it. A loop
+ * rather than recursion, because nothing limits how deep a model goes.
  */
-function marksOf(graph: Graph, operations: Operation[], keys: readonly string[], marks: Marks): Map<string, string> {
+function inOutOrder(roots: string[], contents: Map<string, string[]>, moved: ReadonlySet<string>): string[] {
+  const order: string[] = [];
+  const seen = new Set<string>();
+  // A node is met twice: first to put what is in it on top of it, then, with that done, to list it.
+  const stack: { id: string; done: boolean }[] = roots.map((id) => ({ id, done: false }));
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    const { id, done } = next;
+    if (done) order.push(id);
+    if (done || seen.has(id)) continue;
+    seen.add(id);
+    stack.push({ id, done: true });
+    for (const child of contents.get(id) ?? []) if (!moved.has(child)) stack.push({ id: child, done: false });
+  }
+  return order;
+}
+
+/**
+ * The mark of each of these things and of all that would go with it from this graph: what is in and on a node,
+ * without what the operations move away first. A node's mark is made from those of its contents, so each node is
+ * gone through once, however many of the removals it is inside.
+ */
+function marksOf(graph: Graph, operations: Operation[], keys: readonly string[]): Map<string, string> {
   const moved = new Set<string>();
   const newEnds = new Map<string, { sourceId?: string; targetId?: string }>();
   for (const operation of operations) {
@@ -164,41 +185,41 @@ function marksOf(graph: Graph, operations: Operation[], keys: readonly string[],
     if (operation.op === "updateEdge" && operation.set) newEnds.set(operation.id, operation.set);
   }
 
-  const goingWith = new Map<string, (GraphNode | GraphEdge)[]>();
-  // For each node that goes, the removals it goes with: more than one where one has taken in another.
-  const removalsOf = new Map<string, string[]>();
-  let contents: Map<string, string[]> | undefined;
+  const found = new Map<string, string>();
+  const asked: { key: string; id: string }[] = [];
   for (const key of keys) {
     const { kind, id } = parts(key);
-    if (kind !== "node") {
-      goingWith.set(key, [graph.edges.get(id)!]);
-      continue;
-    }
-    contents ??= contentsOf(graph);
-    const nodes: GraphNode[] = [];
-    goingWith.set(key, nodes);
-    const inside = [id];
-    for (let at = 0; at < inside.length; at++) {
-      const each = inside[at]!;
-      nodes.push(graph.nodes.get(each)!);
-      const found = removalsOf.get(each);
-      if (found) found.push(key);
-      else removalsOf.set(each, [key]);
-      for (const child of contents.get(each) ?? []) if (!moved.has(child)) inside.push(child);
-    }
+    if (kind === "node") asked.push({ key, id });
+    else found.set(key, recordMark(graph.edges.get(id)!));
+  }
+  if (asked.length === 0) return found;
+
+  const contents = contentsOf(graph);
+  const order = inOutOrder(
+    asked.map(({ id }) => id),
+    contents,
+    moved,
+  );
+  // A connection goes if one of its ends is still on what goes once the operations have moved what they move.
+  const connections = new Map(order.map((id) => [id, [] as string[]]));
+  for (const edge of graph.edges.values()) {
+    const ends = newEnds.get(edge.id);
+    const [sourceId, targetId] = [ends?.sourceId ?? edge.sourceId, ends?.targetId ?? edge.targetId];
+    const source = connections.get(sourceId);
+    const target = sourceId === targetId ? undefined : connections.get(targetId);
+    if (!source && !target) continue;
+    const mark = recordMark(edge);
+    source?.push(mark);
+    target?.push(mark);
   }
 
-  // A connection goes if one of its ends is still on what goes once the operations have moved what they move.
-  if (removalsOf.size > 0) {
-    for (const edge of graph.edges.values()) {
-      const { sourceId = edge.sourceId, targetId = edge.targetId } = newEnds.get(edge.id) ?? {};
-      const source = removalsOf.get(sourceId);
-      const target = removalsOf.get(targetId);
-      for (const key of source ?? []) goingWith.get(key)!.push(edge);
-      for (const key of target ?? []) if (!source?.includes(key)) goingWith.get(key)!.push(edge);
-    }
+  const ofNode = new Map<string, string>();
+  for (const id of order) {
+    const inside = (contents.get(id) ?? []).filter((child) => !moved.has(child)).map((child) => ofNode.get(child)!);
+    ofNode.set(id, nodeMark(recordMark(graph.nodes.get(id)!), connections.get(id)!, inside));
   }
-  return new Map([...goingWith].map(([key, records]) => [key, fingerprint(records, marks)]));
+  for (const { key, id } of asked) found.set(key, ofNode.get(id)!);
+  return found;
 }
 
 /**
@@ -226,13 +247,12 @@ function baselineOf(
     const { kind, id, field } = parts(key);
     return valueIn(graph, kind, id, field);
   };
-  const marks: Marks = new Map();
-  const mark = marksOf(graph, operations, [...removed], marks);
+  const mark = marksOf(graph, operations, [...removed]);
   // Only one whose new mark is another needs the old operations asked about.
   const kept = [...removed].filter(
     (key) => earlier && Object.hasOwn(earlier.removed, key) && mark.get(key) !== earlier.removed[key],
   );
-  const markedBefore = marksOf(graph, proposal?.operations ?? [], kept, marks);
+  const markedBefore = marksOf(graph, proposal?.operations ?? [], kept);
   // What goes with a removal can differ now that there are other operations. So its mark is made anew, unless what
   // it was made of has changed since, which it then keeps on saying.
   const markOf = (key: string) => {
@@ -274,13 +294,15 @@ export function extendProposal(
   return { ok: true, proposal: { operations: all, baseline }, graph: result.graph };
 }
 
-/**
- * How a proposal stands. `graph` is what accepting it gives. To accept, apply diffGraphs from the current graph to
- * it: the proposal's own operations may no longer all apply as they are.
- */
+/** How a proposal stands to a graph. Accepting applies `operations` to that graph, which gives `graph`. */
 export type Standing =
-  | { state: "fits"; graph: Graph }
-  | { state: "changed"; graph: Graph; changes: { kind: Kind; id: string; name: string; field?: string }[] }
+  | { state: "fits"; graph: Graph; operations: Operation[] }
+  | {
+      state: "changed";
+      graph: Graph;
+      operations: Operation[];
+      changes: { kind: Kind; id: string; name: string; field?: string }[];
+    }
   | { state: "broken"; reason: string };
 
 /** Why a proposal no longer fits, for people. */
@@ -326,14 +348,13 @@ export function standingOf(graph: Graph, { operations, baseline }: Proposal): St
     const { kind, id } = parts(key);
     return kind !== "model" && !gone(kind, id);
   });
-  const mark = marksOf(graph, operations, removed, new Map());
+  const mark = marksOf(graph, operations, removed);
   for (const key of removed) {
     const { kind, id } = parts(key);
     if (mark.get(key) !== baseline.removed[key]) changes.push({ kind, id, name: nameOf(kind, id) });
   }
-  return changes.length === 0
-    ? { state: "fits", graph: result.graph }
-    : { state: "changed", graph: result.graph, changes };
+  const accepted = { graph: result.graph, operations: needed };
+  return changes.length === 0 ? { state: "fits", ...accepted } : { state: "changed", ...accepted, changes };
 }
 
 export interface Counts {
