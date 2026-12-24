@@ -918,7 +918,7 @@ test("edge names keep clear of the cards and of one another, and give the whole 
   ]);
   const names = page.locator(".strata-edge-name");
   await expect(names).toHaveCount(6);
-  
+
   const boxes = await Promise.all((await names.all()).map(box));
   const cards = await Promise.all((await page.locator(".react-flow__node").all()).map(box));
   const overlaps = (a: (typeof boxes)[0], b: (typeof boxes)[0]) =>

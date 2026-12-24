@@ -441,6 +441,49 @@ describe("a second row, for where a line really ends", () => {
   });
 });
 
+describe("a name the second row would cut", () => {
+  const pair = (gap: number) =>
+    new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(184 + gap, 0)],
+    ]);
+  const place = (gap: number, edge: Named) => placeLabels(pair(gap), [edge]).get("1")!;
+  const deep = (name: string): Named => ({ ...named("1", "a", "b", name), ends: "to Pad" });
+
+  it("is shown whole on two lines instead", () => {
+    // Longer than the widest label, so one row of it over the ends would be cut.
+    expect(place(250, deep("browses the whole catalogue daily"))).toMatchObject({ ends: false, lines: 2 });
+  });
+
+  it("has the second row under it where it would be cut without that too", () => {
+    expect(place(250, deep("x".repeat(40)))).toMatchObject({ ends: true, lines: 1 });
+  });
+});
+
+describe("a name of one or two letters", () => {
+  const nodes = new Map([
+    ["a", rect(0, 0)],
+    ["b", rect(434, 0)],
+  ]);
+
+  it.each(["q", "ab"])("has its label: %s", (name) => {
+    expect(placeLabels(nodes, [named("1", "a", "b", name)]).get("1")!.width).toBeGreaterThan(0);
+    expect(placeLabels(nodes, [typed("1", "a", "b", name)]).get("1")!.width).toBeGreaterThan(0);
+  });
+});
+
+describe("a line that only names where it ends", () => {
+  it("takes one row, as each end is cut on its own", () => {
+    const nodes = new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(274, 0)],
+    ]);
+    const small = { ...named("1", "a", "b", "to Rack server 12"), named: false, small: true };
+
+    expect(placeLabels(nodes, [small]).get("1")!.lines).toBe(1);
+  });
+});
+
 describe("a type that stands in for a name", () => {
   const type = "replication-protocol-stream";
   const pair = (gap: number) =>

@@ -98,9 +98,22 @@ const boxAt = (label: Label): Rect => ({
  * Lines a name is given in a box of this width. A second takes up what the first cannot, but only where no word is so
  * long that it would be broken in the middle.
  */
-function linesFor(name: string, width: number, small: boolean): 1 | 2 {
-  const fits = (text: string) => textWidth(text, small) + PADDING <= width;
+function linesFor(name: string, width: number): 1 | 2 {
+  const fits = (text: string) => textWidth(text) + PADDING <= width;
   return !fits(name) && name.includes(" ") && name.split(" ").every(fits) ? 2 : 1;
+}
+
+/** Whether all of a name shows in a box of this width, on one line or on the two it may take. */
+function wholeIn(name: string, width: number): boolean {
+  const fits = (text: string) => textWidth(text) + PADDING <= width;
+  let [lines, line] = [1, ""];
+  for (const word of name.split(" ")) {
+    const longer = line ? `${line} ${word}` : word;
+    if (fits(longer)) line = longer;
+    else if (fits(word)) [lines, line] = [lines + 1, word];
+    else return false;
+  }
+  return lines <= 2;
 }
 
 /** The widest a label of this height can be on a line without hiding where it comes from and goes to. */
@@ -247,25 +260,29 @@ function candidates({ edge, source, loops, path }: Line): Candidate[] {
     return [-1, 1].map((side) => ({ ...size, dx: dx * side, dy: dy * side }));
   };
 
+  const inline = Math.min(room(path.chord), full);
+  const beside = besideUpTo(widest);
   const on: Size[] = [];
   const off: Size[] = [];
-  if (ends) {
+  // Not where the second row would have a name cut that shows whole without it.
+  if (ends && (full <= WIDEST || !wholeIn(name, Math.max(inline, beside)))) {
     const width = Math.min(WIDEST, Math.max(full, textWidth(ends, true) + PADDING));
     const both = { width, lines: 1, ends: true, form: 0, spare: true } as const;
     if (room(path.chord, TWO_ROWS) >= width) on.push({ ...both, dx: 0, dy: 0 });
     if (besideUpTo(width) >= width) off.push(...bothSides(both));
   }
   const first = (width: number) => {
-    const lines = linesFor(name, width, small);
+    // Where a line ends is never wrapped: each of its two ends is cut on its own.
+    const lines = small ? 1 : linesFor(name, width);
     const form: Form = width < widest && lines === 1 ? 2 : 1;
     return { width, lines, ends: false, form, spare: type };
   };
-  const inline = Math.min(room(path.chord), full);
-  const beside = besideUpTo(widest);
-  if (inline >= NARROWEST) on.push({ ...first(inline), dx: 0, dy: 0 });
+  // A name of a letter or two is narrower than that, and all of it.
+  const narrowest = Math.min(NARROWEST, full);
+  if (inline >= narrowest) on.push({ ...first(inline), dx: 0, dy: 0 });
   // A shorter form of a long name may fit where the whole of it does not.
   if (inline > 96) on.push({ ...first(96), dx: 0, dy: 0 });
-  if (beside >= NARROWEST) off.push(...bothSides(first(beside)));
+  if (beside >= narrowest) off.push(...bothSides(first(beside)));
 
   // On the line, unless that would cut it short and beside it would cut less. Either is better than on top of
   // something.
@@ -523,7 +540,10 @@ export class Labeller {
     const box = boxAt(label);
     let covered = 0;
     for (const id of this.#nodeGrid.near(box)) covered += area(box, this.#boxes.get(id)!);
+    // What already costs too much needs no closer look.
+    if (covered * 100 >= limit) return covered * 100;
     for (const other of this.#labelGrid.near(box)) covered += area(box, boxAt(other.label!)) * ON_A_NAME;
+    if (covered * 100 >= limit) return covered * 100;
     const lines = this.#lineGrid.near(box);
     for (const { head, loop } of lines) covered += area(box, head) + (loop ? area(box, loop) : 0);
     // Hiding something is far worse than crossing a line.

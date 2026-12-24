@@ -130,6 +130,10 @@ describe("several connections drawn as one line", () => {
     expect(many("", "cable", "cable").main).toBe("cable ×2, no type");
   });
 
+  it("tell a type called no type apart from none, as the list of types does", () => {
+    expect(many("no type", "").main).toBe("“no type” (a type), no type");
+  });
+
   it("are a number when none has a type", () => {
     expect(many("", "", "", "", "", "", "")).toMatchObject({ main: "7 connections", named: true });
   });

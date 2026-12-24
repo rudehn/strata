@@ -3,6 +3,7 @@
 import type { Graph, GraphEdge, GraphNode, LayerLine } from "@strata/core";
 import { compareNames } from "../../lib/order.ts";
 import { nameOf } from "../actions.ts";
+import { typeName } from "../typeName.ts";
 
 export interface LineWords {
   /** "Cable", "wi-fi ×6, cable" or "7 connections"; "" when there is nothing to say. */
@@ -45,13 +46,13 @@ function oneOf({ name, type }: GraphEdge): Pick<LineWords, "main" | "named"> & {
 /** Connections counted by type, the most first, and in full. */
 function severalOf(edges: readonly GraphEdge[]): Pick<LineWords, "main" | "named"> & { whole: string; typed: boolean } {
   const counts = new Map<string, number>();
-  for (const { type } of edges) counts.set(type.trim(), (counts.get(type.trim()) ?? 0) + 1);
+  for (const { type } of edges) counts.set(type, (counts.get(type) ?? 0) + 1);
   if (counts.size === 1 && counts.has("")) {
     const main = `${edges.length} connections`;
     return { main, named: true, whole: main, typed: false };
   }
   const types = [...counts]
-    .map(([type, count]) => ({ name: type || "no type", count }))
+    .map(([type, count]) => ({ name: typeName(type, "no type"), count }))
     .sort((a, b) => b.count - a.count || compareNames(a.name, b.name));
   const each = types.map(({ name, count }) => (count > 1 ? `${apart(name)} ×${count}` : apart(name)));
   const rest = types.slice(TYPES).reduce((sum, { count }) => sum + count, 0);

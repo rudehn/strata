@@ -7,6 +7,7 @@ import type { ComponentProps } from "react";
 import { useStore } from "zustand";
 import { compareNames } from "../lib/order.ts";
 import { useEditor } from "./canvas/ui.ts";
+import { typeName } from "./typeName.ts";
 
 const NONE = "No type";
 
@@ -17,18 +18,6 @@ function countsOf(edges: ReadonlyMap<string, GraphEdge>): Map<string, number> {
   return counts;
 }
 
-/**
- * What a type is listed as. One with spaces at its ends is quoted, or it would look like its twin without them. One
- * that would read as having none, or as nothing at all, is also marked as a type.
- */
-function labelOf(type: string): string {
-  if (type === "") return NONE;
-  const text = type.trim();
-  const quoted = `“${type}”`;
-  if (text === "" || text.toLowerCase() === NONE.toLowerCase()) return `${quoted} (a type)`;
-  return text === type ? type : quoted;
-}
-
 function Type({ type, count }: { type: string; count: number }) {
   const { hidden } = useEditor();
   const shown = useStore(hidden, (state) => !state.types.has(type));
@@ -37,7 +26,7 @@ function Type({ type, count }: { type: string; count: number }) {
     // Having no type is not one of the types, and is set apart from them.
     <li className={type === "" ? "flex items-center gap-3 not-first:mt-1 not-first:border-t not-first:border-border not-first:pt-1" : "flex items-center gap-3"}>
       <Checkbox
-        label={labelOf(type)}
+        label={typeName(type, NONE)}
         checked={shown}
         aria-describedby={counted}
         onCheckedChange={(checked) => (checked ? hidden.getState().show(type) : hidden.getState().hide(type))}
