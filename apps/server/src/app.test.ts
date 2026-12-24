@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { serve } from "@hono/node-server";
 import type { ChangeResponse, ModelDocument, ModelSummary } from "@strata/core";
-import { addNode, id, node } from "@strata/core/testFixtures";
+import { addNode, edge, id, node } from "@strata/core/testFixtures";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { sql } from "kysely";
@@ -326,6 +326,18 @@ describe("models", () => {
 });
 
 describe("POST /api/models/:id/changes", () => {
+  it("saves a connection sent without a color or a pattern as automatic", async () => {
+    const model = await create();
+    // As a tab opened before the update sends it.
+    const { color, pattern, ...older } = edge(3, 1, 2);
+    const operations = [addNode(1), addNode(2), { op: "addEdge", edge: older }];
+
+    const response = await post(`/api/models/${model.id}/changes`, changeRequest({ operations }));
+
+    expect(response.status).toBe(200);
+    expect((await read(model.id)).edges).toStrictEqual([{ ...older, color, pattern }]);
+  });
+
   it("applies a batch and answers with the new revision and what it did", async () => {
     const model = await create();
 

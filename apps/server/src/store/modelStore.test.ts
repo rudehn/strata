@@ -303,6 +303,49 @@ describe("models", () => {
     });
   });
 
+  it("keep the color and pattern of each connection when saved and duplicated", async () => {
+    const model = await create();
+    await change(model, [addNode(1), addNode(2), addEdge(3, 1, 2), addEdge(4, 2, 1, { color: "red" })]);
+    await change(model, [{ op: "updateEdge", id: id(3), set: { color: "teal", pattern: "dash-dot" } }]);
+
+    const copy = await store.duplicate(model, "Copy");
+
+    const looks = async (of: string) =>
+      (await read(of)).edges.map(({ color, pattern }) => `${color} ${pattern}`).sort();
+    expect(await looks(model)).toEqual(["red null", "teal dash-dot"]);
+    expect(await looks(copy!.id)).toEqual(["red null", "teal dash-dot"]);
+
+    await change(model, [{ op: "updateEdge", id: id(3), set: { color: null, pattern: null } }]);
+    expect(await looks(model)).toEqual(["null null", "red null"]);
+  });
+
+  it("keep a color through the statement the server before this one saves with", async () => {
+    const model = await create();
+    await change(model, [addNode(1), addNode(2), addEdge(3, 1, 2, { color: "red", pattern: "dotted" })]);
+    const rows = [{ model_id: model, id: id(3), source_id: id(1), target_id: id(2), type: "", name: "Old", properties: {} }];
+
+    await sql`
+      insert into edges select * from jsonb_populate_recordset(null::edges, ${JSON.stringify(rows)}::jsonb)
+      on conflict (model_id, id) do update set
+        source_id = excluded.source_id, target_id = excluded.target_id, type = excluded.type,
+        name = excluded.name, properties = excluded.properties
+    `.execute(db);
+
+    // Read by a new store, as this one holds the graph as it saved it.
+    const stored = await new ModelStore(db).get(model);
+    expect(stored?.document.edges).toEqual([edge(3, 1, 2, { name: "Old", color: "red", pattern: "dotted" })]);
+  });
+
+  it("read a color or a pattern that a later version saved as automatic", async () => {
+    const model = await create();
+    await change(model, [addNode(1), addNode(2), addEdge(3, 1, 2)]);
+    await sql`update edges set color = 'turquoise', pattern = 'wavy'`.execute(db);
+
+    const stored = await new ModelStore(db).get(model);
+
+    expect(stored?.document.edges).toEqual([edge(3, 1, 2)]);
+  });
+
   it("are duplicated with new ids, the same shape and no history", async () => {
     const model = (await store.create({ name: "Shop", description: "Original" })).id;
     await change(model, [

@@ -12,11 +12,14 @@ const look = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event(
 const at = (model: string, node?: string) => new RegExp(`/models/${model}${node ? `/${node}` : ""}$`);
 const box = async (locator: ReturnType<typeof card>) => (await locator.boundingBox())!;
 
+/** Renames the Router, and closes the panel, which would otherwise leave the Backup beyond the canvas's edge. */
 async function renameRouter(page: Page): Promise<void> {
   await card(page, "Router").click();
   await page.keyboard.press("Enter");
   await nameField(page).fill("Modem");
   await nameField(page).press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("complementary")).toHaveCount(0);
 }
 
 test.describe("a message's button, pressed from another layer", () => {
@@ -113,17 +116,24 @@ async function panTo(page: Page, name: string, x: number): Promise<{ x: number; 
 }
 
 test.describe("the panel's arrival", () => {
-  // From the edge of where the panel will stand.
-  for (const offset of [-120, -40, -8, 8, 60]) {
-    test(`a double-click opens a node ${offset} px from the panel's edge`, async ({ page, seed }) => {
+  // From the edge of where the panel will stand. The last is as slow as a double-click may be where the system allows the
+  // usual half a second.
+  for (const [offset, gap] of [[-120, 250], [-40, 250], [-8, 250], [8, 250], [60, 250], [60, 490]] as const) {
+    test(`a double-click ${gap} ms apart opens a node ${offset} px from the panel's edge`, async ({ page, seed }) => {
       const id = randomUUID();
+      // The page's time is the test's to move on: a busy machine can take longer between two clicks than the panel waits
+      // for the second one, and it would then be the panel that was clicked.
+      await page.clock.install();
       const model = await openRack(page, seed, undefined, [node(id, "Printer", 0, 0)]);
       const point = await panTo(page, "Printer", page.viewportSize()!.width - 320 + offset);
 
+      await page.clock.pauseAt(Date.now() + 60_000);
       await page.mouse.click(point.x, point.y);
-      await page.waitForTimeout(250);
+      await expect(card(page, "Printer")).toHaveClass(/selected/);
+      await page.clock.runFor(gap);
       await page.mouse.down({ clickCount: 2 });
       await page.mouse.up({ clickCount: 2 });
+      await page.clock.resume();
 
       await expect(page).toHaveURL(at(model, id));
     });

@@ -5,6 +5,7 @@ export type * from "./geometry.ts";
 export { Grid, overlaps } from "./grid.ts";
 export { deletionImpact } from "./impact.ts";
 export * from "./layers.ts";
+export * from "./looks.ts";
 export { placeNodes } from "./placing.ts";
 export { placesOf, positionOf, SNAP, snap } from "./places.ts";
 export * from "./proposal.ts";

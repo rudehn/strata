@@ -9,8 +9,9 @@ import { afterPress, lastPress } from "../press.ts";
 // The panel's width, where it stands beside the canvas.
 const WIDTH = 320;
 const PHONE = "(max-width: 40rem)";
-// Longer than a double click or double tap takes.
-const SECOND_CLICK = 450;
+// As long as a double click or double tap may take where the system allows the usual half a second. It is counted from
+// the first one lifting, so a second that comes down within that of the first coming down is always in time.
+const SECOND_CLICK = 500;
 const MARGIN = 16;
 
 const canvas = () => document.querySelector<HTMLElement>("[data-canvas]");

@@ -52,7 +52,7 @@ export function connect(store: EditorStore, sourceId: string, targetId: string):
   const { graph, edit } = store.getState();
   const [source, target] = [graph.nodes.get(sourceId), graph.nodes.get(targetId)];
   if (!source || !target) return undefined;
-  const edge = { id: randomId(), sourceId, targetId, type: "", name: "", properties: {} };
+  const edge = { id: randomId(), sourceId, targetId, type: "", name: "", color: null, pattern: null, properties: {} };
   return edit(`Connect ${nameOf(source)} to ${nameOf(target)}`, [{ op: "addEdge", edge }]) ? undefined : edge.id;
 }
 

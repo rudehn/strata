@@ -7,7 +7,7 @@ import { card, combined, connection, ID, node, openRack, RACK } from "./rack.ts"
 
 const typed = (sourceId: string, targetId: string, type: string, name = ""): Operation => ({
   op: "addEdge",
-  edge: { id: randomUUID(), sourceId, targetId, type, name, properties: {} },
+  edge: { id: randomUUID(), sourceId, targetId, type, name, color: null, pattern: null, properties: {} },
 });
 
 // The rack's five connections have no type. These add two that are cabling and one that is power, at the top and

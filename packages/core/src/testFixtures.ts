@@ -28,7 +28,7 @@ export function node(n: number, fields: Partial<GraphNode> = {}): GraphNode {
 }
 
 export function edge(n: number, source: number, target: number, fields: Partial<GraphEdge> = {}): GraphEdge {
-  return { id: id(n), sourceId: id(source), targetId: id(target), type: "", name: "", properties: {}, ...fields };
+  return { id: id(n), sourceId: id(source), targetId: id(target), type: "", name: "", color: null, pattern: null, properties: {}, ...fields };
 }
 
 export const addNode = (n: number, fields?: Partial<GraphNode>): Operation => ({ op: "addNode", node: node(n, fields) });

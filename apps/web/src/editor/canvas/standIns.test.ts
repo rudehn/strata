@@ -8,7 +8,7 @@ const node = (id: string, parentId: string | null = null): GraphNode => ({
   id, parentId, type: "", name: id, description: "", properties: {}, x: 0, y: 0, width: 184, height: 64,
 });
 const edge = (sourceId: string, targetId: string): GraphEdge => ({
-  id: `${sourceId}-${targetId}`, sourceId, targetId, type: "", name: "", properties: {},
+  id: `${sourceId}-${targetId}`, sourceId, targetId, type: "", name: "", color: null, pattern: null, properties: {},
 });
 const graphOf = (nodes: GraphNode[], edges: GraphEdge[]): Graph => ({
   name: "Shop",

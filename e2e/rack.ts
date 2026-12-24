@@ -25,7 +25,7 @@ export const node = (id: string, name: string, x: number | null, y: number | nul
 
 export const edge = (sourceId: string, targetId: string, name = ""): Operation => ({
   op: "addEdge",
-  edge: { id: randomUUID(), sourceId, targetId, type: "", name, properties: {} },
+  edge: { id: randomUUID(), sourceId, targetId, type: "", name, color: null, pattern: null, properties: {} },
 });
 
 /**

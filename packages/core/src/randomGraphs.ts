@@ -2,7 +2,7 @@
 import * as fc from "fast-check";
 import { applied, edge, id, node } from "./testFixtures.ts";
 import { applyBatch, emptyGraph } from "./index.ts";
-import type { Graph, GraphEdge, GraphNode, Operation, PropertyValue } from "./index.ts";
+import type { EdgeColor, EdgePattern, Graph, GraphEdge, GraphNode, Operation, PropertyValue } from "./index.ts";
 
 // The pools are small so that a batch often meets the same thing again, including adding and removing it.
 const NODE_IDS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -45,8 +45,16 @@ const nodeValues = ({ word, third }: Wish) =>
     width: 100 + (third % 3),
     height: 100 + (third % 2),
   }) satisfies Record<Exclude<keyof GraphNode, "id" | "parentId" | "properties">, unknown>;
-const edgeValues = ({ word }: Wish) =>
-  ({ type: word, name: word }) satisfies Record<
+// Few, so that a batch often sets what is already there, and back again.
+const COLORS: (EdgeColor | null)[] = [null, "teal", "red"];
+const PATTERNS: (EdgePattern | null)[] = [null, "solid", "dotted"];
+const edgeValues = ({ word, second, third }: Wish) =>
+  ({
+    type: word,
+    name: word,
+    color: COLORS[(second + third) % COLORS.length]!,
+    pattern: PATTERNS[third % PATTERNS.length]!,
+  }) satisfies Record<
     Exclude<keyof GraphEdge, "id" | "sourceId" | "targetId" | "properties">,
     unknown
   >;
@@ -96,7 +104,7 @@ function toOperation(graph: Graph, wished: Wish): Operation | null {
       const source = pick(nodes, second);
       const target = pick(nodes, third);
       if (free === undefined || source === undefined || target === undefined) return null;
-      return { op, edge: { ...edge(free, 1, 1, { name: word, properties }), sourceId: source, targetId: target } };
+      return { op, edge: { ...edge(free, 1, 1, { ...edgeValues(wished), properties }), sourceId: source, targetId: target } };
     }
     case "updateEdge": {
       const target = pick(edges, first);

@@ -28,7 +28,7 @@ const node = (id: string, name: string, properties: Properties = {}): Operation 
 });
 const edge = (id: string, sourceId: string, targetId: string, name: string): Operation => ({
   op: "addEdge",
-  edge: { id, sourceId, targetId, type: "", name, properties: {} } satisfies GraphEdge,
+  edge: { id, sourceId, targetId, type: "", name, color: null, pattern: null, properties: {} } satisfies GraphEdge,
 });
 
 let server: ReturnType<typeof modelServer>;

@@ -72,6 +72,8 @@ export function seeded(nodes: number, edges: number, layer = nodes): Operation[]
         targetId: idOf("node", target),
         type: "",
         name: next() < 2 / 3 ? pick(VERBS) : "",
+        color: null,
+        pattern: null,
         properties: {},
       },
     });
