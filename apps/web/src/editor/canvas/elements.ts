@@ -30,9 +30,16 @@ export type LineEdge = Edge<LineData, "line">;
 
 /** Where each node of the layer is when nothing is being moved. */
 export function boxesOf(nodes: readonly GraphNode[], places: ReadonlyMap<string, Point>): Map<string, Rect> {
-  return new Map(
-    nodes.map((node) => [node.id, { ...positionOf(node, places), width: node.width, height: node.height }]),
-  );
+  return new Map(nodes.map((node) => [node.id, boxOf(node, positionOf(node, places))]));
+}
+
+// The same object for a node where it was, which is what lines and names are kept by.
+const boxed = new WeakMap<GraphNode, Rect>();
+
+function boxOf(node: GraphNode, { x, y }: Point): Rect {
+  let box = boxed.get(node);
+  if (box?.x !== x || box.y !== y) boxed.set(node, (box = { x, y, width: node.width, height: node.height }));
+  return box;
 }
 
 const HANDLE = 10;
@@ -163,12 +170,43 @@ function offsetsOf(lines: LayerView["lines"]): Map<string, number> {
   return offsets;
 }
 
-// Kept until a node changes, so that selecting does not count every line's connections again.
-const texts = new WeakMap<LayerLine, { nodes: Graph["nodes"]; text: LineText }>();
+// What lines say goes by what nodes are called and what they are in, which moving one leaves as it was.
+let named: { nodes: Graph["nodes"]; same: object } | undefined;
 
-function textOf(graph: Graph, line: LayerLine): LineText {
-  let kept = texts.get(line);
-  if (kept?.nodes !== graph.nodes) texts.set(line, (kept = { nodes: graph.nodes, text: lineText(graph, line) }));
+/** The same object for as long as no node there was is called or kept otherwise. */
+function namesOf(nodes: Graph["nodes"]): object {
+  if (named?.nodes === nodes) return named.same;
+  const before = named?.nodes;
+  let same = before !== undefined;
+  if (before) {
+    for (const [id, node] of nodes) {
+      const was = before.get(id);
+      if (was && was !== node && (was.name !== node.name || was.type !== node.type || was.parentId !== node.parentId)) {
+        same = false;
+        break;
+      }
+    }
+  }
+  named = { nodes, same: same ? named!.same : {} };
+  return named.same;
+}
+
+// Kept by a line's first edge, as the lines themselves are made anew with every node that comes or goes.
+const texts = new WeakMap<GraphEdge, { names: object; line: LayerLine; text: LineText }>();
+
+const sameLine = (a: LayerLine, b: LayerLine) =>
+  a === b ||
+  (a.sourceId === b.sourceId &&
+    a.targetId === b.targetId &&
+    a.edges.length === b.edges.length &&
+    a.edges.every((edge, i) => edge === b.edges[i]));
+
+function textOf(graph: Graph, names: object, line: LayerLine): LineText {
+  const [first] = line.edges as [GraphEdge, ...GraphEdge[]];
+  let kept = texts.get(first);
+  if (kept?.names !== names || !sameLine(kept.line, line)) {
+    texts.set(first, (kept = { names, line, text: lineText(graph, line) }));
+  }
   return kept.text;
 }
 
@@ -185,12 +223,26 @@ const saysTheSame = (a: LineData, b: LineText) =>
 export const isSelected = ({ edges }: LayerLine, selection: Selection) =>
   edges.every(({ id }) => selection.edges.has(id));
 
+let drawn: { lines: LayerView["lines"]; names: object; selected: Selection["edges"]; edges: LineEdge[] } | undefined;
+
+/** The same array while no line, nothing it says and no line's being selected has changed. */
 export function linesOf(graph: Graph, view: LayerView, selection: Selection): LineEdge[] {
+  const names = namesOf(graph.nodes);
+  const selected = selection.edges;
+  // No connection selected is the same however often it is said.
+  const picked = drawn && (drawn.selected === selected || (drawn.selected.size === 0 && selected.size === 0));
+  if (drawn?.lines !== view.lines || drawn.names !== names || !picked) {
+    drawn = { lines: view.lines, names, selected, edges: makeLines(graph, names, view, selection) };
+  }
+  return drawn.edges;
+}
+
+function makeLines(graph: Graph, names: object, view: LayerView, selection: Selection): LineEdge[] {
   const offsets = offsetsOf(view.lines);
   return view.lines.map((line) => {
     const { id, sourceId, targetId, edges } = line;
     const [first] = edges as [GraphEdge, ...GraphEdge[]];
-    const text = textOf(graph, line);
+    const text = textOf(graph, names, line);
     const offset = offsets.get(id)!;
     const selected = isSelected(line, selection);
     const last = lines.get(first);
