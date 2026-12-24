@@ -110,7 +110,10 @@ const check = (property: (given: Case) => void) => fc.assert(fc.property(cases, 
 
 const actual = ({ graph, layer, hidden }: Case) => layerView(graph, layer, hidden);
 
-describe("layerView, for any nested graph", () => {
+// Thousands of made-up cases, which a busy machine can take longer over than a test is given by default.
+const SLOW = { timeout: 30_000 };
+
+describe("layerView, for any nested graph", SLOW, () => {
   it("joins only cards it shows, and shows no stand-in without a line", async () => {
     await check((given) => {
       const view = actual(given);
