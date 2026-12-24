@@ -11,6 +11,13 @@ export type Change = ((conversation: Conversation) => Conversation) & {
   replaces?: string;
   /** The id of the turn that this change begins. */
   begins?: string;
+  /**
+   * It gives back the very conversation it was given when that has moved on from what it was made for. The person is
+   * then told, as they asked for it.
+   */
+  conditional?: boolean;
+  /** The message that goes back to the field when the change does not happen and the record does not have it. */
+  returns?: { id: string; text: string };
 };
 
 /** Does `change` only while this turn is the running one: another tab may have ended it, or begun its own. */
@@ -20,31 +27,41 @@ const during =
     conversation.turn?.id === turnId && conversation.turn.running ? change(conversation) : conversation;
 
 const roleOf = (entry: Kept | undefined) => (entry?.raw as { role?: string } | undefined)?.role;
-const idOf = (entry: Kept | undefined) => (entry?.raw as { id?: string } | undefined)?.id;
+export const idOf = (entry: Kept | undefined) => (entry?.raw as { id?: string } | undefined)?.id;
+
+/** The id of the message that was asked last, whether or not it has its answer. */
+export const lastAsked = (entries: Kept[]) => idOf(entries.findLast((entry) => roleOf(entry) === "user"));
 
 const withLast = (entries: Kept[], change: (last: Kept) => Kept): Kept[] =>
   entries.length === 0 ? entries : [...entries.slice(0, -1), change(entries.at(-1)!)];
 
-/** A new message of the person's, which takes the first `told` pieces of news with it. */
-export const begin = (message: Kept, told: number, turnId: string): Change =>
+/**
+ * A new message of the person's, which takes the first `told` pieces of news with it. It was written after the message
+ * with the id `after`, and does not begin once anything else has been said, or while another turn runs.
+ */
+export const begin = (message: Kept, told: number, turnId: string, after?: string): Change =>
   Object.assign(
-    (conversation: Conversation): Conversation => ({
-      ...conversation,
-      entries: [...conversation.entries, message],
-      news: conversation.news.slice(told),
-      turn: { id: turnId, before: conversation.proposal, changed: false, running: true },
-    }),
-    { begins: turnId },
+    (conversation: Conversation): Conversation => {
+      if (conversation.turn?.running || idOf(conversation.entries.at(-1)) !== after) return conversation;
+      return {
+        ...conversation,
+        entries: [...conversation.entries, message],
+        news: conversation.news.slice(told),
+        turn: { id: turnId, before: conversation.proposal, changed: false, running: true },
+      };
+    },
+    { begins: turnId, conditional: true },
   );
 
 /**
  * The broken answer goes, and what it did to the proposal, to be asked for once more. What became of things after it is
  * kept. Once the proposal has been accepted or discarded there is no turn, and it stays as it is.
  */
-export const again = (startedAt: number, turnId: string): Change =>
+export const again = (startedAt: number, turnId: string, messageId: string): Change =>
   Object.assign(
     (conversation: Conversation): Conversation => {
       const { turn, proposal, entries } = conversation;
+      if (turn?.running || lastAsked(entries) !== messageId) return conversation;
       const answer = roleOf(entries.at(-1)) === "assistant" ? entries.at(-1) : undefined;
       const before = turn?.changed ? turn.before : proposal;
       return {
@@ -59,7 +76,7 @@ export const again = (startedAt: number, turnId: string): Change =>
         turn: { id: turnId, before, changed: false, running: true },
       };
     },
-    { begins: turnId },
+    { begins: turnId, conditional: true },
   );
 
 /** The answer as far as it has come. */

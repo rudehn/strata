@@ -131,6 +131,8 @@ const POLL = 1000;
 export interface Hold {
   /** Keeps a lease from running out, also for a page whose timers are slowed or have slept. */
   renew(): void;
+  /** Whether it has not gone to another meanwhile, as a lease that ran out may have. */
+  isOwn(): Promise<boolean>;
   release(): Promise<void>;
 }
 
@@ -154,6 +156,7 @@ async function holdLock(manager: LockManager, modelId: string): Promise<Hold | n
   if (!granted) return null;
   return {
     renew() {},
+    isOwn: () => Promise.resolve(true),
     async release() {
       free();
       await held;
@@ -172,7 +175,7 @@ async function holdLease(modelId: string, owner: string): Promise<Hold | null> {
     });
   } catch {
     // Without storage there is nothing that another tab could share, or take twice.
-    return { renew() {}, release: () => Promise.resolve() };
+    return { renew() {}, isOwn: () => Promise.resolve(true), release: () => Promise.resolve() };
   }
   if (!taken) return null;
   let renewed = Date.now();
@@ -187,6 +190,11 @@ async function holdLease(modelId: string, owner: string): Promise<Hold | null> {
   const renewing = setInterval(renew, RENEW);
   return {
     renew,
+    isOwn: () =>
+      read(modelId).then(
+        (stored) => stored?.lease?.owner === owner,
+        () => true,
+      ),
     async release() {
       clearInterval(renewing);
       await update(modelId, (stored) => {

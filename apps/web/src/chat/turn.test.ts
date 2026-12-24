@@ -45,7 +45,7 @@ describe("a turn taken over", () => {
 
     expect(turn.takenOver(conversation, own)).toBe(false);
     expect(turn.takenOver(turn.brokeOff("t", "cut-off")(conversation), own)).toBe(true);
-    expect(turn.takenOver(turn.again(5, "u")(turn.brokeOff("t", "cut-off")(conversation)), own)).toBe(true);
+    expect(turn.takenOver(turn.again(5, "u", "u1")(turn.brokeOff("t", "cut-off")(conversation)), own)).toBe(true);
     expect(turn.takenOver(emptyConversation(), own)).toBe(true);
   });
 
@@ -62,7 +62,7 @@ describe("trying again", () => {
     conversation = turn.brokeOff("t", "cut-off", 2)(conversation);
     conversation = turn.aftermath(conversation.id, { what: "accepted" })(conversation);
 
-    const next = turn.again(9, "u")(conversation);
+    const next = turn.again(9, "u", "u1")(conversation);
 
     expect(next.entries).toEqual([{ raw: person("u1").raw, startedAt: 9, events: [{ what: "accepted" }] }]);
   });
@@ -86,5 +86,28 @@ describe("settling a proposal", () => {
     const next = turn.settled(conversation.id, "accepted", open("Before").proposal)(conversation);
 
     expect(next.turn).toEqual({ id: "t", before: null, changed: false, running: true });
+  });
+});
+
+describe("beginning a turn on a record that has moved on", () => {
+  it("does not start over a running turn", () => {
+    const running = asked();
+
+    expect(turn.begin(person("u2"), 0, "u", "u1")(running)).toBe(running);
+    expect(turn.again(9, "u", "u1")(running)).toBe(running);
+  });
+
+  it("does not start after another message than it was made after", () => {
+    const over = turn.finished("t", 2)(asked());
+
+    expect(turn.begin(person("u2"), 0, "u")(over)).toBe(over);
+    expect(turn.begin(person("u2"), 0, "u", "u1")(over).entries).toHaveLength(2);
+  });
+
+  it("does not try again a message that is no longer the last asked", () => {
+    const over = turn.brokeOff("t", "cut-off")(asked());
+    const next = turn.finished("v", 3)(turn.begin(person("u2"), 0, "v", "u1")(over));
+
+    expect(turn.again(9, "u", "u1")(next)).toBe(next);
   });
 });

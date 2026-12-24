@@ -26,9 +26,10 @@ export interface Said extends Omit<Kept, "raw"> {
  * Why what was last asked for was not done. A message held back: edits cannot be saved for now ("held"), or one was lost
  * ("lost"), or another tab is busy ("elsewhere", also for accepting and starting anew). A proposal not accepted: the
  * model could not be read ("unreachable"), has changed what it sets ("changed") or no longer takes it ("broken"), or
- * another tab has meanwhile put another in its place or settled it ("replaced").
+ * another tab has meanwhile put another in its place or settled it ("replaced", also for discarding and trying again),
+ * or the model has been deleted ("gone").
  */
-export type NotDone = "held" | "lost" | "elsewhere" | "unreachable" | "changed" | "broken" | "replaced";
+export type NotDone = "held" | "lost" | "elsewhere" | "unreachable" | "changed" | "broken" | "replaced" | "gone";
 
 export interface ChatState {
   /** Cleared by the next action. A server's refusal of an accepted change is in the messages' events. */
@@ -133,7 +134,38 @@ export function createChat(modelId: string, editor: EditorStore) {
     });
   }
 
-  const changed = (changes: Change[], to: Conversation) => changes.reduce((each, change) => change(each), to);
+  /** Does these to a record, and tells which of them found that it had moved on. */
+  function replay(changes: Change[], to: Conversation) {
+    const refused: Change[] = [];
+    for (const change of changes) {
+      const next = change(to);
+      if (change.conditional && next === to) refused.push(change);
+      to = next;
+    }
+    return { to, refused };
+  }
+
+  /** Gives up what the record, `to`, has no room for any more, losing none of the person's text. */
+  function drop(refused: Change[], to: Conversation): void {
+    if (refused.length === 0) return;
+    unwritten = unwritten.filter((change) => !refused.includes(change));
+    const texts = refused.flatMap(({ returns }) =>
+      returns && !to.entries.some((entry) => turn.idOf(entry) === returns.id) ? [returns.text] : [],
+    );
+    if (texts.length > 0) giveBack(texts.join("\n\n"));
+    refuse(refused.some(({ begins }) => begins) ? "elsewhere" : "replaced");
+    const own = answering;
+    if (own && refused.some(({ begins }) => begins === own.turn)) {
+      own.stop.abort();
+      answering = undefined;
+    }
+  }
+
+  /** Puts text back into the field, before what has been typed meanwhile, so that neither is lost. */
+  function giveBack(text: string): void {
+    const typed = store.getState().draft;
+    store.setState({ draft: typed === "" ? text : `${text}\n\n${typed}` });
+  }
 
   /** Whether the record shows that another tab has taken this turn over. */
   const lost = (own: NonNullable<typeof answering>, stored: Conversation) =>
@@ -158,15 +190,20 @@ export function createChat(modelId: string, editor: EditorStore) {
       const changes = [...unwritten];
       if (changes.length === 0) return;
       let takenOver = false;
+      let done: ReturnType<typeof replay> | undefined;
       try {
         await conversations.update(modelId, (stored) => {
           takenOver = !!own && !!stored && lost(own, stored);
-          return changed(changes, stored ?? unwrittenBase!);
+          done = replay(changes, stored ?? unwrittenBase!);
+          return done.to;
         });
         unwritten = unwritten.filter((each) => !changes.includes(each));
         if (unwritten.length === 0) unwrittenBase = undefined;
         notKept = false;
         announce();
+        drop(done!.refused, done!.to);
+        // What is on screen had it done: the record says otherwise.
+        if (done!.refused.length > 0) void reload();
       } catch {
         notKept = true;
       }
@@ -194,7 +231,8 @@ export function createChat(modelId: string, editor: EditorStore) {
     try {
       const stored = await conversations.read(modelId);
       if (stored && at === writes) {
-        const next = changed(unwritten, stored);
+        const { to: next, refused } = replay(unwritten, stored);
+        drop(refused, next);
         // The same proposal stays the same object, so that nothing draws it again.
         if (same(next.proposal, conversation.proposal)) next.proposal = conversation.proposal;
         conversation = next;
@@ -397,19 +435,20 @@ export function createChat(modelId: string, editor: EditorStore) {
       await alone("sending", async (hold) => {
         const outcome = await saved();
         if (outcome !== "saved") return void (outcome !== "stopped" && refuse(outcome));
-        const { news } = conversation;
+        // The wait may have been long enough for the lease to run out, and another to have taken it.
+        if (!(await hold.isOwn())) return refuse("elsewhere");
+        if (stop.signal.aborted) return;
+        const { news, entries } = conversation;
         const { raw } = userMessage(id, text, noteFor(note, news));
         const turnId = randomId();
         went = true;
         preview = undefined;
-        await ask(turnId, turn.begin({ raw, startedAt }, news.length, turnId), stop, hold);
+        const change = turn.begin({ raw, startedAt }, news.length, turnId, turn.idOf(entries.at(-1)));
+        if (fromField) change.returns = { id, text };
+        await ask(turnId, change, stop, hold);
       });
     } finally {
-      if (!went && fromField) {
-        // Before what has been typed meanwhile, so that neither is lost.
-        const typed = store.getState().draft;
-        store.setState({ draft: typed === "" ? text : `${text}\n\n${typed}` });
-      }
+      if (!went && fromField) giveBack(text);
     }
   }
 
@@ -439,16 +478,22 @@ export function createChat(modelId: string, editor: EditorStore) {
       const stop = (stopping = new AbortController());
       const startedAt = Date.now();
       const turnId = randomId();
+      const messageId = turn.lastAsked(conversation.entries)!;
       // Shown at once as it will be, though nothing is given up until it can be asked for.
-      preview = turn.again(startedAt, turnId);
+      preview = turn.again(startedAt, turnId, messageId);
       const saved = saving(stop.signal);
       store.setState({ notDone: null });
       await alone("sending", async (hold) => {
-        if (!conversation.entries.at(-1)?.broken) return;
+        const stillBroken = () =>
+          !!conversation.entries.at(-1)?.broken && turn.lastAsked(conversation.entries) === messageId;
+        // Another tab has tried again, or gone on to something else.
+        if (!stillBroken()) return refuse("replaced");
         const outcome = await saved();
         if (outcome !== "saved") return void (outcome !== "stopped" && refuse(outcome));
+        if (!(await hold.isOwn())) return refuse("elsewhere");
+        if (stop.signal.aborted) return;
         preview = undefined;
-        await ask(turnId, turn.again(startedAt, turnId), stop, hold);
+        await ask(turnId, turn.again(startedAt, turnId, messageId), stop, hold);
       });
     },
 
@@ -473,7 +518,9 @@ export function createChat(modelId: string, editor: EditorStore) {
         if (!open || !same(open.proposal, seen.proposal)) return refuse("replaced");
         const { id } = conversation;
         // Someone else may have changed the model, and without reading it there is no telling.
-        if (!(await current.getState().refresh())) return refuse("unreachable");
+        if (!(await current.getState().refresh())) {
+          return refuse(current.getState().gone ? "gone" : "unreachable");
+        }
         const standing = standingOf(current.getState().graph, open.proposal);
         if (standing.state === "broken") return refuse("broken");
         if (standing.state === "changed" && !anyway) return refuse("changed");
@@ -501,7 +548,10 @@ export function createChat(modelId: string, editor: EditorStore) {
       if (store.getState().status !== "idle" || !seen) return;
       store.setState({ notDone: null });
       const discarded = turn.settled(conversation.id, "discarded", seen.proposal);
-      void keep((now) => (same(now.proposal?.proposal, seen.proposal) ? discarded(now) : now));
+      // Another tab may have put another in its place, or settled it, unheard of here.
+      const change: Change = (now) => (same(now.proposal?.proposal, seen.proposal) ? discarded(now) : now);
+      change.conditional = true;
+      void keep(change);
     },
 
     startAnew() {

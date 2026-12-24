@@ -1078,3 +1078,154 @@ describe("tidying and starting anew", () => {
     await asked[0]!.finish();
   });
 });
+
+describe("what cannot start on a record that has moved on", () => {
+  const broken = () => ({
+    open: () => {
+      throw new DOMException("Full.", "QuotaExceededError");
+    },
+  });
+  const stored = async () => (await read(modelId))!;
+  const messages = async () => (await stored()).entries.map(({ raw }) => (raw as { id: string }).id);
+
+  /** Tab A has a whole answer that it cannot write, and then storage works again. */
+  async function unwritten() {
+    const storage = indexedDB;
+    const a = await openTab();
+    await (await a.send("Before")).finish();
+    vi.stubGlobal("indexedDB", broken());
+    const answer = await a.send("Unwritten");
+    await answer.text("Yes.");
+    await answer.finish();
+    vi.stubGlobal("indexedDB", storage);
+    return { a, b: await openTab() };
+  }
+
+  it("gives the message back to the field, and leaves another tab's running turn alone", async () => {
+    const { a, b } = await unwritten();
+
+    const answer = await b.send("From B");
+    await answer.text("B says");
+    await advance(500);
+
+    expect(a.state).toMatchObject({ draft: "Unwritten", notDone: "elsewhere" });
+    expect(a.said()).toEqual(b.said());
+    await answer.finish();
+    await advance(1000);
+    expect(b.said()).toEqual(["user: Before", "user: From B", "assistant: B says"]);
+    expect(await messages()).toHaveLength(3);
+  });
+
+  it("gives the message back also when the other tab's turn is over", async () => {
+    const { a, b } = await unwritten();
+    const post = vi.spyOn(BroadcastChannel.prototype, "postMessage").mockImplementation(() => {});
+    const answer = await b.send("From B");
+    const theirs = proposalOf(addNode(2));
+    await answer.propose(theirs);
+    await answer.finish();
+    post.mockRestore();
+    const before = await messages();
+
+    // Its next message writes what is in line.
+    const next = await a.send("Next");
+
+    expect(a.state).toMatchObject({ draft: "Unwritten", notDone: "elsewhere" });
+    expect(a.said()).toEqual(["user: Before", "user: From B", "user: Next"]);
+    expect((await messages()).slice(0, 2)).toEqual(before);
+    expect(next.body.proposal).toEqual(theirs);
+    await next.finish();
+  });
+
+  it.each(["running", "over"])("does not begin once its lease went to another while saving, whose turn is %s", async (how) => {
+    const a = await openTab();
+    a.editor.tab.delay = () => 5000;
+    a.editor.state.edit("Add", [addNode(1)]);
+    const sending = a.state.send("From A", NOTHING);
+    await settle();
+    // Asleep: the clock moves and no timer runs.
+    vi.setSystemTime(Date.now() + 11_000);
+    const b = await openTab();
+    const answer = await b.send("From B");
+    if (how === "over") await answer.finish();
+
+    await advance(5000);
+    await sending;
+
+    expect(a.state).toMatchObject({ draft: "From A", notDone: "elsewhere" });
+    expect(asked).toHaveLength(1);
+    expect((await stored()).entries[0]!.raw).toMatchObject({ parts: [{ text: "From B" }, { type: "data-note" }] });
+    expect(await messages()).toHaveLength(1);
+    await answer.finish();
+  });
+
+  it("keeps the broken message in the conversation when trying again loses its lease while saving", async () => {
+    const a = await openTab();
+    await (await a.send("Hello")).cutOff();
+    a.editor.tab.delay = () => 5000;
+    a.editor.state.edit("Add", [addNode(1)]);
+    const retrying = a.state.retry();
+    await settle();
+    vi.setSystemTime(Date.now() + 11_000);
+    const b = await openTab();
+    const answer = await b.send("From B");
+
+    await advance(5000);
+    await retrying;
+
+    expect(a.state.notDone).toBe("elsewhere");
+    expect(asked).toHaveLength(2);
+    expect((await stored()).turn).toMatchObject({ running: true });
+    await answer.finish();
+    await advance(1000);
+    expect(a.said().filter((line) => line.startsWith("user"))).toEqual(["user: Hello", "user: From B"]);
+  });
+});
+
+describe("what another tab has done meanwhile", () => {
+  it("is said when the model has been deleted, not that the server is unreachable", async () => {
+    const { tab, proposal } = await proposed();
+    server.state.deleted = true;
+
+    await tab.state.accept();
+
+    expect(tab.state).toMatchObject({ notDone: "gone", proposal: { proposal } });
+  });
+
+  it("is said when trying again what another tab has tried again", async () => {
+    const tab = await openTab();
+    await (await tab.send("Hello")).cutOff();
+    const other = await openTab();
+    vi.spyOn(BroadcastChannel.prototype, "postMessage").mockImplementation(() => {});
+    void other.state.retry();
+    await settle();
+    await asked.at(-1)!.finish();
+
+    await tab.state.retry();
+
+    expect(asked).toHaveLength(2);
+    expect(tab.state).toMatchObject({ notDone: "replaced", status: "idle" });
+    expect(tab.last?.broken).toBeUndefined();
+  });
+
+  it.each(["replaced", "settled"])("shows what stands when discarding a proposal that another tab has %s", async (how) => {
+    const { tab } = await proposed();
+    const other = await openTab();
+    vi.spyOn(BroadcastChannel.prototype, "postMessage").mockImplementation(() => {});
+    const theirs = how === "replaced" ? proposalOf(addNode(1), addNode(2)) : null;
+    if (theirs) {
+      const answer = await other.send("Another");
+      await answer.propose(theirs);
+      await answer.finish();
+    } else {
+      other.state.discard();
+      await settle();
+    }
+
+    tab.state.discard();
+    await settle();
+
+    expect(tab.state.notDone).toBe("replaced");
+    expect(tab.state.proposal?.proposal ?? null).toEqual(theirs);
+    expect((await read(modelId))!.proposal?.proposal ?? null).toEqual(theirs);
+  });
+});
