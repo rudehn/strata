@@ -31,6 +31,8 @@ export interface OpenProposal {
 
 /** The latest message's answer, while it runs and once it has broken off. */
 export interface Turn {
+  /** Another each time an answer is asked for. */
+  id: string;
   /** What stood when the message was sent. */
   before: OpenProposal | null;
   /** The answer has changed the proposal. */
@@ -120,49 +122,46 @@ export const remove = (modelId: string) =>
     return () => {};
   });
 
-/** In milliseconds. A lease is renewed well before it runs out. */
+/** In milliseconds. A lease is renewed well before it runs out, and not over and over as an answer arrives. */
 const LEASE = 10_000;
 const RENEW = 3000;
+const RENEW_AT_MOST_EVERY = 1000;
 const POLL = 1000;
 
 export interface Hold {
-  /** Keeps a lease from running out, for a page whose timers are slowed. */
+  /** Keeps a lease from running out, also for a page whose timers are slowed or have slept. */
   renew(): void;
   release(): Promise<void>;
 }
 
 const lockName = (modelId: string) => `strata.chat.${modelId}`;
-// Only a secure page has them.
+// Only a secure page has them, and one whose site data is blocked has them refuse whatever is asked. Then the lease does.
 const locks = () => (navigator as Partial<Navigator>).locks;
 
 const live = (lease: Conversation["lease"], owner: string) => !!lease && lease.owner !== owner && lease.until > Date.now();
 
-/**
- * Takes the model's conversation for one sender or acceptor, or gives null when another has it.
- * @param owner tells this tab's lease from another's.
- */
-export async function claim(modelId: string, owner: string): Promise<Hold | null> {
-  const manager = locks();
-  if (manager) {
-    let free = () => {};
-    let held: Promise<unknown> = Promise.resolve();
-    const granted = await new Promise<boolean>((resolve, reject) => {
-      held = manager.request(lockName(modelId), { ifAvailable: true }, (lock) => {
-        resolve(lock !== null);
-        return lock ? new Promise<void>((release) => (free = release)) : undefined;
-      });
-      held.catch(reject);
+/** Rejects when the locks are refused. */
+async function holdLock(manager: LockManager, modelId: string): Promise<Hold | null> {
+  let free = () => {};
+  let held: Promise<unknown> = Promise.resolve();
+  const granted = await new Promise<boolean>((resolve, reject) => {
+    held = manager.request(lockName(modelId), { ifAvailable: true }, (lock) => {
+      resolve(lock !== null);
+      return lock ? new Promise<void>((release) => (free = release)) : undefined;
     });
-    if (!granted) return null;
-    return {
-      renew() {},
-      async release() {
-        free();
-        await held;
-      },
-    };
-  }
+    held.catch(reject);
+  });
+  if (!granted) return null;
+  return {
+    renew() {},
+    async release() {
+      free();
+      await held;
+    },
+  };
+}
 
+async function holdLease(modelId: string, owner: string): Promise<Hold | null> {
   const lease = () => ({ owner, until: Date.now() + LEASE });
   let taken = false;
   try {
@@ -176,11 +175,15 @@ export async function claim(modelId: string, owner: string): Promise<Hold | null
     return { renew() {}, release: () => Promise.resolve() };
   }
   if (!taken) return null;
-  // A renewal that cannot be written is left to run out.
-  const renew = () =>
+  let renewed = Date.now();
+  const renew = () => {
+    if (Date.now() - renewed < RENEW_AT_MOST_EVERY) return;
+    renewed = Date.now();
+    // A renewal that cannot be written is left to run out.
     void update(modelId, (stored) => (stored?.lease?.owner === owner ? { ...stored, lease: lease() } : undefined)).catch(
       () => {},
     );
+  };
   const renewing = setInterval(renew, RENEW);
   return {
     renew,
@@ -196,20 +199,34 @@ export async function claim(modelId: string, owner: string): Promise<Hold | null
   };
 }
 
-/** Whether another has it now. */
-export async function isHeld(modelId: string, owner: string): Promise<boolean> {
+/**
+ * Takes the model's conversation for one sender or acceptor, or gives null when another has it.
+ * @param owner tells this tab's lease from another's.
+ */
+export async function claim(modelId: string, owner: string): Promise<Hold | null> {
   const manager = locks();
   if (manager) {
-    const { held = [] } = await manager.query();
-    return held.some(({ name }) => name === lockName(modelId));
+    const hold = await holdLock(manager, modelId).catch(() => undefined);
+    if (hold !== undefined) return hold;
   }
+  return holdLease(modelId, owner);
+}
+
+/** Whether another has it now. */
+export async function isHeld(modelId: string, owner: string): Promise<boolean> {
+  const answer = await locks()
+    ?.query()
+    .catch(() => undefined);
+  if (answer) return (answer.held ?? []).some(({ name }) => name === lockName(modelId));
   return live((await read(modelId).catch(() => undefined))?.lease, owner);
 }
 
 /** Resolves once whoever has it has let go, or died. */
 export async function freed(modelId: string, owner: string): Promise<void> {
-  const manager = locks();
-  if (manager) return void (await manager.request(lockName(modelId), () => {}));
+  const locked = await locks()
+    ?.request(lockName(modelId), () => true)
+    .catch(() => false);
+  if (locked) return;
   do await new Promise((resolve) => setTimeout(resolve, POLL));
   while (await isHeld(modelId, owner));
 }

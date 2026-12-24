@@ -28,7 +28,7 @@ export let asked: Asked[] = [];
 /** Given in place of the next answers: a status, or no answer at all. */
 export let refusals: (number | "offline")[] = [];
 /** What GET /api/models and /api/trash list. */
-export let listed: { models: string[]; trash: string[] };
+export let listed: { models: string[]; trash: string[]; laterModels?: string[] };
 
 let answers = 0;
 
@@ -44,6 +44,8 @@ function answering(path: string, body: ChatRequest, signal: AbortSignal): Respon
   const id = `answer-${++answers}`;
   let said = 0;
   const say = async (...chunks: object[]) => {
+    // Nothing arrives once the answer has been given up.
+    if (!open) return settle();
     for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`));
     await settle();
   };
@@ -147,7 +149,11 @@ beforeEach(() => {
   // A promise, as fetch gives, which a throw rejects.
   // eslint-disable-next-line @typescript-eslint/require-await
   vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
-    if (path === "/api/models") return Response.json(listed.models.map((id) => ({ id })));
+    if (path === "/api/models") {
+      const { models, laterModels } = listed;
+      listed.models = [...models, ...(laterModels ?? [])];
+      return Response.json(models.map((id) => ({ id })));
+    }
     if (path === "/api/trash") return Response.json(listed.trash.map((id) => ({ id })));
     const refusal = refusals.shift();
     if (refusal === "offline") throw new TypeError("Failed to fetch");

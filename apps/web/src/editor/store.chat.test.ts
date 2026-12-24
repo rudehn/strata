@@ -204,3 +204,13 @@ describe("followed", () => {
     expect(followed).not.toHaveBeenCalled();
   });
 });
+
+describe("refresh", () => {
+  it("says whether it has read the model", async () => {
+    const a = open();
+
+    await expect(a.state.refresh()).resolves.toBe(true);
+    a.tab.offline = true;
+    await expect(a.state.refresh()).resolves.toBe(false);
+  });
+});

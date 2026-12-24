@@ -68,8 +68,11 @@ export interface EditorState {
   undo: () => Promise<Conflict[] | null>;
   redo: () => Promise<Conflict[] | null>;
   select: (selection: Selection) => void;
-  /** Reads the model again. Without an answer it stays as it is: this rejects only for a fault in the app. */
-  refresh: () => Promise<void>;
+  /**
+   * Reads the model again, and says whether it could. Without an answer it stays as it is: this rejects only for a
+   * fault in the app.
+   */
+  refresh: () => Promise<boolean>;
 }
 
 export interface EditorStore extends StoreApi<EditorState> {
@@ -187,13 +190,15 @@ export function createEditorStore(
     take(model, known);
   }
 
-  async function refresh(): Promise<void> {
-    if (disposed) return;
+  async function refresh(): Promise<boolean> {
+    if (disposed) return false;
     try {
       await load();
+      return true;
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       if (!disposed && isDeleted(error)) lose(error, saver.drop());
+      return false;
     }
   }
 

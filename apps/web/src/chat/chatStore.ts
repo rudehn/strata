@@ -22,7 +22,17 @@ export interface Said extends Omit<Kept, "raw"> {
   message: Message;
 }
 
+/**
+ * Why what was last asked for was not done. A message held back: edits cannot be saved for now ("held"), or one was lost
+ * ("lost"), or another tab is busy ("elsewhere", also for accepting and starting anew). A proposal not accepted: the
+ * model could not be read ("unreachable"), has changed what it sets ("changed") or no longer takes it ("broken"), or
+ * another tab has meanwhile put another in its place or settled it ("replaced").
+ */
+export type NotDone = "held" | "lost" | "elsewhere" | "unreachable" | "changed" | "broken" | "replaced";
+
 export interface ChatState {
+  /** Cleared by the next action. A server's refusal of an accepted change is in the messages' events. */
+  notDone: NotDone | null;
   messages: Said[];
   /** null also while accepting, once the change is on the screen. */
   proposal: OpenProposal | null;
@@ -71,11 +81,16 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /** The conversations of models that are gone for good go with them. Those in the trash may come back. */
 async function forgetGone(current: string): Promise<void> {
+  const missing = async (ids: string[]) => {
+    if (ids.length === 0) return ids;
+    const [models, trash] = await Promise.all([api.listModels(), api.listTrash()]);
+    const there = new Set([...models, ...trash].map(({ id }) => id));
+    return ids.filter((id) => !there.has(id));
+  };
   const others = (await conversations.modelIds()).filter((id) => id !== current);
-  if (others.length === 0) return;
-  const [models, trash] = await Promise.all([api.listModels(), api.listTrash()]);
-  const there = new Set([...models, ...trash].map(({ id }) => id));
-  await Promise.all(others.filter((id) => !there.has(id)).map((id) => conversations.remove(id)));
+  // A second look, as one that is moved to the trash or out of it between the two lists is in neither.
+  const gone = await missing(await missing(others));
+  await Promise.all(gone.map((id) => conversations.remove(id)));
 }
 
 /** A chat of its own for a model. openChat gives the tab's. */
@@ -96,11 +111,15 @@ export function createChat(modelId: string, editor: EditorStore) {
   let stopping: AbortController | undefined;
   /** Writes what has arrived of an answer and is not yet written. */
   let flush = () => {};
-  // Storage is written and read in turn. After a write that failed, the next one writes all there is.
+  // Storage is written and read in turn. What could not be written stays in line, and is done to what is there then.
   let queue = Promise.resolve();
   let writes = 0;
-  let behind = false;
+  let unwritten: Change[] = [];
+  /** The conversation before the first of them, for a storage that has none. */
+  let unwrittenBase: Conversation | undefined;
   let notKept = false;
+  /** The turn whose answer this tab is asking for or reading. */
+  let answering: { conversation: string; message: string; turn: string; stop: AbortController } | undefined;
 
   const announce = () => channel.postMessage(modelId);
 
@@ -114,19 +133,44 @@ export function createChat(modelId: string, editor: EditorStore) {
     });
   }
 
+  const changed = (changes: Change[], to: Conversation) => changes.reduce((each, change) => change(each), to);
+
+  /** Whether the record shows that another tab has taken this turn over. */
+  const lost = (own: NonNullable<typeof answering>, stored: Conversation) =>
+    !unwritten.some((change) => change.begins === own.turn) && turn.takenOver(stored, own);
+
+  /** Stops an answer that is no longer this tab's to read, and takes in what is there instead. */
+  function giveUp(own: NonNullable<typeof answering>): void {
+    own.stop.abort();
+    if (answering === own) answering = undefined;
+    void reload();
+  }
+
   /** Writes a change that is already made to the conversation on screen, which `before` was. */
   function write(change: Change, before: Conversation): Promise<void> {
     writes += 1;
+    const at = change.replaces ? unwritten.findIndex(({ replaces }) => replaces === change.replaces) : -1;
+    if (at < 0) unwritten.push(change);
+    else unwritten[at] = change;
+    unwrittenBase ??= before;
+    const own = answering;
     queue = queue.then(async () => {
+      const changes = [...unwritten];
+      if (changes.length === 0) return;
+      let takenOver = false;
       try {
-        await conversations.update(modelId, (stored) =>
-          behind ? { ...conversation, lease: stored?.lease } : change(stored ?? before),
-        );
-        behind = notKept = false;
+        await conversations.update(modelId, (stored) => {
+          takenOver = !!own && !!stored && lost(own, stored);
+          return changed(changes, stored ?? unwrittenBase!);
+        });
+        unwritten = unwritten.filter((each) => !changes.includes(each));
+        if (unwritten.length === 0) unwrittenBase = undefined;
+        notKept = false;
         announce();
       } catch {
-        behind = notKept = true;
+        notKept = true;
       }
+      if (takenOver) giveUp(own!);
       publish();
     });
     return queue;
@@ -143,16 +187,17 @@ export function createChat(modelId: string, editor: EditorStore) {
     return write(change, before);
   }
 
-  /** Takes in the stored conversation, unless this one has something that is not in it. */
+  /** Takes in the stored conversation, with what has yet to be written to it. */
   async function reload(): Promise<void> {
     const at = writes;
     await queue;
     try {
       const stored = await conversations.read(modelId);
-      if (stored && !behind && at === writes) {
+      if (stored && at === writes) {
+        const next = changed(unwritten, stored);
         // The same proposal stays the same object, so that nothing draws it again.
-        if (same(stored.proposal, conversation.proposal)) stored.proposal = conversation.proposal;
-        conversation = stored;
+        if (same(next.proposal, conversation.proposal)) next.proposal = conversation.proposal;
+        conversation = next;
       }
     } catch {
       notKept = true;
@@ -171,8 +216,18 @@ export function createChat(modelId: string, editor: EditorStore) {
     });
   }
 
+  /** Marks the answer of a turn that nobody is reading any more. To be called only while holding the conversation. */
+  async function recover(): Promise<void> {
+    if (conversation.turn?.running) await keep(turn.brokeOff(conversation.turn.id, "cut-off"));
+  }
+
   /** Sees what another tab has done, and marks an answer that nobody is reading any more as cut off. */
   async function look(): Promise<void> {
+    const own = answering;
+    if (own) {
+      const stored = await conversations.read(modelId).catch(() => undefined);
+      if (answering === own && stored && lost(own, stored)) giveUp(own);
+    }
     if (doing !== "idle") return;
     await reload();
     if (doing !== "idle") return;
@@ -184,7 +239,7 @@ export function createChat(modelId: string, editor: EditorStore) {
     if (!hold) return waitForOthers();
     try {
       await reload();
-      await keep(turn.brokeOff("cut-off"));
+      await recover();
     } finally {
       await hold.release();
       announce();
@@ -202,6 +257,13 @@ export function createChat(modelId: string, editor: EditorStore) {
     if (data === modelId) void lookSoon();
   };
 
+  const refuse = (notDone: NotDone) => store.setState({ notDone });
+
+  function heldElsewhere(): void {
+    refuse("elsewhere");
+    waitForOthers();
+  }
+
   /** Does `work` as the only one, in any tab, to send or accept. */
   async function alone(as: "sending" | "accepting", work: (hold: Hold) => Promise<void>): Promise<void> {
     doing = as;
@@ -210,12 +272,12 @@ export function createChat(modelId: string, editor: EditorStore) {
     try {
       await looked;
       hold = await conversations.claim(modelId, owner);
-      if (!hold) return waitForOthers();
+      if (!hold) return heldElsewhere();
       elsewhere = false;
       announce();
       await reload();
       // Holding it, nobody else can be reading an answer.
-      if (conversation.turn?.running) await keep(turn.brokeOff("cut-off"));
+      await recover();
       await work(hold);
     } finally {
       await queue;
@@ -234,39 +296,56 @@ export function createChat(modelId: string, editor: EditorStore) {
 
   /**
    * Waits for every edit to be saved, so that both sides see the same model. The wait starts with the call, which also
-   * sees what becomes of an edit that is waiting now; calling what it gives finishes it: false when saving will not be
-   * soon, or an edit was lost, or the signal gave up.
+   * sees what becomes of an edit that is waiting now; calling what it gives finishes it.
    */
-  function saving(signal: AbortSignal): () => Promise<boolean> {
+  function saving(signal: AbortSignal) {
     const first = current.settled();
-    const gaveUp = new Promise<"held">((resolve) => signal.addEventListener("abort", () => resolve("held")));
-    const isSaved = async (outcome: typeof first) => (await Promise.race([outcome, gaveUp])) === "saved" && !signal.aborted;
-    // Again at the end, for what was edited meanwhile.
-    return async () => (await isSaved(first)) && (await isSaved(current.settled()));
+    const gaveUp = new Promise<"stopped">((resolve) => signal.addEventListener("abort", () => resolve("stopped")));
+    const outcomeOf = async (settled: typeof first) => {
+      const outcome = await Promise.race([settled, gaveUp]);
+      return signal.aborted ? "stopped" : outcome;
+    };
+    return async () => {
+      const outcome = await outcomeOf(first);
+      // Again at the end, for what was edited meanwhile.
+      return outcome === "saved" ? outcomeOf(current.settled()) : outcome;
+    };
+  }
+
+  /** Begins a turn with `change`, which adds or renews the message to be answered, and takes its answer in. */
+  async function ask(turnId: string, change: Change, stop: AbortController, hold: Hold): Promise<void> {
+    const message = (change(conversation).entries.at(-1)!.raw as { id: string }).id;
+    const own = (answering = { conversation: conversation.id, message, turn: turnId, stop });
+    await keep(change);
+    // Stopped while it was being written: stop() has marked it.
+    if (!stop.signal.aborted) await answer(own, hold);
+    if (answering === own) answering = undefined;
   }
 
   /** Asks for the answer to the last message, and takes it in as it arrives. */
-  async function answer(signal: AbortSignal, hold: Hold): Promise<void> {
+  async function answer(own: NonNullable<typeof answering>, hold: Hold): Promise<void> {
+    const { signal } = own.stop;
     const startedAt = conversation.entries.at(-1)!.startedAt!;
     const request = {
       messages: conversation.entries.map(({ raw }) => raw),
       proposal: conversation.proposal?.proposal ?? null,
     };
-    let unwritten: { from: Conversation; changes: Change[] } | undefined;
+    let arrivals: { from: Conversation; changes: Change[] } | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     flush = () => {
       clearTimeout(timer);
       timer = undefined;
-      if (!unwritten) return;
-      const { from, changes } = unwritten;
-      unwritten = undefined;
-      hold.renew();
-      void write((stored) => changes.reduce((each, change) => change(each), stored), from);
+      if (!arrivals) return;
+      const { from, changes } = arrivals;
+      arrivals = undefined;
+      for (const change of changes) void write(change, from);
     };
     const arrived = (change: Change) => {
       if (signal.aborted) return;
-      unwritten ??= { from: conversation, changes: [] };
-      unwritten.changes.push(change);
+      // Something arriving shows that this tab is at work, also one whose timers have not run for a while.
+      hold.renew();
+      arrivals ??= { from: conversation, changes: [] };
+      arrivals.changes.push(change);
       apply(change);
       timer ??= setTimeout(flush, WRITE_EVERY);
     };
@@ -275,7 +354,7 @@ export function createChat(modelId: string, editor: EditorStore) {
       const { proposal, revision } = data as ProposalUpdate;
       // It was made against a model that this tab has not read yet.
       if (revision > current.getState().revision) void current.getState().refresh();
-      arrived(turn.proposed(proposal && { proposal, unfinished: false }));
+      arrived(turn.proposed(own.turn, proposal && { proposal, unfinished: false }));
     };
 
     let failed: Broken | undefined;
@@ -287,7 +366,7 @@ export function createChat(modelId: string, editor: EditorStore) {
       publish();
       for await (const message of readAnswer(response, extra)) {
         // One with nothing in it yet is nothing to show, or to keep.
-        if (message.parts.length > 0 || message.tokens) arrived(turn.answered(message, startedAt));
+        if (message.parts.length > 0 || message.tokens) arrived(turn.answered(own.turn, message, startedAt));
       }
     } catch (error) {
       if (error instanceof AnswerFailed) {
@@ -298,8 +377,9 @@ export function createChat(modelId: string, editor: EditorStore) {
       }
     }
     flush();
-    // One that was stopped has been marked already.
-    if (!signal.aborted) await keep(failed ? turn.brokeOff(failed, Date.now()) : turn.finished(Date.now()));
+    // One that was stopped has been marked already, and one taken over is no longer this tab's to mark.
+    if (signal.aborted) return;
+    await keep(failed ? turn.brokeOff(own.turn, failed, Date.now()) : turn.finished(own.turn, Date.now()));
   }
 
   /** @param fromField whether the text goes back into the field when the message does not go. */
@@ -311,21 +391,26 @@ export function createChat(modelId: string, editor: EditorStore) {
     const pending = { raw: userMessage(id, text).raw, startedAt };
     preview = (now) => ({ ...now, entries: [...now.entries, pending] });
     const saved = saving(stop.signal);
-    if (fromField) store.setState({ draft: "" });
+    store.setState({ notDone: null, ...(fromField && { draft: "" }) });
     let went = false;
-    await alone("sending", async (hold) => {
-      if (!(await saved())) return;
-      const { news } = conversation;
-      const { raw } = userMessage(id, text, noteFor(note, news));
-      went = true;
-      preview = undefined;
-      await keep(turn.begin({ raw, startedAt }, news.length));
-      // Stopped while it was being written.
-      if (stop.signal.aborted) return keep(turn.brokeOff("stopped", Date.now()));
-      await answer(stop.signal, hold);
-    });
-    // Unless something new has been typed meanwhile.
-    if (!went && fromField && store.getState().draft === "") store.setState({ draft: text });
+    try {
+      await alone("sending", async (hold) => {
+        const outcome = await saved();
+        if (outcome !== "saved") return void (outcome !== "stopped" && refuse(outcome));
+        const { news } = conversation;
+        const { raw } = userMessage(id, text, noteFor(note, news));
+        const turnId = randomId();
+        went = true;
+        preview = undefined;
+        await ask(turnId, turn.begin({ raw, startedAt }, news.length, turnId), stop, hold);
+      });
+    } finally {
+      if (!went && fromField) {
+        // Before what has been typed meanwhile, so that neither is lost.
+        const typed = store.getState().draft;
+        store.setState({ draft: typed === "" ? text : `${text}\n\n${typed}` });
+      }
+    }
   }
 
   const store: StoreApi<ChatState> = createStore<ChatState>()(() => ({
@@ -333,6 +418,7 @@ export function createChat(modelId: string, editor: EditorStore) {
     proposal: null,
     status: "idle",
     draft: "",
+    notDone: null,
     notKept: false,
     seenPrivacy: seenPrivacy(),
 
@@ -342,24 +428,27 @@ export function createChat(modelId: string, editor: EditorStore) {
       if (!stopping || stopping.signal.aborted || (doing !== "sending" && doing !== "answering")) return;
       stopping.abort();
       // Until the message has begun there is nothing to mark, and it stays in the field.
-      if (preview) return;
+      if (preview || !answering) return;
       flush();
-      void keep(turn.brokeOff("stopped", Date.now()));
+      void keep(turn.brokeOff(answering.turn, "stopped", Date.now()));
+      answering = undefined;
     },
 
     async retry() {
       if (store.getState().status !== "idle" || !conversation.entries.at(-1)?.broken) return;
       const stop = (stopping = new AbortController());
       const startedAt = Date.now();
+      const turnId = randomId();
       // Shown at once as it will be, though nothing is given up until it can be asked for.
-      preview = turn.again(startedAt);
+      preview = turn.again(startedAt, turnId);
       const saved = saving(stop.signal);
+      store.setState({ notDone: null });
       await alone("sending", async (hold) => {
-        if (!conversation.entries.at(-1)?.broken || !(await saved())) return;
+        if (!conversation.entries.at(-1)?.broken) return;
+        const outcome = await saved();
+        if (outcome !== "saved") return void (outcome !== "stopped" && refuse(outcome));
         preview = undefined;
-        await keep(turn.again(startedAt));
-        if (stop.signal.aborted) return keep(turn.brokeOff("stopped", Date.now()));
-        await answer(stop.signal, hold);
+        await ask(turnId, turn.again(startedAt, turnId), stop, hold);
       });
     },
 
@@ -377,15 +466,17 @@ export function createChat(modelId: string, editor: EditorStore) {
     async accept(anyway = false) {
       const seen = conversation.proposal;
       if (store.getState().status !== "idle" || !seen) return;
+      store.setState({ notDone: null });
       await alone("accepting", async () => {
         const open = conversation.proposal;
         // Accepted, discarded or changed in another tab since it was looked at.
-        if (!open || !same(open.proposal, seen.proposal)) return;
+        if (!open || !same(open.proposal, seen.proposal)) return refuse("replaced");
         const { id } = conversation;
-        // Another tab may have changed the model.
-        await current.getState().refresh();
+        // Someone else may have changed the model, and without reading it there is no telling.
+        if (!(await current.getState().refresh())) return refuse("unreachable");
         const standing = standingOf(current.getState().graph, open.proposal);
-        if (standing.state === "broken" || (standing.state === "changed" && !anyway)) return;
+        if (standing.state === "broken") return refuse("broken");
+        if (standing.state === "changed" && !anyway) return refuse("changed");
         const refusal = await new Promise<Error | { message: string } | null>((done) => {
           const error = current.getState().edit("Accept proposal", standing.operations, undefined, {
             author: "Assistant",
@@ -398,7 +489,9 @@ export function createChat(modelId: string, editor: EditorStore) {
         });
         applied = false;
         await keep(
-          refusal ? turn.aftermath(id, { what: "not-made", reason: refusal.message }) : turn.settled(id, "accepted"),
+          refusal
+            ? turn.aftermath(id, { what: "not-made", reason: refusal.message })
+            : turn.settled(id, "accepted", open.proposal),
         );
       });
     },
@@ -406,14 +499,28 @@ export function createChat(modelId: string, editor: EditorStore) {
     discard() {
       const seen = conversation.proposal;
       if (store.getState().status !== "idle" || !seen) return;
-      const discarded = turn.settled(conversation.id, "discarded");
+      store.setState({ notDone: null });
+      const discarded = turn.settled(conversation.id, "discarded", seen.proposal);
       void keep((now) => (same(now.proposal?.proposal, seen.proposal) ? discarded(now) : now));
     },
 
     startAnew() {
       if (store.getState().status !== "idle") return;
+      store.setState({ notDone: null });
       const fresh = conversations.emptyConversation();
-      void keep(({ lease }) => ({ ...fresh, lease }));
+      // Holding it, as another tab may just have begun an answer. A message sent after this waits for it.
+      looked = looked
+        .then(async () => {
+          const hold = await conversations.claim(modelId, owner);
+          if (!hold) return heldElsewhere();
+          try {
+            await keep(({ lease }) => ({ ...fresh, lease }));
+          } finally {
+            await hold.release();
+            announce();
+          }
+        })
+        .catch(reportError);
     },
   }));
 

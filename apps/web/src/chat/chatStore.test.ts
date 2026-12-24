@@ -336,6 +336,7 @@ describe("what is kept", () => {
     await answer.finish();
 
     tab.state.startAnew();
+    await settle();
 
     expect(tab.state).toMatchObject({ messages: [], proposal: null });
     await settle();
@@ -470,7 +471,7 @@ describe("accepting", () => {
 
   it("counts only once the server has saved it", async () => {
     const { tab } = await proposed();
-    tab.editor.tab.offline = true;
+    tab.editor.tab.serverErrors = 1000;
 
     const accepting = tab.state.accept();
     await settle();
@@ -480,7 +481,7 @@ describe("accepting", () => {
     // Still the proposal, for whoever reads it after this page is gone.
     expect((await read(modelId))!.proposal).not.toBeNull();
 
-    tab.editor.tab.offline = false;
+    tab.editor.tab.serverErrors = 0;
     await advance(20_000);
     await accepting;
     expect(tab.last?.events).toEqual([{ what: "accepted" }]);
@@ -768,5 +769,312 @@ describe("a lease whose holder died", () => {
 
     const next = await other.send("Me");
     await next.finish();
+  });
+});
+
+describe("a message held back", () => {
+  async function held() {
+    const tab = await openTab();
+    tab.editor.tab.delay = () => 30_000;
+    tab.editor.state.edit("Add", [addNode(1)]);
+    return tab;
+  }
+
+  it("goes back before what was typed meanwhile, when stopped", async () => {
+    const tab = await held();
+    const sending = tab.state.send("First long text", NOTHING);
+    tab.chat.setState({ draft: "Second" });
+
+    tab.state.stop();
+    await sending;
+
+    expect(tab.state).toMatchObject({ draft: "First long text\n\nSecond", messages: [], notDone: null });
+  });
+
+  it.each([
+    ["offline", "held"],
+    ["refused", "lost"],
+  ] as const)("says why, and goes back before what was typed: %s", async (how, why) => {
+    const tab = await openTab();
+    if (how === "offline") tab.editor.tab.offline = true;
+    else tab.editor.tab.refuse = new ApiError(422, "not-found", "No.");
+    tab.editor.state.edit("Add", [addNode(1)]);
+
+    const sending = tab.state.send("First", NOTHING);
+    tab.chat.setState({ draft: "Second" });
+    await sending;
+
+    expect(tab.state).toMatchObject({ draft: "First\n\nSecond", notDone: why });
+  });
+
+  it("says why when another tab has the conversation", async () => {
+    const tab = await openTab();
+    const other = await openTab();
+
+    void tab.state.send("From here", NOTHING);
+    const sending = other.state.send("First", NOTHING);
+    other.chat.setState({ draft: "Second" });
+    await sending;
+    await settle();
+
+    expect(other.state).toMatchObject({ draft: "First\n\nSecond", notDone: "elsewhere" });
+    await asked[0]!.finish();
+  });
+
+  it("is not lost to a fault", async () => {
+    const tab = await openTab();
+    vi.spyOn(BroadcastChannel.prototype, "postMessage").mockImplementationOnce(() => {
+      throw new Error("No.");
+    });
+
+    await expect(tab.state.send("First", NOTHING)).rejects.toThrow("No.");
+
+    expect(tab.state).toMatchObject({ status: "idle", draft: "First", messages: [] });
+  });
+
+  it("has its reason cleared by the next action", async () => {
+    const tab = await openTab();
+    tab.editor.tab.offline = true;
+    tab.editor.state.edit("Add", [addNode(1)]);
+    await tab.state.send("First", NOTHING);
+    tab.editor.tab.offline = false;
+    await advance(20_000);
+
+    const answer = await tab.send("First");
+
+    expect(tab.state.notDone).toBeNull();
+    await answer.finish();
+  });
+});
+
+describe("with site data blocked", () => {
+  const refuse = () => Promise.reject(new DOMException("Blocked.", "SecurityError"));
+
+  it.each([
+    ["storage and locks", true],
+    ["locks alone", false],
+  ])("works without them: %s refuse", async (_, storage) => {
+    if (storage) {
+      vi.stubGlobal("indexedDB", {
+        open: () => {
+          throw new DOMException("Blocked.", "SecurityError");
+        },
+      });
+    }
+    vi.stubGlobal("navigator", { locks: { request: refuse, query: refuse } });
+    const tab = await openTab();
+
+    const answer = await tab.send("Hello");
+    await answer.text("Yes.");
+    await answer.finish();
+
+    expect(tab.said()).toEqual(["user: Hello", "assistant: Yes."]);
+    expect(tab.state).toMatchObject({ status: "idle", notKept: storage });
+  });
+
+  it("still lets only one of two tabs send, by the lease", async () => {
+    vi.stubGlobal("navigator", { locks: { request: refuse, query: refuse } });
+    const a = await openTab();
+    const b = await openTab();
+    const answer = await a.send("Hello");
+
+    expect(b.state.status).toBe("elsewhere");
+    await answer.finish();
+    await advance(1000);
+    expect(b.state.status).toBe("idle");
+  });
+});
+
+describe("a tab that lost its lease", () => {
+  /** Tab A is answering and then sleeps past its lease; tab B takes over and sends. */
+  async function takenOver() {
+    const a = await openTab();
+    const first = await a.send("From A");
+    await first.text("A says");
+    await advance(500);
+    vi.clearAllTimers();
+    const b = await openTab();
+    await advance(11_000);
+    const second = await b.send("From B");
+    await second.text("B says");
+    await advance(500);
+    return { a, b, first, second };
+  }
+  const stored = async () => (await read(modelId))!;
+  const record = async () => JSON.stringify((await stored()).entries.map(({ raw }) => raw));
+
+  it("gives up its answer and reads the record", async () => {
+    const { a, b, first, second } = await takenOver();
+
+    await first.text("more of A");
+    await advance(500);
+
+    expect(first.signal.aborted).toBe(true);
+    expect(a.state.status).toBe("elsewhere");
+    expect(a.said()).toEqual(b.said());
+    expect(await record()).not.toContain("more of A");
+    await second.finish();
+    await advance(1000);
+    expect(a.said()).toEqual(["user: From A", "assistant: A says", "user: From B", "assistant: B says"]);
+  });
+
+  it("changes nothing of the other's turn when its answer ends or proposes", async () => {
+    seed(addNode(1));
+    // The first tab is not told, and learns it only as it writes.
+    const post = vi.spyOn(BroadcastChannel.prototype, "postMessage").mockImplementation(() => {});
+    const { first, second } = await takenOver();
+    post.mockRestore();
+    const theirs = proposalOf(rename(1, "Theirs"));
+    await second.propose(theirs);
+    await advance(500);
+
+    await first.propose(proposalOf(rename(1, "Mine")));
+    await first.finish();
+    await advance(500);
+
+    expect(await stored()).toMatchObject({ proposal: { proposal: theirs }, turn: { running: true } });
+    await second.finish();
+    expect((await stored()).entries.at(-1)!.endedAt).toBeDefined();
+  });
+
+  it("clears only the proposal it accepted", async () => {
+    seed(addNode(1));
+    const { tab: a } = await proposed([rename(1, "Mine")]);
+    a.editor.tab.serverErrors = 1000;
+    const accepting = a.state.accept();
+    await settle();
+    vi.clearAllTimers();
+    const b = await openTab();
+    await advance(11_000);
+    b.state.discard();
+    const answer = await b.send("Another");
+    const theirs = proposalOf(rename(1, "Theirs"));
+    await answer.propose(theirs);
+    await answer.finish();
+
+    a.editor.tab.serverErrors = 0;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    await accepting;
+    await settle();
+
+    expect((await stored()).proposal?.proposal).toEqual(theirs);
+  });
+
+  it("keeps its lease for as long as something arrives, timers or none", async () => {
+    const tab = await openTab();
+    const answer = await tab.send("Hello");
+    vi.clearAllTimers();
+    vi.setSystemTime(Date.now() + 60_000);
+
+    await answer.text("Still here");
+
+    expect((await stored()).lease!.until).toBeGreaterThan(Date.now());
+    await answer.finish();
+  });
+});
+
+describe("accept says why it did nothing", () => {
+  it("changes nothing when the model cannot be read", async () => {
+    seed(addNode(1));
+    const { tab, proposal } = await proposed([rename(1, "Vault")]);
+    tab.editor.tab.offline = true;
+    server.change({ batchId: id(500), sessionId: id(999), summary: "Elsewhere", operations: [rename(1, "Theirs")] });
+
+    await tab.state.accept();
+
+    expect(tab.state).toMatchObject({ status: "idle", notDone: "unreachable", proposal: { proposal } });
+    expect(tab.editor.name(1)).toBe("Node 1");
+    tab.editor.tab.offline = false;
+    await advance(20_000);
+    expect(server.graph.nodes.get(id(1))!.name).toBe("Theirs");
+  });
+
+  it.each([
+    ["changed", rename(1, "Theirs")],
+    ["broken", { op: "removeNode" as const, id: id(1) }],
+  ])("because the model has: %s", async (why, meanwhile) => {
+    seed(addNode(1));
+    const { tab } = await proposed([rename(1, "Vault")]);
+    server.change({ batchId: id(500), sessionId: id(999), summary: "Elsewhere", operations: [meanwhile] });
+
+    await tab.state.accept();
+
+    expect(tab.state.notDone).toBe(why);
+    tab.state.discard();
+    expect(tab.state.notDone).toBeNull();
+  });
+
+  it("because another tab changed the proposal", async () => {
+    const { tab } = await proposed();
+    const other = await openTab();
+    // This one does not hear of what follows.
+    vi.spyOn(BroadcastChannel.prototype, "postMessage").mockImplementation(() => {});
+    const answer = await other.send("Another");
+    await answer.propose(proposalOf(addNode(2)));
+    await answer.finish();
+
+    await tab.state.accept();
+
+    expect(tab.state.notDone).toBe("replaced");
+    expect(server.graph.nodes.size).toBe(0);
+  });
+});
+
+describe("after a write that failed", () => {
+  it("writes each change once", async () => {
+    const { tab } = await proposed();
+    await tab.state.accept();
+    await settle();
+    vi.spyOn(indexedDB, "open").mockImplementationOnce(() => {
+      throw new DOMException("Full.", "QuotaExceededError");
+    });
+    await tab.editor.state.undo();
+    await settle();
+    expect(tab.state.notKept).toBe(true);
+    tab.editor.tab.serverErrors = 1000;
+    void tab.editor.state.redo();
+    void tab.editor.state.undo();
+    await settle();
+
+    tab.editor.tab.serverErrors = 0;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+
+    const stored = (await read(modelId))!;
+    const whats = ["accepted", "undone", "redone", "undone"];
+    expect(stored.entries.at(-1)!.events?.map(({ what }) => what)).toEqual(whats);
+    expect(stored.news).toEqual(whats);
+    expect(tab.state.notKept).toBe(false);
+  });
+});
+
+describe("tidying and starting anew", () => {
+  it("forgets only what two looks miss", async () => {
+    const other = modelId.replace(/^2/, "5");
+    const chat = createChat(other, (await openTab()).editor.store).store;
+    await settle();
+    void chat.getState().send("Hello", NOTHING);
+    await settle();
+    await asked.at(-1)!.finish();
+    // Moving to or from the trash between the two lists, it is in neither, once.
+    listed.laterModels = [other];
+
+    await openTab();
+
+    expect(await read(other)).toBeDefined();
+  });
+
+  it("does not empty what another tab has just begun to answer", async () => {
+    const a = await openTab();
+    const b = await openTab();
+
+    void a.state.send("Hello", NOTHING);
+    b.state.startAnew();
+    await settle();
+
+    expect((await read(modelId))!.entries).toHaveLength(1);
+    expect(b.state.notDone).toBe("elsewhere");
+    await asked[0]!.finish();
   });
 });
