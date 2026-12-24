@@ -39,3 +39,24 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expectAccessible(page);
   });
 }
+
+const wifi: Operation = {
+  op: "addEdge",
+  edge: { id: randomUUID(), sourceId: SHED, targetId: SINK, type: "wi-fi", name: "", color: null, pattern: null, properties: {} },
+};
+
+test("on a phone the notes have one size of text and one height", async ({ page, seed }) => {
+  const model = await openRack(page, seed, TRAY, [...OUTSIDE, wifi]);
+  await page.evaluate((key) => localStorage.setItem(key, '["wi-fi"]'), `strata:hidden-types:${model}`);
+  await page.reload();
+  const said = page.locator("[data-layer-notes]").getByText("wi-fi hidden");
+  const all = page.getByRole("button", { name: "Show all" });
+  const own = page.getByRole("button", { name: "1 connection of Tray itself is not shown here" });
+
+  const size = (element: Element) => getComputedStyle(element).fontSize;
+  expect(await all.evaluate(size)).toBe(await said.evaluate(size));
+  expect(await own.evaluate(size)).toBe(await said.evaluate(size));
+  const [hidden, mine, button] = await Promise.all([said.locator("..").boundingBox(), own.boundingBox(), all.boundingBox()]);
+  expect(hidden!.height).toBe(mine!.height);
+  expect(button!.height).toBeGreaterThanOrEqual(44);
+});

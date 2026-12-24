@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { Operation } from "@strata/core";
 import type { Locator, Page } from "@playwright/test";
 import { expect, expectAccessible, test } from "./fixtures.ts";
-import { card, connection, edge, node, openRack } from "./rack.ts";
+import { card, combined, connection, edge, node, openRack } from "./rack.ts";
 
 const [TRAY, SINK, TAP, SHED] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
 const feeds = Array.from({ length: 40 }, () => randomUUID());
@@ -76,11 +76,111 @@ test.describe("the open node's own connections", () => {
   });
 
   test("leave what is at the top under them in view as a layer opens", async ({ page, seed }) => {
-    await openRack(page, seed, TRAY, own);
+    // Tall enough that all of it fills the canvas from top to bottom, on a window so low that the margin left about it
+    // is narrower than the note is high.
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await openRack(page, seed, TRAY, [...own, { op: "updateNode", id: TAP, set: { y: 3000 } }]);
 
     const [note, sink] = await Promise.all([notes(page).boundingBox(), card(page, "Sink").boundingBox()]);
 
     expect(sink!.y).toBeGreaterThanOrEqual(note!.y + note!.height);
+  });
+});
+
+test.describe("a list of the open node's own connections", () => {
+  const own: Operation[] = [...TRAY_AND_SHED, edge(TRAY, SHED, "lends"), edge(SHED, TRAY, "returns")];
+  const removeOwn = own.slice(-2).map((added) => ({ op: "removeEdge" as const, id: (added as { edge: { id: string } }).edge.id }));
+  const note = (page: Page) => page.getByRole("button", { name: "2 connections of Tray itself are not shown here" });
+
+  for (const held of ["a row", "the note"]) {
+    test(`goes with the last of them, and the keyboard on ${held} to the canvas`, async ({ page, seed }) => {
+      const model = await openRack(page, seed, TRAY, own);
+      await note(page).press("Enter");
+      const first = rows(panel(page).getByRole("list", { name: "Connections" })).first();
+      await expect(first).toBeVisible();
+      if (held === "a row") await first.focus();
+      else await expect(note(page)).toBeFocused();
+
+      await seed.change(model, removeOwn);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+      await expect(panel(page)).toHaveCount(0);
+      await expect(page.locator("[data-canvas]")).toBeFocused();
+    });
+  }
+
+  test("does not come back when there are some again", async ({ page, seed }) => {
+    const model = await openRack(page, seed, TRAY, own);
+    await note(page).click();
+    await expect(panel(page)).toBeVisible();
+    await seed.change(model, removeOwn);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(panel(page)).toHaveCount(0);
+
+    await seed.change(model, [edge(TRAY, SHED, "lends"), edge(SHED, TRAY, "returns")]);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+    await expect(note(page)).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+  });
+});
+
+test.describe("rows of connections", () => {
+  const long = "the one that goes the long way round by the back of the shed and in at the top";
+  const alike: Operation[] = [
+    ...TRAY_AND_SHED,
+    typed(TRAY, SHED, "cable"),
+    typed(TRAY, SHED, "fiber"),
+    typed(SHED, TRAY, "wi-fi", "Guest"),
+    edge(TRAY, SHED),
+    typed(SHED, SINK, "cable", long),
+    typed(SHED, SINK, "fiber"),
+  ];
+
+  test("say what each connection is called, in the words of the lines", async ({ page, seed }) => {
+    await openRack(page, seed, TRAY, alike);
+
+    await page.getByRole("button", { name: "4 connections of Tray itself are not shown here" }).click();
+    const list = panel(page).getByRole("list", { name: "Connections" });
+    for (const name of [
+      "From Shed to Tray: Guest (wi-fi)",
+      "From Tray to Shed",
+      "From Tray to Shed: cable",
+      "From Tray to Shed: fiber",
+    ]) {
+      await expect(list.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+
+    await card(page, "Sink").click();
+    const cut = panel(page).getByRole("button", { name: `From Shed, at the top: ${long} (cable)`, exact: true });
+    await expect(cut).toBeVisible();
+    await expect(panel(page).getByRole("button", { name: "From Shed, at the top: fiber", exact: true })).toBeVisible();
+    const words = cut.getByTitle(`${long} (cable)`);
+    expect(await words.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    expect((await words.boundingBox())!.height).toBeLessThan(20);
+    await expectAccessible(page);
+  });
+});
+
+test.describe("the notes", () => {
+  test("are alike: one size of text, one height, and a sign on the one that opens a list", async ({ page, seed }) => {
+    const model = await openRack(page, seed, TRAY, [...TRAY_AND_SHED, edge(TRAY, SHED), typed(SHED, SINK, "wi-fi")]);
+    await page.evaluate((key) => localStorage.setItem(key, '["wi-fi"]'), `strata:hidden-types:${model}`);
+    await page.reload();
+    await expect(notes(page)).toContainText("wi-fi hidden");
+
+    const own = page.getByRole("button", { name: "1 connection of Tray itself is not shown here" });
+    const all = notes(page).getByRole("button", { name: "Show all" });
+    const said = notes(page).getByText("wi-fi hidden");
+    const [hidden, mine] = await Promise.all([said.locator("..").boundingBox(), own.boundingBox()]);
+    expect(hidden!.height).toBe(mine!.height);
+    const look = (element: Element) => {
+      const { fontSize, fontWeight } = getComputedStyle(element);
+      return `${fontSize} ${fontWeight}`;
+    };
+    expect(await all.evaluate(look)).toBe(await said.evaluate(look));
+    expect(await own.evaluate(look)).toBe(await said.evaluate(look));
+    await expect(own.locator("svg")).toBeVisible();
   });
 });
 
@@ -186,14 +286,31 @@ test.describe("more outside than a side has room for", () => {
     const lines = await page.locator(".react-flow__edge").count();
     await page.mouse.move(from.x + 5, from.y + 5);
     await page.mouse.down();
-    await page.mouse.move(onto.x + onto.width / 2, onto.y + onto.height / 2, { steps: 8 });
-    await expect(more(page, 2).locator(".strata-target")).toHaveCount(0);
+    const [x, y] = [onto.x + onto.width / 2, onto.y + onto.height / 2];
+    await page.mouse.move(x, y, { steps: 8 });
+    // The line drawn ends under the pointer: on a card it would go to, it would end at the border.
+    const preview = page.locator(".react-flow__connection-path");
+    await expect
+      .poll(() =>
+        preview.evaluate(
+          (path: SVGPathElement, [x, y]) => {
+            const end = path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM()!);
+            return Math.hypot(end.x - x!, end.y - y!);
+          },
+          [x, y],
+        ),
+      )
+      .toBeLessThan(4);
     await page.mouse.up();
     await expect(page.locator(".react-flow__edge")).toHaveCount(lines);
   });
 
   test("stand-ins have no grabbing hand, and the card for the rest is one to press", async ({ page, seed }) => {
     await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...fed(13)]);
+
+    // It alone has a sign of the list it opens.
+    await expect(more(page, 2).locator("svg")).toBeVisible();
+    await expect(card(page, `${feed(0)}, outside Tray`).locator("svg")).toHaveCount(0);
 
     await expect(card(page, `${feed(0)}, outside Tray`)).toHaveCSS("cursor", "default");
     await expect(more(page, 2)).toHaveCSS("cursor", "pointer");
@@ -245,6 +362,97 @@ test.describe("more outside than a side has room for", () => {
     });
   }
 
+  const search = async (page: Page, name: string) => {
+    await page.keyboard.press("/");
+    await page.getByRole("combobox").fill(name);
+    await page.keyboard.press("Enter");
+  };
+  // As above: 58 connections behind the card, all in one line.
+  const lineOfMany = () => [
+    ...TRAY_AND_SHED,
+    ...fed(40),
+    ...feeds.slice(11, 40).map((id, n) => typed(id, SINK, "", `again ${n + 1}`)),
+    ...feeds.slice(0, 11).flatMap((id) => [typed(id, TAP, ""), typed(id, TAP, "")]),
+  ];
+  const marked = (page: Page) => panel(page).locator("[aria-current]");
+
+  for (const first of ["searched for", "clicked"]) {
+    test(`a second connection of its line, after the line was ${first}, is shown here too`, async ({ page, seed }) => {
+      await openRack(page, seed, TRAY, lineOfMany());
+      if (first === "searched for") await search(page, "again 29");
+      else await connection(page, "29 more to Sink").or(combined(page, 58, "29 more to Sink")).press("Enter");
+      const list = panel(page).getByRole("list", { name: "Selected connections" });
+      await expect(rows(list)).toHaveCount(58);
+      await page.locator("[data-canvas]").focus();
+
+      await search(page, "again 28");
+
+      await expect(marked(page)).toHaveAccessibleName(`From ${feed(38)} to Sink: again 28`);
+      await expect(marked(page)).toBeFocused();
+      await expect(page).toHaveURL(new RegExp(`/${TRAY}$`));
+    });
+  }
+
+  test("a connection of a hidden type behind it brings the type back and is marked", async ({ page, seed }) => {
+    const spare = typed(feeds[12]!, SINK, "spare", "kept aside");
+    // Those shown have more than the one behind the card will have with its type back.
+    const busy = feeds.slice(0, 11).flatMap((id) => [typed(id, TAP, ""), typed(id, TAP, "")]);
+    const model = await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...fed(13), ...busy, spare]);
+    await page.evaluate((key) => localStorage.setItem(key, '["spare"]'), `strata:hidden-types:${model}`);
+    await page.reload();
+    await expect(more(page, 2)).toBeVisible();
+
+    await search(page, "kept aside");
+
+    await expect(marked(page)).toHaveAccessibleName(`From ${feed(12)} to Sink: kept aside (spare)`);
+    await expect(page).toHaveURL(new RegExp(`/${TRAY}$`));
+    await expect(notes(page)).toHaveCount(0);
+  });
+
+  test("its list shows which way each goes, by the end that is deep inside a node behind it", async ({ page, seed }) => {
+    const busy = feeds.slice(0, 11).flatMap((id) => [typed(id, TAP, ""), typed(id, TAP, ""), typed(id, TAP, "")]);
+    const pipe = randomUUID();
+    const deep = [
+      node(pipe, "Pipe", 0, 0, feeds[11]),
+      typed(pipe, SINK, "", "out one"),
+      typed(pipe, SINK, "", "out two"),
+      typed(TAP, pipe, "", "back"),
+    ];
+    const shown = feeds.slice(0, 11).map((id, n) => [node(id, feed(n), 800, n * 100), typed(id, SINK, "")]);
+    const last = [node(feeds[11]!, feed(11), 800, 1100), node(feeds[12]!, feed(12), 800, 1200), typed(feeds[12]!, SINK, "")];
+    await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...shown.flat(), ...busy, ...last, ...deep]);
+
+    await more(page, 2).click();
+
+    const found = rows(panel(page).getByRole("list", { name: "Connections" }));
+    await expect(found).toHaveCount(4);
+    expect(await found.evaluateAll((all) => all.map((row) => row.getAttribute("aria-label")))).toEqual([
+      "From Tap to Pipe: back",
+      `From ${feed(12)} to Sink`,
+      "From Pipe to Sink: out one",
+      "From Pipe to Sink: out two",
+    ]);
+    const arrows = await found.evaluateAll((all) =>
+      all.map((row) => (row.querySelector("svg")!.classList.contains("lucide-arrow-left") ? "left" : "right")),
+    );
+    expect(arrows).toEqual(["left", "right", "right", "right"]);
+  });
+
+  test("its list does not come back with another card for the rest", async ({ page, seed }) => {
+    const model = await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...fed(13)]);
+    await more(page, 2).click();
+    await expect(panel(page)).toBeVisible();
+    await seed.change(model, [{ op: "removeNode", id: feeds[0]! }]);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(panel(page)).toHaveCount(0);
+
+    await seed.change(model, fed(1));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+    await expect(more(page, 2)).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+  });
+
   test("the focus of what is folded away goes to the card", async ({ page, seed }) => {
     const model = await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...fed(12)]);
     await card(page, `${feed(11)}, outside Tray`).focus();
@@ -292,4 +500,28 @@ test.describe("more outside than a side has room for", () => {
     await expect(page.locator(".react-flow__node-more")).toHaveCount(0);
     await expect(panel(page)).toHaveCount(0);
   });
+});
+
+test.describe("a selected line that another tab adds to", () => {
+  const POT = randomUUID();
+  const two: Operation[] = [...TRAY_AND_SHED, node(POT, "Pot", 0, 0, SHED), typed(POT, SINK, "a"), typed(POT, SINK, "b")];
+
+  for (const [had, start] of [["two", two], ["one", two.slice(0, -1)]] as const) {
+    test(`is let go, so that Delete takes nothing unseen, from a line of ${had}`, async ({ page, seed }) => {
+      const model = await openRack(page, seed, TRAY, start);
+      const own = page.getByRole("group", { name: /from Pot|from Shed/ });
+      await own.press("Enter");
+      await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
+      await expect(panel(page)).toBeVisible();
+
+      await seed.change(model, [typed(POT, SINK, "c")]);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+      await expect(page.locator(".react-flow__edge.selected")).toHaveCount(0);
+      await expect(panel(page)).toHaveCount(0);
+      await page.keyboard.press("Delete");
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      expect((await seed.read(model)).edges).toHaveLength(had === "two" ? 4 : 3);
+    });
+  }
 });

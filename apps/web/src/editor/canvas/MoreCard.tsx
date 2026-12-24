@@ -1,6 +1,7 @@
 import { cn } from "@rudehn/ui";
 import { Handle } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
+import { List } from "lucide-react";
 import { memo } from "react";
 import { SIDES } from "./elements.ts";
 import type { CardNode } from "./elements.ts";
@@ -11,12 +12,16 @@ export const MoreCard = memo(function MoreCard({ data, selected }: NodeProps<Car
     <>
       <div
         className={cn(
-          "strata-card strata-stand-in flex size-full flex-col justify-center overflow-hidden rounded-lg border border-dashed px-3 text-muted-foreground",
+          "strata-card strata-stand-in flex size-full items-center gap-2 overflow-hidden rounded-lg border border-dashed px-3 text-muted-foreground",
           selected && "border-ring ring-2 ring-ring/35",
         )}
       >
-        <span className="truncate text-sm leading-[1.125rem]">{data.count} more</span>
-        <span className="truncate text-xs leading-4">outside this layer</span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-sm leading-[1.125rem]">{data.count} more</span>
+          <span className="truncate text-xs leading-4">outside this layer</span>
+        </span>
+        {/* It alone of the faded cards is picked, for a list. */}
+        <List aria-hidden="true" className="size-4 shrink-0" />
       </div>
       {/* For its lines to end at. Nothing can be connected from it or to it. */}
       {SIDES.map((side) => (

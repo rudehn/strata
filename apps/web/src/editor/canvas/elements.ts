@@ -258,6 +258,22 @@ export const isSelected = ({ edges }: LayerLine, selection: Selection) =>
   edges.every(({ id }) => selection.edges.has(id));
 
 /**
+ * The selected connections that stay selected as the view changes: those still drawn, without those of any line that
+ * takes in a line that was drawn selected and is not so itself. What is selected would otherwise be deleted unseen.
+ */
+export function keptEdges(before: LayerView, now: LayerView, selected: ReadonlySet<string>): string[] {
+  if (selected.size === 0) return [];
+  const selection = { nodes: new Set<string>(), edges: selected };
+  const marked = new Set(
+    before.lines.filter((line) => isSelected(line, selection)).flatMap(({ edges }) => edges.map(({ id }) => id)),
+  );
+  return now.lines.flatMap((line) => {
+    if (!isSelected(line, selection) && line.edges.some(({ id }) => marked.has(id))) return [];
+    return line.edges.flatMap(({ id }) => (selected.has(id) ? [id] : []));
+  });
+}
+
+/**
  * The same array while no line, nothing it says, no line's look and no line's being selected has changed.
  *
  * @param model Each model that is open has its own, by which what is kept of it is found.

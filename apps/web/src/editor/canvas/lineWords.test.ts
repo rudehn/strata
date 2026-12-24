@@ -1,7 +1,7 @@
 import { layerView } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode } from "@strata/core";
 import { describe, expect, it } from "vitest";
-import { lineText, lineWords } from "./lineWords.ts";
+import { connectionCalled, lineText, lineWords } from "./lineWords.ts";
 
 const node = (id: string, name: string, parentId: string | null = null): GraphNode => ({
   id,
@@ -208,5 +208,17 @@ describe("a line to the card for what is left out", () => {
 
     expect(words.ends).toBe("Port 1 to One");
     expect(words.whole.ends).toBe("Rack / Switch / Port 1 to Group / One");
+  });
+});
+
+describe("what a connection is called in a list", () => {
+  const called = (name: string, type: string) => connectionCalled({ name, type } as GraphEdge);
+
+  it("is its name with the type after it, or the one it has, or nothing", () => {
+    expect(called("Guest", "wi-fi")).toBe("Guest (wi-fi)");
+    expect(called("", "wi-fi")).toBe("wi-fi");
+    expect(called(" Guest ", "")).toBe("Guest");
+    expect(called("", "")).toBe("");
+    expect(called("Wi-Fi", "wi-fi")).toBe("Wi-Fi");
   });
 });

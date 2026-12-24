@@ -17,7 +17,6 @@ import { cardOf, everyCard } from "./everyCard.ts";
 import { focusAfter, focusDrawn, focusNode, revealEnds, show } from "./focus.ts";
 import { freeSpot } from "./freeSpot.ts";
 import { snap } from "./places.ts";
-import { isSelected } from "./elements.ts";
 import { useEditor } from "./ui.ts";
 
 const BLOCKED = {
@@ -305,17 +304,22 @@ export function useCommands() {
       ui.setState({ listing: what, details: false });
     }
 
+    /** Goes to where a connection is drawn on its own, if it is anywhere, and selects it there. */
+    function goToEdge(id: string): void {
+      goTo(layerOfEdge(store.getState().graph, id, here(), unseen()), { edge: id });
+    }
+
     /**
      * Shows a connection: where it is drawn on its own, or here, if it is one of those behind a "more" card. There its
      * line is selected, and it is marked among what the panel lists; from that list it is gone on to where it is alone.
      */
     function showEdge(id: string): void {
-      const { graph, selection, select } = store.getState();
+      const { graph, select } = store.getState();
       const type = graph.edges.get(id)?.type;
       if (type !== undefined) hidden.getState().show(type);
       const line = viewAt(here()).lines.find(({ edges }) => edges.some((edge) => edge.id === id));
       const folded = line !== undefined && line.edges.length > 1 && (isMore(line.sourceId) || isMore(line.targetId));
-      if (!folded || isSelected(line, selection)) return goTo(layerOfEdge(graph, id, here(), unseen()), { edge: id });
+      if (!folded) return goToEdge(id);
       if (ui.getState().drag) return;
       leave();
       const among = new Set(line.edges.map((edge) => edge.id));
@@ -372,6 +376,7 @@ export function useCommands() {
       /** Selects a node, in the layer it is in. */
       showNode: (id: string) => goTo(layerOf(store.getState().graph, id), { node: id }),
       showEdge,
+      goToEdge,
       list,
       /** Opens the layer above this one. */
       up: () => {

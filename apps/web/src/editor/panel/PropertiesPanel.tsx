@@ -1,6 +1,6 @@
 // What is selected, to read and edit: a node, a connection, a number of things, or the model itself.
 import { Button, SidePanel } from "@rudehn/ui";
-import { connectionsFromInside, isMore, modelSchema, operationSchema } from "@strata/core";
+import { connectionsFromInside, modelSchema, operationSchema } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, MoreId, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { ArrowLeft, ArrowRight, Copy, CornerLeftUp, FolderInput, RefreshCw, SquareArrowOutDownRight, Trash2 } from "lucide-react";
@@ -13,7 +13,7 @@ import type { StoreApi } from "zustand/vanilla";
 import { compareNames } from "../../lib/order.ts";
 import { nameOf } from "../actions.ts";
 import { useCommands } from "../canvas/commands.ts";
-import { lineWords } from "../canvas/lineWords.ts";
+import { connectionCalled, lineWords } from "../canvas/lineWords.ts";
 import { focusNode, useKeptKeys, useKeptRow } from "../canvas/focus.ts";
 import { useEditor } from "../canvas/ui.ts";
 import { viewOf, wayTo, whereIs } from "../layer.ts";
@@ -119,6 +119,15 @@ function Go({ icon: Icon, label, onClick, current, children }: GoProps) {
   );
 }
 
+/** What a connection is called, under its ends: on one line, and in full when pointed at. */
+function Called({ text }: { text: string }) {
+  return (
+    <span title={text} className="truncate text-xs text-muted-foreground">
+      {text}
+    </span>
+  );
+}
+
 interface EndProps {
   node: GraphNode;
   label: string;
@@ -150,7 +159,7 @@ function End({ node, label, icon, before, after, type }: EndProps) {
       {before && <span className="text-xs text-muted-foreground">{before} </span>}
       <span>{nameOf(node)} </span>
       {elsewhere && <span className="text-xs text-muted-foreground">{elsewhere} </span>}
-      {after && <span className="text-xs text-muted-foreground">{after}</span>}
+      {after && <Called text={after} />}
     </Go>
   );
 }
@@ -172,7 +181,7 @@ function Connections({ graph, node }: { graph: Graph; node: GraphNode }) {
       (a, b) =>
         Number(a.out) - Number(b.out) ||
         compareNames(nameOf(a.other), nameOf(b.other)) ||
-        compareNames(a.edge.name, b.edge.name),
+        compareNames(connectionCalled(a.edge), connectionCalled(b.edge)),
     );
   if (connections.length === 0) return null;
   return (
@@ -182,13 +191,14 @@ function Connections({ graph, node }: { graph: Graph; node: GraphNode }) {
         {connections.map(({ edge, other, out, self }) => {
           const direction = self ? "To itself" : out ? "To" : "From";
           const to = self ? direction : `${direction} ${nameOf(other)}`;
+          const called = connectionCalled(edge);
           return (
             <li key={edge.id}>
               <End
                 node={other}
                 icon={self ? RefreshCw : out ? ArrowRight : ArrowLeft}
-                label={edge.name ? `${to}: ${edge.name}` : to}
-                after={edge.name || undefined}
+                label={called ? `${to}: ${called}` : to}
+                after={called}
                 type={edge.type}
               />
             </li>
@@ -207,26 +217,29 @@ interface ConnectionRowProps {
   /** Where one of the ends is, such as "in Rack", if that is to be said. */
   where?: { id: string; text: string };
   current?: boolean;
+  /** Whether the row is of a selected line, from which the connection is gone on to where it is drawn alone. */
+  on?: boolean;
 }
 
 /** A connection, named by both its ends, which choosing goes to. */
-function ConnectionRow({ edge, source, target, icon, where, current }: ConnectionRowProps) {
+function ConnectionRow({ edge, source, target, icon, where, current, on }: ConnectionRowProps) {
   const commands = useCommands();
   const end = (node: GraphNode, after = "") =>
     where?.id === node.id ? `${nameOf(node)}, ${where.text}${after}` : nameOf(node);
   const ends = `From ${end(source, ",")} to ${end(target)}`;
+  const called = connectionCalled(edge);
   return (
     <Go
       icon={icon}
-      label={edge.name ? `${ends}: ${edge.name}` : ends}
+      label={called ? `${ends}: ${called}` : ends}
       current={current}
-      onClick={() => commands.showEdge(edge.id)}
+      onClick={() => (on ? commands.goToEdge : commands.showEdge)(edge.id)}
     >
       <span>
         {nameOf(source)} to {nameOf(target)}{" "}
       </span>
       {where && <span className="text-xs text-muted-foreground">{where.text} </span>}
-      {edge.name && <span className="text-xs text-muted-foreground">{edge.name}</span>}
+      {called && <Called text={called} />}
     </Go>
   );
 }
@@ -279,7 +292,7 @@ function FromInside({ store, id }: { store: StoreApi<EditorState>; id: string })
             Number(a.out) - Number(b.out) ||
             compareNames(nameOf(a.inside), nameOf(b.inside)) ||
             compareNames(nameOf(a.outside), nameOf(b.outside)) ||
-            compareNames(a.edge.name, b.edge.name),
+            compareNames(connectionCalled(a.edge), connectionCalled(b.edge)),
         ),
     [nodes, edges, id],
   );
@@ -328,7 +341,7 @@ function rowsFrom(graph: Graph, edges: readonly GraphEdge[], of: ReadonlySet<str
         Number(a.out) - Number(b.out) ||
         compareNames(nameOf(a.near), nameOf(b.near)) ||
         compareNames(nameOf(a.far), nameOf(b.far)) ||
-        compareNames(a.edge.name, b.edge.name),
+        compareNames(connectionCalled(a.edge), connectionCalled(b.edge)),
     )
     .map(({ edge, source, target, out }) => ({
       key: edge.id,
@@ -538,7 +551,7 @@ function Selected({ store }: { store: StoreApi<EditorState> }) {
           (a, b) =>
             compareNames(nameOf(a.source), nameOf(b.source)) ||
             compareNames(nameOf(a.target), nameOf(b.target)) ||
-            compareNames(a.edge.name, b.edge.name),
+            compareNames(connectionCalled(a.edge), connectionCalled(b.edge)),
         )
         .map(({ edge, source, target }) => (
           <li key={edge.id}>
@@ -548,6 +561,7 @@ function Selected({ store }: { store: StoreApi<EditorState> }) {
               target={target}
               icon={source === target ? RefreshCw : ArrowRight}
               current={sought?.edge === edge.id}
+              on
             />
           </li>
         ))}
@@ -626,11 +640,14 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const details = useStore(ui, (state) => state.details);
   const listing = useStore(ui, (state) => state.listing);
   const types = useStore(hidden, (state) => state.types);
-  // How many the "more" card being listed stands for, if there still is one. A number, so that the panel is not drawn
-  // again for every change to the model.
-  const behind = useStore(store, (state) =>
-    listing && isMore(listing) ? viewOf(state.graph, layer, types).more.find(({ id }) => id === listing)?.nodes.length : 0,
-  );
+  // How much there is to list: the nodes behind the "more" card, or the open node's own connections. Undefined once
+  // there is none left. A number, so that the panel is not drawn again for every change to the model.
+  const behind = useStore(store, (state) => {
+    if (!listing) return 0;
+    const view = viewOf(state.graph, layer, types);
+    if (listing === "own") return view.own.length || undefined;
+    return view.more.find(({ id }) => id === listing)?.nodes.length;
+  });
   const subject = subjectOf(selection, behind === undefined ? null : listing, details, layer);
   const nothingSelected = selection.nodes.size + selection.edges.size === 0;
   const entering = useStore(ui, (state) => state.entering);
@@ -641,8 +658,14 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   // The card on the canvas that the panel is about.
   const shownCard = subject?.kind === "more" ? subject.id : node;
 
+  // What was listed takes the panel with it, and what had the keyboard there or led there, such as the note.
+  useLayoutEffect(() => {
+    if (behind !== undefined || document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
+  }, [behind]);
+
   // Asked for with nothing selected, neither the model's own details nor a list comes back after something else has
-  // been, and a list of a card that has gone does not come back with another.
+  // been, and a list of what has gone does not come back with more of it.
   useEffect(() => {
     if ((details || listing) && selection.nodes.size + selection.edges.size > 0) ui.setState({ details: false, listing: null });
     else if (behind === undefined) ui.setState({ listing: null });

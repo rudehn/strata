@@ -44,6 +44,9 @@ function oneOf({ name, type }: GraphEdge): Pick<LineWords, "main" | "named"> & {
   return { main, named: called !== "", whole };
 }
 
+/** What one connection is called where it is listed: its name with its type, or whichever it has, or "". */
+export const connectionCalled = (edge: GraphEdge): string => oneOf(edge).whole;
+
 /** Connections counted by type, the most first, and in full. */
 function severalOf(edges: readonly GraphEdge[]): Pick<LineWords, "main" | "named"> & { whole: string; typed: boolean } {
   const counts = new Map<string, number>();

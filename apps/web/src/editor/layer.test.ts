@@ -2,7 +2,7 @@ import { applyBatch, emptyGraph, layerView } from "@strata/core";
 import type { Graph, LayerView, Operation } from "@strata/core";
 import { addEdge, addNode, id } from "@strata/core/testFixtures";
 import { describe, expect, it } from "vitest";
-import { linesOf } from "./canvas/elements.ts";
+import { keptEdges, linesOf } from "./canvas/elements.ts";
 import { viewOf } from "./layer.ts";
 
 function apply(graph: Graph, ...operations: Operation[]): Graph {
@@ -58,13 +58,27 @@ describe("what is left out, through changes", () => {
     expect(check(apply(more, { op: "removeEdge", id: id(1112) })).folded).toEqual([]);
   });
 
-  it("says how many a card stands for as that changes", () => {
-    const more = apply(twelve, thirteenth, addNode(113, { name: named(113) }));
-    check(more);
-    const grown = apply(more, addEdge(1113, 113, 2), addEdge(1200, 112, 2), addEdge(1201, 113, 2));
+  it("says how many a card stands for, on every line of it, as that changes", () => {
+    // Two lines from the card: to 2 and to 3. Those shown have the most.
+    const two = apply(
+      twelve,
+      addNode(3, { parentId: id(1) }),
+      ...range(100, 11).flatMap((n) => [addEdge(2000 + n, n, 3), addEdge(3000 + n, n, 3)]),
+      addNode(113, { name: named(113) }),
+      addEdge(1112, 112, 2),
+      addEdge(3111, 111, 3),
+      addEdge(3112, 112, 3),
+    );
+    // Only what is kept is asked: working it out anew would write over what was kept of each line's words.
+    const model = {};
+    const saying = (graph: Graph, words: string) =>
+      linesOf(graph, viewOf(graph, id(1), none), nothing, model).filter((line) => line.ariaLabel!.includes(words));
+    expect(saying(two, "from 2 more to")).toHaveLength(2);
+    // A third behind the card, which only the line to 2 takes in: the other is as it was.
+    const three = apply(two, addEdge(1113, 113, 2));
 
-    expect(check(grown).said).toContainEqual(expect.stringContaining("from 3 more to"));
-    expect(check(more).said).toContainEqual(expect.stringContaining("from 2 more to"));
+    expect(saying(three, "from 3 more to")).toHaveLength(2);
+    expect(saying(two, "from 2 more to")).toHaveLength(2);
   });
 
   it("follows the order of the most connected", () => {
@@ -75,10 +89,13 @@ describe("what is left out, through changes", () => {
 
   it("follows a rename between equals, which changes no connection", () => {
     const more = apply(twelve, thirteenth);
+    // As the store has it, which keeps the connections it had.
+    const renamed = (name: string) => ({
+      ...apply(more, { op: "updateNode", id: id(100), set: { name } }),
+      edges: more.edges,
+    });
     check(more);
-    expect(check(apply(more, { op: "updateNode", id: id(100), set: { name: "Zulu" } })).folded).toEqual([
-      [named(112), "Zulu"],
-    ]);
+    expect(check(renamed("Zulu")).folded).toEqual([[named(112), "Zulu"]]);
     expect(check(more).folded).toEqual([[named(111), named(112)]]);
   });
 
@@ -99,5 +116,35 @@ describe("what is left out, through changes", () => {
 
     expect(moved.lines).toBe(view.lines);
     expect(moved.more[0]!.nodes[1]!.x).toBe(640);
+  });
+});
+
+describe("a marked line that another takes in", () => {
+  // 3 holds 4, which leads to 2 inside the open node: the lines from the stand-in for 3 are combined.
+  const base = apply(
+    emptyGraph("Depot"),
+    addNode(1),
+    addNode(2, { parentId: id(1) }),
+    addNode(3),
+    addNode(4, { parentId: id(3) }),
+    addEdge(9, 4, 2),
+  );
+  const view = (graph: Graph) => layerView(graph, id(1));
+  const one = view(base);
+  const two = view(apply(base, addEdge(10, 4, 2)));
+  const three = view(apply(base, addEdge(10, 4, 2), addEdge(11, 4, 2)));
+
+  it("is let go whole, so that nothing is selected that is not seen to be", () => {
+    expect(keptEdges(one, two, new Set([id(9)]))).toEqual([]);
+    expect(keptEdges(two, three, new Set([id(9), id(10)]))).toEqual([]);
+  });
+
+  it("stays selected as long as all of it is, and loses what is no longer drawn", () => {
+    expect(keptEdges(two, two, new Set([id(9), id(10)]))).toEqual([id(9), id(10)]);
+    expect(keptEdges(three, two, new Set([id(9), id(10), id(11)]))).toEqual([id(9), id(10)]);
+  });
+
+  it("leaves be one of a line's connections that was gone to on its own", () => {
+    expect(keptEdges(two, three, new Set([id(9)]))).toEqual([id(9)]);
   });
 });

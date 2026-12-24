@@ -15,7 +15,7 @@ import { cardsInBox, inModel } from "./box.ts";
 import { useCommands } from "./commands.ts";
 import { ConnectionPreview } from "./ConnectionPreview.tsx";
 import { ArrowHeads, EdgeLine } from "./EdgeLine.tsx";
-import { boxesOf, cardsOf, isSelected, linesOf, MIN_ZOOM, place } from "./elements.ts";
+import { boxesOf, cardsOf, isSelected, keptEdges, linesOf, MIN_ZOOM, place } from "./elements.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 import { NodeCard } from "./NodeCard.tsx";
 import { placesOf, SNAP } from "./places.ts";
@@ -163,12 +163,15 @@ export function Canvas() {
   useShortcuts(commands, places);
   const keepCard = useKeptCard(view);
 
-  // Another tab may move what is selected out of the layer, where it could be deleted without being seen.
+  // Another tab may move what is selected out of the layer, or add to a selected line, so that what is selected could be
+  // deleted without being seen.
+  const viewBefore = useRef(view);
   useEffect(() => {
+    const before = viewBefore.current;
+    viewBefore.current = view;
     const { selection, select } = store.getState();
     const nodes = [...selection.nodes].filter((id) => view.nodes.some((node) => node.id === id));
-    const drawn = new Set(view.lines.flatMap(({ edges }) => edges.map(({ id }) => id)));
-    const edges = [...selection.edges].filter((id) => drawn.has(id));
+    const edges = keptEdges(before, view, selection.edges);
     if (nodes.length < selection.nodes.size || edges.length < selection.edges.size) {
       select({ nodes: new Set(nodes), edges: new Set(edges) });
     }
