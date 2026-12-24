@@ -45,6 +45,8 @@ async function open(page: Page, seed: Seeding, operations: Operation[]): Promise
 
 const connection = (page: Page) => page.getByRole("group", { name: "Connection from Web to Ledger: writes" });
 const pieces = (page: Page) => connection(page).locator(".react-flow__edge-path");
+/** How many parts the line is drawn in: one path, that starts anew after each gap. */
+const parts = async (page: Page) => ((await pieces(page).getAttribute("d")) ?? "").split("M").length - 1;
 const name = (page: Page) => page.locator(".strata-edge-name");
 const over = (page: Page) => page.locator(".strata-edge-over");
 const card = (page: Page, called: string) => page.getByRole("group", { name: called, exact: true });
@@ -92,7 +94,7 @@ const onLine = (page: Page) =>
 test("a line bends round a card in its way, with its name on it", async ({ page, seed }) => {
   await open(page, seed, PAST);
 
-  await expect(pieces(page)).toHaveCount(1);
+  await expect.poll(() => parts(page)).toBe(1);
   await expect(pieces(page)).toHaveAttribute("d", /Q/);
   expect(await overCards(page, "Cache")).toBe(0);
   const label = await middle(name(page));
@@ -109,7 +111,7 @@ test("a line bends round a card in its way, with its name on it", async ({ page,
 test("a line that cannot bend clear stops short of the cards, and is whole when pointed at or picked", async ({ page, seed }) => {
   await open(page, seed, UNDER);
 
-  await expect(pieces(page)).toHaveCount(2);
+  await expect.poll(() => parts(page)).toBe(2);
   for (let i = 1; i <= 7; i++) expect(await overCards(page, `Wall ${i}`)).toBe(0);
   await expect(over(page)).toHaveCount(0);
   const at = await middle(name(page));
@@ -161,16 +163,16 @@ test("a line settles when the card that was dragged is let go", async ({ page, s
 
 test("while a card is dragged its own lines are straight and whole", async ({ page, seed }) => {
   await open(page, seed, UNDER);
-  await expect(pieces(page)).toHaveCount(2);
+  await expect.poll(() => parts(page)).toBe(2);
   const from = await middle(card(page, "Ledger"));
 
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x + 40, from.y + 8, { steps: 5 });
-  await expect(pieces(page)).toHaveCount(1);
+  await expect.poll(() => parts(page)).toBe(1);
   await expect(pieces(page)).toHaveAttribute("d", /L/);
   await page.mouse.up();
-  await expect(pieces(page)).toHaveCount(2);
+  await expect.poll(() => parts(page)).toBe(2);
 });
 
 test("a layer is drawn the same after a reload", async ({ page, seed }) => {
@@ -253,7 +255,19 @@ test("a selected line stays in front while its card is dragged", async ({ page, 
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x + 8, from.y + 40, { steps: 5 });
-  await expect(pieces(page)).toHaveCount(1);
+  await expect.poll(() => parts(page)).toBe(1);
   await expect(over(page)).toHaveCount(1);
   await page.mouse.up();
+});
+
+test("far out, where no name can be read, pointing at a line says it", async ({ page, seed }) => {
+  // Far apart, so that the layer opens too far out for names.
+  await open(page, seed, [node(WEB, "Web", 0, 0), node(LEDGER, "Ledger", 6000, 0), edge(WEB, LEDGER, "writes")]);
+  await expect(name(page)).toHaveCount(0);
+  await expect(connection(page).locator("title")).toHaveCount(0);
+
+  const at = await onLine(page);
+  await page.mouse.move(at.x, at.y);
+
+  await expect(connection(page).locator("title")).toHaveText("writes");
 });

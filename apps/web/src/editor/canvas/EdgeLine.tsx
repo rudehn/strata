@@ -72,28 +72,18 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
   const [pointed, setPointed] = useState(false);
   if (!from || !to || !data) return null;
   const { words, label, route = STRAIGHT } = data;
-  const { path, pieces } = edgePath(rectOf(from), rectOf(to), data.offset, source === target, route.bend);
-  const drawn = pieces(route.gaps);
+  const { path, drawn } = edgePath(rectOf(from), rectOf(to), data.offset, source === target, route.bend);
   const head = `url(#${ARROW}${selected || focused ? "-selected" : ""})`;
   const said = words.main || words.ends;
   const whole = selected || focused || pointed;
   const point = { onPointerEnter: () => setPointed(true), onPointerLeave: () => setPointed(false) };
   return (
     <>
-      {drawn.map((piece, i) => (
-        <path
-          key={i}
-          ref={i === 0 ? line : undefined}
-          className="react-flow__edge-path"
-          d={piece.path}
-          // Only where there is something to say, which for most lines there is not.
-          strokeDashoffset={piece.offset || undefined}
-          markerEnd={i === drawn.length - 1 ? head : undefined}
-        />
-      ))}
-      <path className="react-flow__edge-interaction" d={path} fill="none" strokeOpacity={0} strokeWidth={16} {...point}>
-        {/* For when the view is too far out for any label. */}
-        {said && !label && <title>{[words.whole.main, words.whole.ends].filter(Boolean).join(", ")}</title>}
+      {/* One path, in parts where it passes under cards: the arrowhead is on the last. */}
+      <path ref={line} className="react-flow__edge-path" d={drawn(route.gaps)} markerEnd={head} />
+      <path className="react-flow__edge-interaction" d={path} {...point}>
+        {/* For when the view is too far out for any label. Only made when it is wanted: a thousand take their time. */}
+        {pointed && said && !label && <title>{[words.whole.main, words.whole.ends].filter(Boolean).join(", ")}</title>}
       </path>
       {/* Also while its card is dragged, when it is whole but would else go back behind the cards. */}
       {whole && (route.gaps.length > 0 || from.dragging || to.dragging) && (

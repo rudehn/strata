@@ -80,6 +80,13 @@ describe("edge paths", () => {
   });
 });
 
+/** The point half way, by its parameter, of the curve written as these numbers: two, three or four points. */
+function halfOf(values: number[]): { x: number; y: number } {
+  let points = Array.from({ length: values.length / 2 }, (_, i) => ({ x: values[i * 2]!, y: values[i * 2 + 1]! }));
+  while (points.length > 1) points = points.slice(1).map((b, i) => ({ x: (points[i]!.x + b.x) / 2, y: (points[i]!.y + b.y) / 2 }));
+  return points[0]!;
+}
+
 describe("the pieces of a line", () => {
   // Level, from 184 to 638: 454 long.
   const line = () => edgePath(rect(0, 0), rect(640, 0), 0);
@@ -127,6 +134,36 @@ describe("the pieces of a line", () => {
     const short = edgePath(rect(0, 0), rect(194, 0), 0);
 
     expect(short.pieces([[0, 1]])).toEqual([{ path: short.path, offset: 0, from: 0, to: 1 }]);
+  });
+
+  it("are drawn as one path, which starts anew after each gap", () => {
+    const curved = edgePath(rect(0, 0), rect(640, 0), 0, false, 150);
+    const gaps: [number, number][] = [
+      [0.2, 0.3],
+      [0.6, 0.7],
+    ];
+
+    expect(curved.drawn(gaps)).toBe(curved.pieces(gaps).map(({ path }) => path).join(" "));
+    expect(curved.drawn([])).toBe(curved.path);
+  });
+
+  it.each([
+    ["a straight line", () => line()],
+    ["a curve", () => edgePath(rect(0, 0), rect(640, 320), 0, false, 90)],
+    ["a loop", () => edgePath(rect(0, 100), rect(0, 100), 0, true)],
+  ])("of %s lie on it, from where they start to where they end", (_, make) => {
+    const whole = make();
+
+    for (const { path, from, to } of whole.pieces([[0.2, 0.35], [0.55, 0.8]])) {
+      const points = numbers(path);
+      for (const [i, t] of [[0, from], [points.length - 2, to]] as const) {
+        expect(Math.hypot(points[i]! - whole.at(t).x, points[i + 1]! - whole.at(t).y)).toBeLessThan(0.1);
+      }
+      // Half way along the part, by its own control points, is half way between its two ends on the whole.
+      const half = halfOf(points);
+      const there = whole.at((from + to) / 2);
+      expect(Math.hypot(half.x - there.x, half.y - there.y)).toBeLessThan(0.1);
+    }
   });
 
   it("of a loop are parts of the same curve", () => {

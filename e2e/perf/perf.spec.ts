@@ -305,7 +305,9 @@ test("500 nodes and 1,000 edges, all in view", async ({ page, browser, seed }) =
 
   // The layer's 1,000 lines are routed round its 500 cards: some pass under one, and so are drawn in pieces.
   await open(page, id, 500, 1000);
-  const pieces = await page.locator(".react-flow__edge-path").count();
+  const pieces = await page
+    .locator(".react-flow__edge-path")
+    .evaluateAll((paths) => paths.reduce((sum, path) => sum + path.getAttribute("d")!.split("M").length - 1, 0));
   record("500 nodes, pieces of 1,000 lines", [pieces], String);
   expect(pieces, "pieces of lines, more than one to a line where it passes under a card").toBeGreaterThan(1000);
   const dragged = idOf("node", 250);

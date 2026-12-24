@@ -24,6 +24,8 @@ export interface EdgePath {
    * first and last 8 px are kept whatever is to be left out.
    */
   pieces: (gaps: readonly Span[]) => Piece[];
+  /** The same parts as the data of one path, for a line without a pattern. */
+  drawn: (gaps: readonly Span[]) => string;
 }
 
 /** A stretch of a line, from 0 at its start to 1 at its end. */
@@ -92,33 +94,43 @@ export function curveOf(source: Rect, target: Rect, push: number): { start: Poin
 
 const between = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 
-/** The point of the Bezier curve through these control points at which each step goes as far as its `t` says. */
-function blossom(points: readonly Point[], ts: readonly number[]): Point {
-  let left = points;
-  for (const t of ts) left = left.slice(1).map((point, i) => between(left[i]!, point, t));
-  return left[0]!;
+/** The point of a line, given by its two, three or four control points, at t. */
+function pointAt(points: readonly Point[], t: number): Point {
+  const [a, b, c, d] = points as [Point, Point, Point?, Point?];
+  const ab = between(a, b, t);
+  if (!c) return ab;
+  const bc = between(b, c, t);
+  const abc = between(ab, bc, t);
+  return d ? between(abc, between(bc, between(c, d, t), t), t) : abc;
 }
 
-const pointAt = (points: readonly Point[], t: number) => blossom(points, Array<number>(points.length - 1).fill(t));
+/** The control points of its stretch from t = f to t = g. */
+function stretch(points: readonly Point[], f: number, g: number): Point[] {
+  const [a, b, c, d] = points as [Point, Point, Point?, Point?];
+  if (!c) return [between(a, b, f), between(a, b, g)];
+  const [abf, bcf, abg, bcg] = [between(a, b, f), between(b, c, f), between(a, b, g), between(b, c, g)];
+  if (!d) return [between(abf, bcf, f), between(abf, bcf, g), between(abg, bcg, g)];
+  const [cdf, cdg] = [between(c, d, f), between(c, d, g)];
+  const [ff, ffb, gg, ggb] = [between(abf, bcf, f), between(bcf, cdf, f), between(abg, bcg, g), between(bcg, cdg, g)];
+  const [fg, fgb] = [between(abf, bcf, g), between(bcf, cdf, g)];
+  return [between(ff, ffb, f), between(ff, ffb, g), between(fg, fgb, g), between(gg, ggb, g)];
+}
 
 // What a command of path data is called, by how many points follow it.
 const COMMANDS = ["", "L", "Q", "C"];
 
 /** Path data for a curve, or for a straight line when two points are given. */
-const written = ([first, ...rest]: readonly Point[]) =>
-  `M ${write(first!)} ${COMMANDS[rest.length]} ${rest.map(write).join(" ")}`;
+function written(points: readonly Point[]): string {
+  let path = `M ${write(points[0]!)} ${COMMANDS[points.length - 1]}`;
+  for (let i = 1; i < points.length; i++) path += ` ${write(points[i]!)}`;
+  return path;
+}
 
 // Enough straight steps to measure any curve a layer has to within a small part of a dash.
 const STEPS = 64;
 
-/**
- * The parts of a line that are kept.
- * @param points The control points of its curve: two where it is straight.
- */
-function piecesOf(points: readonly Point[], gaps: readonly Span[]): Piece[] {
-  const whole = [{ path: written(points), offset: 0, from: 0, to: 1 }];
-  if (gaps.length === 0) return whole;
-  // How far along the line each step of it is.
+/** How far along the line each step of it is. */
+function measured(points: readonly Point[]): number[] {
   const along = [0];
   let last = points[0]!;
   for (let step = 1; step <= STEPS; step++) {
@@ -126,36 +138,65 @@ function piecesOf(points: readonly Point[], gaps: readonly Span[]): Piece[] {
     along.push(along[step - 1]! + Math.hypot(point.x - last.x, point.y - last.y));
     last = point;
   }
-  const length = along[STEPS]!;
-  if (length <= ENDS * 2) return whole;
-  const lengthAt = (t: number) => {
-    const step = Math.floor(t * STEPS);
-    const [a, b] = [pointAt(points, step / STEPS), pointAt(points, t)];
-    return along[step]! + Math.hypot(b.x - a.x, b.y - a.y);
-  };
-  const tAt = (far: number) => {
-    const step = along.findIndex((value) => value >= far) - 1;
-    return (step + (far - along[step]!) / (along[step + 1]! - along[step]!)) / STEPS;
-  };
-  const [first, final] = [tAt(ENDS), tAt(length - ENDS)];
+  return along;
+}
 
-  const kept: [number, number][] = [];
+/** How far along a line a point of it is, and the other way round. A straight one needs no measuring. */
+function ruler(points: readonly Point[]) {
+  if (points.length === 2) {
+    const [a, b] = points as [Point, Point];
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    return { length, lengthAt: (t: number) => length * t, tAt: (far: number) => far / length };
+  }
+  const along = measured(points);
+  return {
+    length: along[STEPS]!,
+    lengthAt: (t: number) => {
+      const step = Math.floor(t * STEPS);
+      const [a, b] = [pointAt(points, step / STEPS), pointAt(points, t)];
+      return along[step]! + Math.hypot(b.x - a.x, b.y - a.y);
+    },
+    tAt: (far: number) => {
+      const step = along.findIndex((value) => value >= far) - 1;
+      return (step + (far - along[step]!) / (along[step + 1]! - along[step]!)) / STEPS;
+    },
+  };
+}
+
+/** The stretches of a line that are kept. */
+function kept({ length, tAt }: ReturnType<typeof ruler>, gaps: readonly Span[]): Span[] {
+  if (length <= ENDS * 2) return [[0, 1]];
+  const [first, final] = [tAt(ENDS), tAt(length - ENDS)];
+  const spans: Span[] = [];
   let from = 0;
   for (const [a, b] of gaps) {
     const [start, end] = [Math.max(a, first), Math.min(b, final)];
     if (end <= start) continue;
-    if (start > from) kept.push([from, start]);
+    if (start > from) spans.push([from, start]);
     from = end;
   }
-  kept.push([from, 1]);
-  const degree = points.length - 1;
-  return kept.map(([a, b]) => ({
-    // The control points of the stretch from a to b.
-    path: written(points.map((_, i) => blossom(points, [...Array<number>(degree - i).fill(a), ...Array<number>(i).fill(b)]))),
-    offset: a === 0 ? 0 : round(lengthAt(a)),
-    from: a,
-    to: b,
-  }));
+  spans.push([from, 1]);
+  return spans;
+}
+
+/** @param points The control points of the line's curve: two where it is straight. */
+function parts(points: readonly Point[]): Pick<EdgePath, "pieces" | "drawn"> {
+  return {
+    drawn: (gaps) =>
+      gaps.length === 0
+        ? written(points)
+        : kept(ruler(points), gaps).map(([a, b]) => written(stretch(points, a, b))).join(" "),
+    pieces: (gaps) => {
+      if (gaps.length === 0) return [{ path: written(points), offset: 0, from: 0, to: 1 }];
+      const along = ruler(points);
+      return kept(along, gaps).map(([a, b]) => ({
+        path: written(stretch(points, a, b)),
+        offset: a === 0 ? 0 : round(along.lengthAt(a)),
+        from: a,
+        to: b,
+      }));
+    },
+  };
 }
 
 const reachOf = (index: number) => LOOP + index * LOOP_STEP;
@@ -193,7 +234,7 @@ function loop(box: Rect, index: number): EdgePath {
     at: (t) => pointAt(points, t),
     end,
     chord: { x: end.x - start.x, y: end.y - start.y },
-    pieces: (gaps) => piecesOf(points, gaps),
+    ...parts(points),
   };
 }
 
@@ -216,7 +257,7 @@ export function edgePath(source: Rect, target: Rect, offset: number, self = fals
     at,
     end,
     chord: { x: end.x - start.x, y: end.y - start.y },
-    pieces: (gaps) => piecesOf(points, gaps),
+    ...parts(points),
   };
 }
 

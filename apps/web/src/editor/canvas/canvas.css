@@ -19,6 +19,12 @@
     stroke: var(--xy-edge-stroke);
     stroke-width: 1.25;
   }
+  /* The wider part that takes the pointer. Said here once and not on each. */
+  .react-flow__edge-interaction {
+    fill: none;
+    stroke-opacity: 0;
+    stroke-width: 16;
+  }
   .react-flow__edge:hover .react-flow__edge-path {
     stroke: var(--gray-11);
   }
