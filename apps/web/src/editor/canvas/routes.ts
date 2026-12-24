@@ -1,6 +1,6 @@
 // How each line gets past the cards it does not touch: bent round them where a gentle bend is enough, and else passing
 // under them with a gap on both sides. Only where cards are and what is connected matter.
-import { curveOf, edgePath, FAN, fanOut, loopBox } from "./edgePaths.ts";
+import { curveOf, edgePath, FAN, loopBox } from "./edgePaths.ts";
 import type { Point, Rect, Span } from "./edgePaths.ts";
 import { Grid, overlaps } from "./grid.ts";
 
@@ -27,13 +27,10 @@ const SHORT = 9;
 // Bends are tried this much further apart each time.
 const STEP = 12;
 const MOST = 240;
-// The side of the squares cards are looked up by, of those the corridors of worked out lines are, and of those the
-// regions of lines yet to be worked out are.
+// The side of the squares cards are looked up by.
 const CARD_CELL = 256;
-const LINE_CELL = 512;
-const PENDING_CELL = 1024;
-// A region of more of those than this is looked at every time instead.
-const WIDE = 64;
+// More cards than this moved at once, and all is worked out again.
+const MANY = 64;
 // A loop is taken to be as many straight steps, each far shorter than what a line stops short of a card by.
 const LOOP_STEPS = 128;
 // A line longer than this, across a vast model, is not walked square by square: all is looked at for it.
@@ -76,6 +73,8 @@ function mostBend(a: Rect, b: Rect): number {
 const isFar = ({ from, to }: Corridor) => Math.abs(to.x - from.x) + Math.abs(to.y - from.y) > FAR;
 
 const NOWHERE: Span[] = [];
+// Where between two cuts of a curve it is looked at, to tell whether that stretch is inside.
+const OFF_CENTRE = 0.4321;
 
 /** Whether all of the box is on one side of the line through a and b, and `c` on the other or on the line. */
 function beyond({ x, y, width, height }: Rect, a: Point, b: Point, c: Point): boolean {
@@ -93,8 +92,67 @@ function beyond({ x, y, width, height }: Rect, a: Point, b: Point, c: Point): bo
   return most < 0 || least > 0;
 }
 
+// How a curve crosses a side of a box: not, well within it, or at or all but at a corner, where rounding would have to
+// say whether it went in.
+const NONE = 0;
+const SIDE = 1;
+const CORNER = 2;
+
+// How near a corner a curve has to cross for it to be in doubt.
+const NICETY = 1e-6;
+
+/**
+ * Whether any of the curve is within `by` of the box: what `inside` says of the box made that much bigger, without the
+ * arrays, as it is asked of every bend of every line.
+ */
+export function hits(box: Rect, by: number, start: Point, control: Point, end: Point): boolean {
+  const [left, top, right, bottom] = [box.x - by, box.y - by, box.x + box.width + by, box.y + box.height + by];
+  // The curve keeps to the triangle of its three points.
+  if (
+    (start.x <= left && control.x <= left && end.x <= left) ||
+    (start.x >= right && control.x >= right && end.x >= right) ||
+    (start.y <= top && control.y <= top && end.y <= top) ||
+    (start.y >= bottom && control.y >= bottom && end.y >= bottom)
+  ) {
+    return false;
+  }
+  const within = ({ x, y }: Point) => x > left && x < right && y > top && y < bottom;
+  if (within(start) || within(end)) return true;
+  // With both ends outside, it gets in only over a side. An end right on one, as the grid cards stand on often has it,
+  // is a doubt like a corner: looked at in full.
+  const on = ({ x, y }: Point) => x === left || x === right || y === top || y === bottom;
+  let doubt = on(start) || on(end);
+  for (const [side, across] of [[left, true], [right, true], [top, false], [bottom, false]] as const) {
+    const crossing = across
+      ? crosses(start.x, control.x, end.x, side, start.y, control.y, end.y, top, bottom)
+      : crosses(start.y, control.y, end.y, side, start.x, control.x, end.x, left, right);
+    if (crossing === SIDE) return true;
+    doubt ||= crossing === CORNER;
+  }
+  return doubt && inside(inflated(box, by), start, control, end).length > 0;
+}
+
+/** How the curve crosses a side: where its one coordinate (p, q, r) is `side`, the other (u, v, w) is between. */
+function crosses(p: number, q: number, r: number, side: number, u: number, v: number, w: number, least: number, most: number): number {
+  const a = p - 2 * q + r;
+  const b = 2 * (q - p);
+  const c = p - side;
+  const at = (t: number) => {
+    if (!(t > 0 && t < 1)) return NONE;
+    const other = (1 - t) * (1 - t) * u + 2 * t * (1 - t) * v + t * t * w;
+    if (other < least - NICETY || other > most + NICETY) return NONE;
+    return other > least + NICETY && other < most - NICETY ? SIDE : CORNER;
+  };
+  if (Math.abs(a) < 1e-9) return b === 0 ? NONE : at(-c / b);
+  const root = b * b - 4 * a * c;
+  if (root <= 0) return NONE;
+  const far = Math.sqrt(root);
+  const first = at((-b - far) / (2 * a));
+  return first === SIDE ? first : Math.max(first, at((-b + far) / (2 * a)));
+}
+
 /** The stretches of the curve that are inside the box, from 0 at its start to 1 at its end. */
-function inside(box: Rect, start: Point, control: Point, end: Point): Span[] {
+export function inside(box: Rect, start: Point, control: Point, end: Point): Span[] {
   const [left, top, right, bottom] = [box.x, box.y, box.x + box.width, box.y + box.height];
   // The curve keeps to the triangle of its three points.
   if (
@@ -131,7 +189,9 @@ function inside(box: Rect, start: Point, control: Point, end: Point): Span[] {
   const found: Span[] = [];
   for (let i = 1; i < cuts.length; i++) {
     const [from, to] = [cuts[i - 1]!, cuts[i]!];
-    const t = (from + to) / 2;
+    // Not halfway: cuts even about the curve's furthest point would put that one there, and where it only touches a
+    // side from within, it would be taken to be outside.
+    const t = from + (to - from) * OFF_CENTRE;
     const x = (1 - t) ** 2 * start.x + 2 * t * (1 - t) * control.x + t ** 2 * end.x;
     const y = (1 - t) ** 2 * start.y + 2 * t * (1 - t) * control.y + t ** 2 * end.y;
     if (to > from && x > left && x < right && y > top && y < bottom) found.push([from, to]);
@@ -221,14 +281,10 @@ export class Routes {
 interface Group {
   ends: readonly [string, string];
   members: Member[];
-  /** The ends and members, by which it is seen to be as before. */
-  signature: string;
-  /** Where its lines could be, however they are bent, while they are yet to be worked out. */
+  /** Where its lines could be, however they are bent. Absent until it is asked for, or while a card is missing. */
   region?: Rect;
-  pendingCells?: number[];
   /** Where a card could bear on its routes, once worked out. */
   corridor?: Corridor;
-  cells?: number[];
   /** Absent until they are worked out. */
   routes?: Route[];
   /** Those worked out before a change, kept for when they come out the same. */
@@ -237,23 +293,21 @@ interface Group {
 
 const isLoop = ({ ends }: Group) => ends[0] === ends[1];
 
-/** Every line's group, by the cards it joins. */
-function groupsOf(lines: readonly LineEnds[]): Map<string, Group> {
-  const offsets = fanOut(lines);
-  const groups = new Map<string, Group>();
-  for (const { id, sourceId, targetId } of lines) {
-    const forward = sourceId <= targetId;
-    const ends = forward ? ([sourceId, targetId] as const) : ([targetId, sourceId] as const);
-    const key = ends.join(" ");
-    let group = groups.get(key);
-    if (!group) groups.set(key, (group = { ends, members: [], signature: "" }));
-    group.members.push({ id, offset: offsets.get(id)! * (forward ? 1 : -1), forward });
-  }
-  for (const group of groups.values()) {
-    group.members.sort((a, b) => (a.id < b.id ? -1 : 1));
-    group.signature = group.members.map(({ id, forward }) => `${id}${forward ? ">" : "<"}`).join();
-  }
-  return groups;
+const keyOf = ({ sourceId, targetId }: LineEnds) =>
+  sourceId <= targetId ? `${sourceId} ${targetId}` : `${targetId} ${sourceId}`;
+
+/** A card, with when it was last looked at, so that one in several squares is looked at once. */
+interface Placed {
+  id: string;
+  box: Rect;
+  seen: number;
+}
+
+/** A line, with when it was last among those given. */
+interface Known {
+  line: LineEnds;
+  key: string;
+  seen: number;
 }
 
 /**
@@ -261,19 +315,15 @@ function groupsOf(lines: readonly LineEnds[]): Map<string, Group> {
  * costs no more than what is near it.
  */
 export class Router {
-  readonly #boxes = new Map<string, Rect>();
-  readonly #cards = new Grid<string>(CARD_CELL);
+  readonly #boxes = new Map<string, Placed>();
+  readonly #cards = new Grid<Placed>(CARD_CELL);
   #lines?: readonly LineEnds[];
-  #groups = new Map<string, Group>();
+  readonly #known = new Map<string, Known>();
+  readonly #groups = new Map<string, Group>();
   /** The groups that end on each card. */
-  #ends = new Map<string, Group[]>();
-  /** The groups worked out, by where a card could bear on them. */
-  readonly #corridors = new Grid<Group>(LINE_CELL);
-  readonly #wide = new Set<Group>();
-  /** The groups yet to be worked out, also by where their lines could be. */
+  readonly #ends = new Map<string, Set<Group>>();
   readonly #pending = new Set<Group>();
-  readonly #pendingAt = new Grid<Group>(PENDING_CELL);
-  readonly #pendingWide = new Set<Group>();
+  #turn = 0;
   readonly #all = new Map<string, Route>();
   #routes = new Routes(this.#all);
   #held: ReadonlySet<string> = new Set();
@@ -296,9 +346,10 @@ export class Router {
     this.#disturb(this.#takeCards(cards));
     if (lines !== this.#lines) this.#takeLines(lines);
     this.#hold(held);
-    for (const group of this.#pendingNear(view)) {
+    for (const group of this.#pending) {
       if (only && !group.members.some(({ id }) => only.has(id))) continue;
-      if (group.region && overlaps(group.region, view)) this.#workOut(group);
+      const region = this.#regionOf(group);
+      if (region && overlaps(region, view)) this.#workOut(group);
     }
     if (this.#changed) this.#routes = new Routes(this.#all);
     this.#changed = false;
@@ -307,16 +358,11 @@ export class Router {
 
   /** Whether there are lines in the view that have yet to be worked out. */
   wants(view: Rect): boolean {
-    for (const { region } of this.#pendingNear(view)) if (region && overlaps(region, view)) return true;
+    for (const group of this.#pending) {
+      const region = this.#regionOf(group);
+      if (region && overlaps(region, view)) return true;
+    }
     return false;
-  }
-
-  /** All that are pending in the view, and maybe more, each once. */
-  #pendingNear(view: Rect): Iterable<Group> {
-    // Where the view spans more squares than there is anything pending, looking at all of it is quicker.
-    const squares = (view.width / PENDING_CELL + 1) * (view.height / PENDING_CELL + 1);
-    if (squares >= this.#pending.size) return [...this.#pending];
-    return new Set([...this.#pendingAt.near(view), ...this.#pendingWide]);
   }
 
   #isHeld({ ends }: Group): boolean {
@@ -349,115 +395,145 @@ export class Router {
   /** @returns the cards that have come, gone or changed, each with every box it had or has. */
   #takeCards(cards: ReadonlyMap<string, Rect>): { id: string; box: Rect }[] {
     const moved: { id: string; box: Rect }[] = [];
-    const drop = (id: string, box: Rect) => {
-      this.#cards.remove(this.#cards.cells(box), id);
-      this.#boxes.delete(id);
-      moved.push({ id, box });
+    const drop = (card: Placed) => {
+      this.#cards.remove(this.#cards.cells(card.box), card);
+      this.#boxes.delete(card.id);
+      moved.push(card);
     };
     for (const [id, box] of cards) {
       const last = this.#boxes.get(id);
-      if (last && last.x === box.x && last.y === box.y && last.width === box.width && last.height === box.height) continue;
-      if (last) drop(id, last);
-      this.#boxes.set(id, box);
-      this.#cards.add(this.#cards.cells(box), id);
-      moved.push({ id, box });
+      const was = last?.box;
+      if (was === box || (was && was.x === box.x && was.y === box.y && was.width === box.width && was.height === box.height)) continue;
+      if (last) drop(last);
+      const card = { id, box, seen: 0 };
+      this.#boxes.set(id, card);
+      this.#cards.add(this.#cards.cells(box), card);
+      moved.push(card);
     }
-    for (const [id, box] of this.#boxes) if (!cards.has(id)) drop(id, box);
+    if (this.#boxes.size > cards.size) for (const [id, card] of this.#boxes) if (!cards.has(id)) drop(card);
     return moved;
   }
 
+  /** Only the groups with a line that has come, gone or changed its cards are made anew. */
   #takeLines(lines: readonly LineEnds[]): void {
     this.#lines = lines;
-    const groups = groupsOf(lines);
-    for (const [key, group] of this.#groups) {
-      if (groups.get(key)?.signature === group.signature) groups.set(key, group);
-      else this.#drop(group);
+    const turn = ++this.#turn;
+    const touched = new Map<string, { come: LineEnds[]; gone: Set<string> }>();
+    const at = (key: string) => {
+      let it = touched.get(key);
+      if (!it) touched.set(key, (it = { come: [], gone: new Set() }));
+      return it;
+    };
+    for (const line of lines) {
+      const known = this.#known.get(line.id);
+      if (known && known.line.sourceId === line.sourceId && known.line.targetId === line.targetId) {
+        known.seen = turn;
+        continue;
+      }
+      if (known) at(known.key).gone.add(line.id);
+      const key = keyOf(line);
+      at(key).come.push(line);
+      this.#known.set(line.id, { line, key, seen: turn });
     }
-    const fresh = [...groups].filter(([key, group]) => this.#groups.get(key) !== group);
-    this.#groups = groups;
-    this.#ends = new Map();
-    for (const group of groups.values()) {
-      for (const end of new Set(group.ends)) {
-        const there = this.#ends.get(end);
-        if (there) there.push(group);
-        else this.#ends.set(end, [group]);
+    if (this.#known.size > lines.length) {
+      for (const [id, { key, seen }] of this.#known) {
+        if (seen === turn) continue;
+        at(key).gone.add(id);
+        this.#known.delete(id);
       }
     }
-    for (const [, group] of fresh) this.#await(group);
+    for (const [key, { come, gone }] of touched) this.#regroup(key, come, gone);
+  }
+
+  #regroup(key: string, come: readonly LineEnds[], gone: ReadonlySet<string>): void {
+    const last = this.#groups.get(key);
+    const members = (last?.members ?? []).filter(({ id }) => !gone.has(id));
+    for (const { id, sourceId, targetId } of come) members.push({ id, offset: 0, forward: sourceId <= targetId });
+    if (last) {
+      this.#drop(last);
+      this.#pending.delete(last);
+      this.#groups.delete(key);
+      for (const end of last.ends) {
+        const there = this.#ends.get(end);
+        there?.delete(last);
+        if (there?.size === 0) this.#ends.delete(end);
+      }
+    }
+    if (members.length === 0) return;
+    const [a, b] = key.split(" ") as [string, string];
+    // As fanOut has it, seen from the first card.
+    members.sort((one, other) => (one.id < other.id ? -1 : 1));
+    const group: Group = {
+      ends: [a, b],
+      members: members.map((member, i) => ({ ...member, offset: a === b ? i : i - (members.length - 1) / 2 })),
+    };
+    this.#groups.set(key, group);
+    for (const end of group.ends) {
+      const there = this.#ends.get(end);
+      if (there) there.add(group);
+      else this.#ends.set(end, new Set([group]));
+    }
+    this.#pending.add(group);
   }
 
   /** Where the lines of a group could be, if its cards are there. */
   #regionOf(group: Group): Rect | undefined {
-    const [a, b] = [this.#boxes.get(group.ends[0]), this.#boxes.get(group.ends[1])];
+    if (group.region) return group.region;
+    const [a, b] = [this.#boxes.get(group.ends[0])?.box, this.#boxes.get(group.ends[1])?.box];
     if (!a || !b) return undefined;
     // The outer loop takes up all that the others do.
-    if (isLoop(group)) return inflated(loopBox(a, group.members.length - 1), SHORT);
-    const aside = fanOf(group) + mostBend(a, b) + CLEAR;
+    if (isLoop(group)) return (group.region = inflated(loopBox(a, group.members.length - 1), SHORT));
+    // No less than the most it is bent, which goes by the line from border to border.
+    const most = Math.min(MOST, Math.hypot(b.x + b.width / 2 - a.x - a.width / 2, b.y + b.height / 2 - a.y - a.height / 2) / 3);
+    const aside = fanOf(group) + most + CLEAR;
     const left = Math.min(a.x, b.x) - aside;
     const top = Math.min(a.y, b.y) - aside;
-    return {
+    return (group.region = {
       x: left,
       y: top,
       width: Math.max(a.x + a.width, b.x + b.width) + aside - left,
       height: Math.max(a.y + a.height, b.y + b.height) + aside - top,
-    };
+    });
   }
 
-  /** Puts a group among those to be worked out. */
-  #await(group: Group): void {
-    this.#unawait(group);
-    this.#pending.add(group);
-    group.region = this.#regionOf(group);
-    if (!group.region) return;
-    const { width, height } = group.region;
-    if ((width / PENDING_CELL) * (height / PENDING_CELL) > WIDE) this.#pendingWide.add(group);
-    else this.#pendingAt.add((group.pendingCells = this.#pendingAt.cells(group.region)), group);
-  }
-
-  #unawait(group: Group): void {
-    this.#pending.delete(group);
-    this.#pendingWide.delete(group);
-    if (group.pendingCells) this.#pendingAt.remove(group.pendingCells, group);
-    group.pendingCells = group.region = undefined;
-  }
-
-  /** Takes a group's routes out, and it from where it is looked up by them. */
+  /** Takes a group's routes out. */
   #drop(group: Group): void {
-    this.#unawait(group);
     if (!group.routes) return;
     this.#withdraw(group);
-    if (group.cells) this.#corridors.remove(group.cells, group);
-    this.#wide.delete(group);
-    group.routes = group.cells = group.corridor = undefined;
+    group.routes = group.corridor = undefined;
   }
 
   /** Puts a group among those to be worked out again. */
   #forget(group: Group): void {
-    const routes = group.routes ?? group.last;
+    group.last = group.routes ?? group.last;
+    group.region = undefined;
     this.#drop(group);
-    group.last = routes;
-    this.#await(group);
+    this.#pending.add(group);
   }
 
   /** Forgets the routes that a card which has come or gone bears on. */
   #disturb(moved: readonly { id: string; box: Rect }[]): void {
-    for (const { id, box } of moved) {
-      for (const group of this.#ends.get(id) ?? []) this.#forget(group);
-      for (const group of [...this.#corridors.near(box), ...this.#wide]) {
-        if (group.corridor && enters(group.corridor, box)) this.#forget(group);
-      }
+    if (moved.length === 0) return;
+    for (const { id } of moved) for (const group of this.#ends.get(id) ?? []) this.#forget(group);
+    const all = moved.length > MANY;
+    for (const group of this.#groups.values()) {
+      const { corridor } = group;
+      if (corridor && (all || moved.some(({ box }) => enters(corridor, box)))) this.#forget(group);
     }
   }
 
   /** The cards, but its own two, that may be in a corridor of a group. */
   #cardsIn(group: Group, corridor: Corridor): Rect[] {
     const { from, to, reach } = corridor;
-    const found = isFar(corridor) ? this.#boxes.keys() : this.#cards.within(this.#cards.strip(from, to, reach));
+    const turn = ++this.#turn;
     const boxes: Rect[] = [];
-    for (const id of found) {
-      const box = this.#boxes.get(id)!;
-      if (id !== group.ends[0] && id !== group.ends[1] && enters(corridor, box)) boxes.push(box);
-    }
+    const look = (card: Placed) => {
+      if (card.seen === turn) return;
+      card.seen = turn;
+      if (card.id !== group.ends[0] && card.id !== group.ends[1] && enters(corridor, card.box)) boxes.push(card.box);
+    };
+    if (isFar(corridor)) for (const card of this.#boxes.values()) look(card);
+    else for (const key of this.#cards.strip(from, to, reach)) for (const card of this.#cards.at(key)) look(card);
     return boxes;
   }
 
@@ -493,24 +569,26 @@ export class Router {
     };
     // The card that was last in the way is in the way of most other bends too, so is tried first.
     let blocker: Rect | undefined;
-    const clear = (bend: number, near: readonly Rect[]) =>
-      group.members.every((member) => {
+    const clear = (bend: number, near: readonly Rect[]) => {
+      for (const member of group.members) {
         const { start, control, end } = curve(member, bend);
-        const hits = (box: Rect) => inside(box, start, control, end).length > 0;
-        if (blocker && hits(blocker)) return false;
-        const found = near.find(hits);
-        blocker = found ?? blocker;
-        return !found;
-      });
+        if (blocker && hits(blocker, CLEAR, start, control, end)) return false;
+        for (const box of near) {
+          if (!hits(box, CLEAR, start, control, end)) continue;
+          blocker = box;
+          return false;
+        }
+      }
+      return true;
+    };
 
     // Lines that are clear as they are depend on nothing further off, so only the rest look wider.
     let { corridor, boxes } = cardsWithin(fan);
-    let bend: number | undefined = clear(0, boxes.map((box) => inflated(box, CLEAR))) ? 0 : undefined;
+    let bend: number | undefined = clear(0, boxes) ? 0 : undefined;
     if (bend === undefined) {
       ({ corridor, boxes } = cardsWithin(fan + most));
-      const near = boxes.map((box) => inflated(box, CLEAR));
       for (let size = STEP; bend === undefined && size <= most; size += STEP) {
-        bend = clear(size, near) ? size : clear(-size, near) ? -size : undefined;
+        bend = clear(size, boxes) ? size : clear(-size, boxes) ? -size : undefined;
       }
     }
 
@@ -526,15 +604,13 @@ export class Router {
   }
 
   #workOut(group: Group): void {
-    const [a, b] = [this.#boxes.get(group.ends[0])!, this.#boxes.get(group.ends[1])!];
+    const [a, b] = [this.#boxes.get(group.ends[0])!.box, this.#boxes.get(group.ends[1])!.box];
     const { corridor, routes } = isLoop(group) ? this.#workOutLoops(group, a) : this.#workOutLines(group, a, b);
-    this.#unawait(group);
+    this.#pending.delete(group);
     // The same objects for routes that came out as before, so that their lines are left alone.
     group.routes = routes.map((route, i) => (group.last?.[i] && same(group.last[i], route) ? group.last[i] : route));
     group.last = undefined;
     group.corridor = corridor;
-    if (isFar(corridor)) this.#wide.add(group);
-    else this.#corridors.add((group.cells = this.#corridors.strip(corridor.from, corridor.to, corridor.reach)), group);
     this.#publish(group);
   }
 }

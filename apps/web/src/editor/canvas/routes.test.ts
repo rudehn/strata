@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { edgePath, FAN, fanOut } from "./edgePaths.ts";
 import type { Point, Rect, Span } from "./edgePaths.ts";
-import { Router, routeLines } from "./routes.ts";
+import { Router, routeLines, hits, inside } from "./routes.ts";
 import type { LineEnds, Route } from "./routes.ts";
 
 const card = (x: number, y: number): Rect => ({ x, y, width: 184, height: 64 });
@@ -386,6 +386,51 @@ describe("the router", SLOW, () => {
     expect(router.update(lines, cards(), ALL).get("1")).toEqual(first.get("1"));
   });
 
+  it("after lines have come, gone and changed their cards, comes to what working it all out anew would", async () => {
+    const end = fc.nat(13);
+    const change = fc.record({ kind: fc.constantFrom("add", "remove", "move"), which: fc.nat(40), source: end, target: end });
+    await fc.assert(
+      fc.property(anyLayer, fc.array(change, { maxLength: 8 }), (layer, changes) => {
+        const router = new Router();
+        let { lines } = layer;
+        const { cards } = layer;
+        router.update(lines, cards, ALL);
+        for (const [i, { kind, which, source, target }] of changes.entries()) {
+          const [sourceId, targetId] = [`c${source % cards.size}`, `c${target % cards.size}`];
+          const at = which % (lines.length || 1);
+          if (kind === "add") lines = [...lines, line(`new${i}`, sourceId, targetId)];
+          else if (kind === "remove") lines = lines.filter((_, j) => j !== at);
+          else lines = lines.map((each, j) => (j === at ? line(each.id, sourceId, targetId) : each));
+          const after = router.update(lines, cards, ALL);
+          expect([...after].sort()).toEqual([...routeLines(lines, cards)].sort());
+        }
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it("keeps the routes of the other lines when one comes or goes", () => {
+    const router = new Router();
+    const first = router.update(lines, cards(), ALL);
+
+    const after = router.update([...lines, line("3", "a", "c")], cards(), ALL);
+
+    expect(after.get("1")).toBe(first.get("1"));
+    expect(after.get("2")).toBe(first.get("2"));
+  });
+
+  it("works all out again when very many cards move at once", () => {
+    const at = (dy: number) =>
+      new Map([...Array(200).keys()].map((i) => [`c${i}`, card((i % 10) * 320, Math.floor(i / 10) * 128 + (i % 3) * dy)]));
+    const many = [...Array(199).keys()].map((i) => line(`l${i}`, `c${i}`, `c${(i * 7 + 13) % 200}`));
+    const router = new Router();
+    router.update(many, at(0), ALL);
+
+    const after = router.update(many, at(24), ALL);
+
+    expect([...after].sort()).toEqual([...routeLines(many, at(24))].sort());
+  });
+
   it("tells apart a line that has moved to other cards", () => {
     const router = new Router();
     router.update(lines, cards(), ALL);
@@ -393,5 +438,50 @@ describe("the router", SLOW, () => {
     const after = router.update([line("1", "c", "d"), lines[1]!], cards().set("in", card(320, 1016)), ALL);
 
     expect(after.get("1")!.bend).not.toBe(0);
+  });
+});
+
+// Cards stand on a grid of 8 px, so curves end on a box's side, pass through its corner and touch it far more often
+// than by chance.
+describe("whether a curve comes near a card", () => {
+  const BOX = { x: 72, y: 24, width: 184, height: 64 };
+  const BY = 12;
+  const around = (by: number) => ({ x: BOX.x - by, y: BOX.y - by, width: BOX.width + by * 2, height: BOX.height + by * 2 });
+
+  /** By walking along it: whether any of the curve is inside the box. */
+  const walked = (box: Rect, [a, b, c]: [Point, Point, Point]) => {
+    for (let i = 0; i <= 4000; i++) {
+      const t = i / 4000;
+      const x = (1 - t) ** 2 * a.x + 2 * t * (1 - t) * b.x + t ** 2 * c.x;
+      const y = (1 - t) ** 2 * a.y + 2 * t * (1 - t) * b.y + t ** 2 * c.y;
+      if (x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height) return true;
+    }
+    return false;
+  };
+  const check = (curve: [Point, Point, Point]) => {
+    // A graze by less than half a px may go either way: walking along the curve steps over some.
+    const surely = walked(around(BY - 0.5), curve);
+    const maybe = walked(around(BY + 0.5), curve);
+    for (const found of [hits(BOX, BY, ...curve), inside(around(BY), ...curve).length > 0]) {
+      if (surely) expect(found).toBe(true);
+      if (!maybe) expect(found).toBe(false);
+    }
+  };
+
+  it("sees a curve that comes in through a corner and ends inside", () => {
+    check([{ x: -60, y: 140 }, { x: 36, y: 108 }, { x: 132, y: 76 }]);
+  });
+
+  it("sees a curve that runs through the box and touches a side on the way", () => {
+    // Its lowest point is right on the bottom of the box, halfway between where it comes in and goes out.
+    check([{ x: 220, y: -28 }, { x: 52, y: 260 }, { x: 196, y: -100 }]);
+  });
+
+  it("agrees with walking along the curve, on a grid", async () => {
+    const at = fc.record({ x: fc.integer({ min: -20, max: 50 }), y: fc.integer({ min: -20, max: 30 }) }).map(({ x, y }) => ({ x: x * 8, y: y * 8 }));
+    await fc.assert(
+      fc.property(at, at, at, (a, b, c) => check([a, b, c])),
+      { numRuns: 5000 },
+    );
   });
 });
