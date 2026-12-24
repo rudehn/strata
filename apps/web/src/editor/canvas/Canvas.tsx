@@ -145,10 +145,11 @@ export function Canvas() {
   }
   const routes = useRoutes(view.lines, boxes, moving, opening);
   const labels = useLabels(lines, boxes, moving, opening, routes);
+  const lead = useStore(ui, (state) => state.drag?.lead ?? null);
   const [focusedNode, setFocusedNode] = useState<string | null>(null);
   const focusedEdge = useStore(ui, (state) => state.focusedEdge);
   useLayoutEffect(() => keepCards(nodes), [nodes]);
-  const drawnNow = useCulled(nodes, lines, boxes, routes, { focusedNode, focusedEdge, naming, moving }, opening);
+  const drawnNow = useCulled(nodes, lines, boxes, routes, { focusedNode, focusedEdge, naming, lead, moving }, opening);
   const edges = useMemo(() => place(drawnNow.edges, routes, labels), [drawnNow.edges, routes, labels]);
   useShortcuts(commands, places);
 
@@ -181,16 +182,17 @@ export function Canvas() {
         select({ nodes: picked, edges });
       }
 
-      if (!ui.getState().dragging) return;
+      const { drag } = ui.getState();
+      if (!drag) return;
       const moved = changes
         .toArray()
         .flatMap((change) => (change.type === "position" && change.position ? [[change.id, change.position] as const] : []));
       if (moved.length === 0) return;
       const next = new Map(ui.getState().moving);
-      takeAlong(next, moved, selection.nodes, settled);
+      takeAlong(next, moved, drag, selection.nodes);
       ui.setState({ moving: next });
     },
-    [store, ui, layer, hidden, settled, optionsStore],
+    [store, ui, layer, hidden, optionsStore],
   );
 
   const onEdgesChange = useCallback(
@@ -425,9 +427,10 @@ export function Canvas() {
             onPaneClick={onPaneClick}
             onNodeClick={onNodeClick}
             onConnectEnd={onConnectEnd}
-            onNodeDragStart={drag.onStart}
+            onNodeDragStart={(_, node) => drag.onStart(node.id, settled)}
             onNodeDragStop={drag.onStop}
-            onSelectionDragStart={drag.onStart}
+            // The box round several is what is held here, so any card of them will do.
+            onSelectionDragStart={(_, [first]) => first && drag.onStart(first.id, settled)}
             onSelectionDragStop={drag.onStop}
             connectionLineComponent={ConnectionPreview}
             connectionMode={ConnectionMode.Loose}

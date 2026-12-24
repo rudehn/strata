@@ -1,27 +1,27 @@
 import type { Point } from "../actions.ts";
 
 /**
- * Writes down where a drag has got to: the cards React Flow moved, and the rest of a selection dragged, which in a large
- * layer it does not have all of.
+ * Writes down where a drag has got to. Every card of it has gone as far as the lead has, which is all that is asked of
+ * React Flow: of a large layer it does not hold all the cards, and says of those it let go that they are where it last
+ * had them.
  *
  * @param moving Where the cards of the drag are, added to here.
- * @param moved The ones React Flow says have moved, and where to.
- * @param settled Where each card was before the drag.
+ * @param moved Where React Flow says cards are now.
+ * @param drag The card to measure by, which React Flow is kept holding, and where each card was when the drag began.
+ * @param selected What goes along when the lead is one of them; else the lead goes alone.
  */
 export function takeAlong(
   moving: Map<string, Point>,
   moved: readonly (readonly [string, Point])[],
+  { lead, from }: { lead: string; from: ReadonlyMap<string, Point> },
   selected: ReadonlySet<string>,
-  settled: ReadonlyMap<string, Point>,
 ): void {
-  for (const [id, to] of moved) moving.set(id, to);
-  const led = moved.find(([id]) => selected.has(id));
-  const from = led && settled.get(led[0]);
-  if (!from || moved.length === selected.size) return;
-  const [dx, dy] = [led[1].x - from.x, led[1].y - from.y];
-  const told = new Set(moved.map(([id]) => id));
-  for (const id of selected) {
-    const was = told.has(id) ? undefined : settled.get(id);
+  const to = moved.find(([id]) => id === lead)?.[1];
+  const start = from.get(lead);
+  if (!to || !start) return;
+  const [dx, dy] = [to.x - start.x, to.y - start.y];
+  for (const id of selected.has(lead) ? selected : [lead]) {
+    const was = from.get(id);
     if (was) moving.set(id, { x: was.x + dx, y: was.y + dy });
   }
 }

@@ -1,6 +1,7 @@
 // A drag of nodes, from its start to whatever ends it.
 import { useCallback, useEffect, useRef } from "react";
 import type { Commands } from "./commands.ts";
+import type { Point } from "../actions.ts";
 import { useEditor } from "./ui.ts";
 
 /**
@@ -16,7 +17,7 @@ export function useDrag(commands: Commands) {
   useEffect(() => {
     /** Puts the nodes back. Whatever React Flow still says about this drag is ignored. */
     function abandon() {
-      if (ui.getState().dragging) ui.setState({ dragging: false, moving: new Map() });
+      if (ui.getState().dragging) ui.setState({ dragging: false, drag: null, moving: new Map() });
     }
     const touched = (event: TouchEvent) => {
       if (event.touches.length > 1) abandon();
@@ -48,15 +49,22 @@ export function useDrag(commands: Commands) {
   }, [store, ui]);
 
   return {
-    onStart: useCallback(() => {
-      // A look still to be taken is for the drag before, and would end this one. What it would have put back goes now.
-      clearTimeout(look.current);
-      ui.setState({ dragging: true, moving: new Map() });
-    }, [ui]),
+    /**
+     * @param lead A card of the drag, the one under the pointer where there is one.
+     * @param from Where each card is as it begins. Another tab may move one before it ends.
+     */
+    onStart: useCallback(
+      (lead: string, from: ReadonlyMap<string, Point>) => {
+        // A look still to be taken is for the drag before, and would end this one. What it would have put back goes now.
+        clearTimeout(look.current);
+        ui.setState({ dragging: true, drag: { lead, from }, moving: new Map() });
+      },
+      [ui],
+    ),
     /** One change, when the drag ends where it was meant to. */
     onStop: useCallback(() => {
       if (!ui.getState().dragging) return;
-      ui.setState({ dragging: false });
+      ui.setState({ dragging: false, drag: null });
       commands.settle();
     }, [ui, commands]),
   };

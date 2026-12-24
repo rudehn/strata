@@ -1,37 +1,44 @@
 import { describe, expect, it } from "vitest";
 import { takeAlong } from "./takeAlong.ts";
 
-const SETTLED = new Map([
+const from = new Map([
   ["a", { x: 0, y: 0 }],
   ["b", { x: 320, y: 8 }],
   ["far", { x: 6400, y: 0 }],
 ]);
 const selected = new Set(["a", "b", "far"]);
+const drag = { lead: "a", from };
+const taken = (...moved: [string, { x: number; y: number }][]) => {
+  const moving = new Map<string, { x: number; y: number }>();
+  takeAlong(moving, moved, drag, selected);
+  return Object.fromEntries(moving);
+};
 
-describe("the rest of a dragged selection", () => {
-  it("goes as far from where it was as the cards React Flow moves, however often it is told", () => {
+describe("a drag", () => {
+  it("takes every selected card as far as the lead has gone from where it began", () => {
     const moving = new Map<string, { x: number; y: number }>();
 
-    takeAlong(moving, [["a", { x: 8, y: 8 }]], selected, SETTLED);
-    takeAlong(moving, [["a", { x: 64, y: 32 }]], selected, SETTLED);
+    takeAlong(moving, [["a", { x: 8, y: 8 }]], drag, selected);
+    takeAlong(moving, [["a", { x: 64, y: 32 }]], drag, selected);
 
     expect(Object.fromEntries(moving)).toEqual({ a: { x: 64, y: 32 }, b: { x: 384, y: 40 }, far: { x: 6464, y: 32 } });
   });
 
-  it("leaves where React Flow has them the cards it moves itself", () => {
-    const moving = new Map<string, { x: number; y: number }>();
+  it("does not take React Flow's word for the others, which it may have let go of where they were", () => {
+    const stale = taken(["far", { x: 6400, y: 0 }], ["a", { x: 640, y: 0 }], ["b", { x: 400, y: 8 }]);
 
-    takeAlong(moving, [["a", { x: 8, y: 0 }], ["b", { x: 336, y: 0 }]], selected, SETTLED);
-
-    expect(moving.get("b")).toEqual({ x: 336, y: 0 });
-    expect(moving.get("far")).toEqual({ x: 6408, y: 0 });
+    expect(stale).toEqual({ a: { x: 640, y: 0 }, b: { x: 960, y: 8 }, far: { x: 7040, y: 0 } });
   });
 
-  it("is let be when what is dragged is not of the selection", () => {
+  it("is of the lead alone when that is not selected", () => {
     const moving = new Map<string, { x: number; y: number }>();
 
-    takeAlong(moving, [["a", { x: 8, y: 0 }]], new Set(["b"]), SETTLED);
+    takeAlong(moving, [["a", { x: 8, y: 0 }]], drag, new Set(["b"]));
 
     expect([...moving.keys()]).toEqual(["a"]);
+  });
+
+  it("changes nothing while nothing is said of the lead", () => {
+    expect(taken(["b", { x: 400, y: 8 }])).toEqual({});
   });
 });

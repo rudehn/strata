@@ -68,7 +68,7 @@ interface Drawn {
   size: { width: number; height: number };
   position: Point;
   selected: boolean;
-  /** Kept drawn although out of view, as React Flow does a node being dragged: a name is being typed, or it is. */
+  /** Its name is being typed or it is being moved, which React Flow marks it by. */
   held: boolean;
   draggable: boolean;
   /** How many nodes are directly inside it, if any. */

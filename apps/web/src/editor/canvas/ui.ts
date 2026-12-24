@@ -22,6 +22,8 @@ export interface CanvasUi {
   moving: ReadonlyMap<string, Point>;
   /** Whether the pointer is moving nodes. */
   dragging: boolean;
+  /** While it is: the card the drag is measured by, and where each card was when it began. */
+  drag: { lead: string; from: ReadonlyMap<string, Point> } | null;
   /** Whether the model's name and description were asked for, which shows them while nothing is selected. */
   details: boolean;
   /** Set to have the panel take the keyboard, as soon as it is there. */
@@ -41,6 +43,7 @@ export const resting = (): CanvasUi => ({
   searching: null,
   moving: new Map(),
   dragging: false,
+  drag: null,
   details: false,
   entering: false,
   focusedEdge: null,
