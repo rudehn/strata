@@ -104,6 +104,11 @@ All work on the model that is open. The server sets which one that is, and the l
 - A proposal is a list of the same operations the editor uses, checked by the same code. It is not saved in the model until it is accepted.
 - It holds at most 500 operations.
 - A new node without a place gets a free one, near what it connects to. Nothing that is already there moves unless the proposal says so.
+- A proposal is never lost without a word when an answer breaks off, by "Stop", a failure, a reload or a closed tab.
+  What the answer had proposed stays, marked as unfinished.
+  If it had only cleared the proposal, the one that stood when the message was sent comes back as it was.
+  Only an answer that ends properly leaves it cleared.
+  The next message tells the language model that the answer broke off.
 
 **On the canvas**
 

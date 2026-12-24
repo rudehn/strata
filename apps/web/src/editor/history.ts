@@ -16,11 +16,16 @@ export interface Entry {
   parts: Part[];
   /** What the parts were typed in, if in a field: later batches from the same visit join this step. */
   visit?: object;
+  /** Told when this step, or what takes it back or brings it back, has been done. */
+  followed?: Followed;
   /** Its place among all the steps, which puts it back where it was once it has been taken out. */
   order: number;
 }
 
 export type Stack = "undo" | "redo";
+
+/** Hears what has since become of a change. */
+export type Followed = (now: "undone" | "redone") => void;
 
 /** A change the server has yet to confirm, as far as the history is concerned. */
 export interface Waiting {

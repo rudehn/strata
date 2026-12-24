@@ -2,6 +2,7 @@ import { randomId } from "../lib/randomId.ts";
 import type {
   ChangeRequest,
   ChangeResponse,
+  ChatRequest,
   CreateModelRequest,
   DuplicateModelRequest,
   ErrorResponse,
@@ -90,6 +91,14 @@ export const api = {
   /** With keepalive the request is sent even as the page closes, if it is small enough. */
   changeModel: (id: string, body: ChangeRequest, options?: { keepalive: boolean }) =>
     request<ChangeResponse>("POST", `${model(id)}/changes`, body, { ...options, timeout: TIMEOUT }),
+  /** The answer as it streams in, whatever its status. Rejects when none comes, or the signal gives it up. */
+  chat: (id: string, body: ChatRequest, signal: AbortSignal) =>
+    fetch(`/api${model(id)}/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
   duplicateModel: (id: string, body: DuplicateModelRequest) =>
     request<ModelSummary>("POST", `${model(id)}/duplicate`, body),
   deleteModel: (id: string) => request<void>("DELETE", model(id)),

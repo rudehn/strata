@@ -1,0 +1,772 @@
+import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client.ts";
+import { addNode, id, rename, seed, server } from "../editor/storeTesting.ts";
+import { advance, asked, listed, modelId, NOTHING, noteOf, openTab, proposalOf, refusals, settle } from "./chatTesting.ts";
+import { createChat, openChat } from "./chatStore.ts";
+import { read } from "./conversations.ts";
+
+describe("sending", () => {
+  it("says at once that it is under way, and sends the message with its note", async () => {
+    const tab = await openTab();
+
+    const sending = tab.state.send("What is this?", NOTHING);
+
+    expect(tab.state.status).toBe("sending");
+    expect(tab.said()).toEqual(["user: What is this?"]);
+    expect(tab.last?.startedAt).toBe(Date.now());
+    await settle();
+    expect(asked[0]!.path).toBe(`/api/models/${modelId}/chat`);
+    expect(asked[0]!.body.proposal).toBeNull();
+    expect(noteOf(asked[0]!)).toEqual({ ...NOTHING, news: [] });
+    expect(tab.state.status).toBe("answering");
+    await asked[0]!.finish();
+    await sending;
+  });
+
+  it("shows the answer as it grows, and how long it took", async () => {
+    const tab = await openTab();
+    const answer = await tab.send("Hello");
+    const started = tab.state.messages[0]!.startedAt!;
+
+    await answer.say({ type: "text-start", id: "t" }, { type: "text-delta", id: "t", delta: "A " });
+    expect(tab.said()[1]).toBe("assistant: A ");
+    await advance(2000);
+    await answer.say({ type: "text-delta", id: "t", delta: "rack." }, { type: "text-end", id: "t" });
+    expect(tab.said()[1]).toBe("assistant: A rack.");
+    await answer.finish({ tokens: { in: 3, out: 2 } });
+
+    expect(tab.state.status).toBe("idle");
+    expect(tab.last).toMatchObject({ startedAt: started, endedAt: started + 2000, message: { tokens: { in: 3, out: 2 } } });
+    expect(tab.last?.broken).toBeUndefined();
+  });
+
+  it("keeps the conversation as it was first sent, and sends it again unchanged", async () => {
+    const tab = await openTab();
+    const first = await tab.send("One");
+    await first.text("Yes.");
+    await first.finish();
+
+    const second = await tab.send("Two");
+
+    expect(second.body.messages.slice(0, 1)).toEqual(first.body.messages);
+    expect(second.body.messages).toHaveLength(3);
+    await second.finish();
+  });
+
+  it("does nothing for a blank message, or while busy", async () => {
+    const tab = await openTab();
+    await tab.state.send("  \n", NOTHING);
+    expect(asked).toHaveLength(0);
+
+    const answer = await tab.send("One");
+    await tab.state.send("Two", NOTHING);
+    tab.state.startAnew();
+
+    expect(asked).toHaveLength(1);
+    expect(tab.said()).toEqual(["user: One"]);
+    await answer.finish();
+  });
+
+  it("caps what is noted, and counts the rest in more", async () => {
+    const tab = await openTab();
+    const thing = { kind: "node" as const, id: id(1), name: `${"x".repeat(199)}\u{1F600}` };
+    void tab.state.send("These", {
+      layer: { id: id(2), name: "y".repeat(500) },
+      selected: Array.from({ length: 130 }, () => thing),
+      more: 4,
+    });
+    await settle();
+
+    const note = noteOf(asked[0]!) as unknown as { layer: { name: string }; selected: { name: string }[]; more: number };
+    expect(note.layer.name).toBe("y".repeat(200));
+    expect(note.selected).toHaveLength(100);
+    // Never half of a character that takes two places.
+    expect(note.selected[0]!.name).toBe("x".repeat(199));
+    expect(note.more).toBe(34);
+    await asked[0]!.finish();
+  });
+
+  it("waits until edits are saved", async () => {
+    const tab = await openTab();
+    tab.editor.tab.delay = () => 1000;
+    tab.editor.state.edit("Add", [addNode(1)]);
+
+    void tab.state.send("Look", NOTHING);
+    await settle();
+    expect(asked).toHaveLength(0);
+    expect(tab.state.status).toBe("sending");
+
+    await advance(1000);
+    expect(server.graph.nodes.size).toBe(1);
+    expect(asked).toHaveLength(1);
+    await asked[0]!.finish();
+  });
+
+  it.each([
+    ["cannot be saved yet", "offline"],
+    ["is refused", "lost"],
+  ])("holds the message back, its text still in the field, when an edit %s", async (_, how) => {
+    const tab = await openTab();
+    tab.chat.setState({ draft: "Look" });
+    if (how === "offline") tab.editor.tab.offline = true;
+    else tab.editor.tab.refuse = new ApiError(422, "not-found", "No.");
+    tab.editor.state.edit("Add", [addNode(1)]);
+
+    await tab.state.send("Look", NOTHING);
+
+    expect(asked).toHaveLength(0);
+    expect(tab.state).toMatchObject({ status: "idle", draft: "Look", messages: [] });
+  });
+
+  it("empties the field once the message goes", async () => {
+    const tab = await openTab();
+    tab.chat.setState({ draft: "Hello" });
+
+    const answer = await tab.send("Hello");
+
+    expect(tab.state.draft).toBe("");
+    await answer.finish();
+  });
+
+  it("can be stopped while the edits are still being saved", async () => {
+    const tab = await openTab();
+    tab.editor.tab.delay = () => 30_000;
+    tab.editor.state.edit("Add", [addNode(1)]);
+    const sending = tab.state.send("Look", NOTHING);
+    await settle();
+
+    tab.state.stop();
+    await sending;
+
+    expect(asked).toHaveLength(0);
+    expect(tab.state).toMatchObject({ status: "idle", draft: "Look", messages: [] });
+  });
+});
+
+describe("stopping", () => {
+  it("ends the answer at once and keeps what has arrived", async () => {
+    const tab = await openTab();
+    const answer = await tab.send("Hello");
+    await answer.text("Half");
+
+    tab.state.stop();
+
+    expect(tab.last).toMatchObject({ broken: "stopped" });
+    expect(answer.signal.aborted).toBe(true);
+    await settle();
+    expect(tab.state.status).toBe("idle");
+    expect(tab.said()).toEqual(["user: Hello", "assistant: Half"]);
+    const next = await tab.send("Again");
+    expect(next.body.messages).toHaveLength(3);
+    await next.finish();
+  });
+
+  it("marks the person's message when nothing had arrived", async () => {
+    const tab = await openTab();
+    await tab.send("Hello");
+
+    tab.state.stop();
+    await settle();
+
+    expect(tab.said()).toEqual(["user: Hello"]);
+    expect(tab.last?.broken).toBe("stopped");
+  });
+});
+
+describe("failures", () => {
+  it.each([
+    ["unreachable"], ["key"], ["credit"], ["busy"], ["refused"], ["too-long"], ["failed"],
+  ])("keeps what was said when the answer fails as %s", async (kind) => {
+    const tab = await openTab();
+    const answer = await tab.send("Hello");
+    await answer.text("So");
+
+    await answer.fail({ kind });
+
+    expect(tab.last?.broken).toEqual({ kind });
+    expect(tab.said()).toEqual(["user: Hello", "assistant: So"]);
+    expect(tab.state.status).toBe("idle");
+  });
+
+  it.each([
+    [413, { kind: "too-long", code: 413 }],
+    [500, { kind: "failed", code: 500 }],
+    ["offline" as const, { kind: "unreachable" }],
+  ])("says why there is no answer at all: %s", async (refusal, failure) => {
+    const tab = await openTab();
+    refusals.push(refusal);
+
+    await tab.state.send("Hello", NOTHING);
+
+    expect(tab.said()).toEqual(["user: Hello"]);
+    expect(tab.last?.broken).toEqual(failure);
+  });
+
+  it("marks an answer that ends without its finish as cut off", async () => {
+    const tab = await openTab();
+    const answer = await tab.send("Hello");
+    await answer.text("So");
+
+    await answer.cutOff();
+
+    expect(tab.last?.broken).toBe("cut-off");
+  });
+
+  it("tries again without saying the message twice", async () => {
+    const tab = await openTab();
+    const first = await tab.send("Hello");
+    await first.text("So");
+    await first.fail({ kind: "busy" });
+    await advance(5000);
+
+    void tab.state.retry();
+
+    expect(tab.state.status).toBe("sending");
+    expect(tab.said()).toEqual(["user: Hello"]);
+    expect(tab.last?.startedAt).toBe(Date.now());
+    await settle();
+    expect(asked[1]!.body.messages).toEqual(first.body.messages);
+    await asked[1]!.text("Here.");
+    await asked[1]!.finish();
+    expect(tab.said()).toEqual(["user: Hello", "assistant: Here."]);
+    expect(tab.state.messages.map(({ broken }) => broken)).toEqual([undefined, undefined]);
+  });
+
+  it("keeps the broken answer when it cannot try again for now", async () => {
+    const tab = await openTab();
+    const first = await tab.send("Hello");
+    await first.text("So");
+    await first.cutOff();
+    tab.editor.tab.offline = true;
+    tab.editor.state.edit("Add", [addNode(1)]);
+
+    await tab.state.retry();
+
+    expect(asked).toHaveLength(1);
+    expect(tab.said()).toEqual(["user: Hello", "assistant: So"]);
+    expect(tab.last?.broken).toBe("cut-off");
+  });
+
+  it("has nothing to try again after a good answer", async () => {
+    const tab = await openTab();
+    await (await tab.send("Hello")).finish();
+
+    await tab.state.retry();
+
+    expect(asked).toHaveLength(1);
+  });
+
+  it("goes on at the limit of rounds, leaving the field alone", async () => {
+    const tab = await openTab();
+    const first = await tab.send("All of it");
+    await first.text("Some.");
+    await tab.state.goOn();
+    await first.finish({ atLimit: true });
+    tab.chat.setState({ draft: "Later" });
+
+    void tab.state.goOn();
+    await settle();
+
+    expect(tab.said().at(-1)).toBe("user: Go on.");
+    expect(noteOf(asked[1]!)).toEqual({ ...NOTHING, news: [] });
+    expect(tab.state.draft).toBe("Later");
+    await asked[1]!.finish();
+    await tab.state.goOn();
+    expect(asked).toHaveLength(2);
+  });
+});
+
+describe("what is kept", () => {
+  it("is written at most every 500 ms during an answer, and at its end", async () => {
+    const tab = await openTab();
+    const answer = await tab.send("Hello");
+    const kept = async () => (await read(modelId))!.entries.length;
+
+    await answer.text("One");
+    expect(await kept()).toBe(1);
+    await advance(499);
+    expect(await kept()).toBe(1);
+    await advance(1);
+    expect(await kept()).toBe(2);
+    await answer.finish();
+    expect((await read(modelId))!.entries[1]!.endedAt).toBeDefined();
+  });
+
+  it("is there after a reload, with the open proposal", async () => {
+    const tab = await openTab();
+    const answer = await tab.send("Add a disk");
+    const proposal = proposalOf(addNode(1));
+    await answer.propose(proposal);
+    await answer.text("Proposed.");
+    await answer.finish();
+
+    const again = await openTab();
+
+    expect(again.said()).toEqual(["user: Add a disk", "assistant: Proposed."]);
+    expect(again.state.proposal).toEqual({ proposal, unfinished: false });
+    const next = await again.send("Call it Vault");
+    expect(next.body.proposal).toEqual(proposal);
+    await next.finish();
+  });
+
+  it("marks an answer that a reload cut off, once its lease has run out", async () => {
+    const tab = await openTab();
+    const answer = await tab.send("Hello");
+    await answer.text("So");
+    await advance(500);
+    // The page goes: its timers with it, the lease's renewal too.
+    vi.clearAllTimers();
+
+    const again = await openTab();
+    expect(again.state.status).toBe("elsewhere");
+    await advance(11_000);
+
+    expect(again.state.status).toBe("idle");
+    expect(again.said()).toEqual(["user: Hello", "assistant: So"]);
+    expect(again.last?.broken).toBe("cut-off");
+    const next = await again.send("Still there?");
+    expect(next.body.messages).toHaveLength(3);
+    await next.finish();
+  });
+
+  it("starts anew", async () => {
+    const tab = await openTab();
+    const answer = await tab.send("Add a disk");
+    await answer.propose(proposalOf(addNode(1)));
+    await answer.finish();
+
+    tab.state.startAnew();
+
+    expect(tab.state).toMatchObject({ messages: [], proposal: null });
+    await settle();
+    expect((await openTab()).state).toMatchObject({ messages: [], proposal: null });
+  });
+
+  it("says when it cannot be kept, and works all the same", async () => {
+    vi.stubGlobal("indexedDB", { open: () => { throw new DOMException("No.", "QuotaExceededError"); } });
+    const tab = await openTab();
+    expect(tab.state.notKept).toBe(true);
+
+    const answer = await tab.send("Hello");
+    await answer.text("Yes.");
+    await answer.finish();
+
+    expect(tab.said()).toEqual(["user: Hello", "assistant: Yes."]);
+    expect(tab.state.notKept).toBe(true);
+  });
+
+  it("keeps it all once the storage takes it again", async () => {
+    const storage = indexedDB;
+    const tab = await openTab();
+    await (await tab.send("One")).finish();
+    vi.stubGlobal("indexedDB", { open: () => { throw new DOMException("Full.", "QuotaExceededError"); } });
+    await (await tab.send("Two")).finish();
+    expect(tab.state.notKept).toBe(true);
+
+    vi.stubGlobal("indexedDB", storage);
+    await (await tab.send("Three")).finish();
+
+    expect(tab.state.notKept).toBe(false);
+    expect((await openTab()).said().filter((line) => line.startsWith("user"))).toEqual(["user: One", "user: Two", "user: Three"]);
+  });
+
+  it("says once in a browser that the privacy notice is new", async () => {
+    expect((await openTab()).state.seenPrivacy).toBe(false);
+    expect((await openTab()).state.seenPrivacy).toBe(true);
+  });
+
+  it("forgets the conversations of models that are gone for good", async () => {
+    const gone = modelId.replace(/^2/, "3");
+    const trashed = modelId.replace(/^2/, "4");
+    for (const other of [gone, trashed]) {
+      const chat = createChat(other, (await openTab()).editor.store).store;
+      await settle();
+      void chat.getState().send("Hello", NOTHING);
+      await settle();
+      await asked.at(-1)!.finish();
+    }
+    listed.trash = [trashed];
+
+    await openTab();
+
+    expect(await read(gone)).toBeUndefined();
+    expect(await read(trashed)).toBeDefined();
+  });
+
+  it("is the same chat when the model is opened again in the tab, with its answer still running", async () => {
+    const tab = await openTab();
+    const chat = openChat(modelId, tab.editor.store);
+    await settle();
+    void chat.getState().send("Hello", NOTHING);
+    await settle();
+
+    expect(openChat(modelId.toUpperCase(), tab.editor.store)).toBe(chat);
+    expect(chat.getState().status).toBe("answering");
+    await asked[0]!.finish();
+  });
+});
+
+/** A tab with a proposal that adds node 1, from an answer that ended well. */
+async function proposed(operations = [addNode(1)]) {
+  const tab = await openTab();
+  const answer = await tab.send("Propose");
+  const proposal = proposalOf(...operations);
+  await answer.propose(proposal);
+  await answer.text("Proposed.");
+  await answer.finish();
+  return { tab, proposal };
+}
+
+describe("accepting", () => {
+  it("makes the change as the Assistant's, once, and tells of it with the next message only", async () => {
+    const { tab } = await proposed();
+
+    await tab.state.accept();
+
+    expect(server.graph.nodes.has(id(1))).toBe(true);
+    expect(server.log.map((request) => request.author)).toEqual(["Assistant"]);
+    expect(tab.state.proposal).toBeNull();
+    expect(tab.last?.events).toEqual([{ what: "accepted" }]);
+    const next = await tab.send("Thanks");
+    expect(noteOf(next).news).toEqual(["accepted"]);
+    expect(next.body.proposal).toBeNull();
+    await next.finish();
+    const after = await tab.send("More");
+    expect(noteOf(after).news).toEqual([]);
+    await after.finish();
+  });
+
+  it("takes back with one undo, and tells of undo and redo", async () => {
+    const { tab } = await proposed([addNode(1), addNode(2)]);
+    await tab.state.accept();
+
+    await tab.editor.state.undo();
+    await settle();
+    expect(server.graph.nodes.size).toBe(0);
+    await tab.editor.state.redo();
+    await settle();
+
+    expect(tab.last?.events?.map(({ what }) => what)).toEqual(["accepted", "undone", "redone"]);
+    const next = await tab.send("Well");
+    expect(noteOf(next).news).toEqual(["accepted", "undone", "redone"]);
+    await next.finish();
+  });
+
+  it("keeps at most 100 pieces of news, the latest", async () => {
+    const { tab } = await proposed();
+    await tab.state.accept();
+    for (let turn = 0; turn < 55; turn++) {
+      await tab.editor.state.undo();
+      await tab.editor.state.redo();
+    }
+    await settle();
+
+    const next = await tab.send("Well");
+
+    expect(noteOf(next).news).toHaveLength(100);
+    expect(noteOf(next).news.at(-1)).toBe("redone");
+    await next.finish();
+  });
+
+  it("counts only once the server has saved it", async () => {
+    const { tab } = await proposed();
+    tab.editor.tab.offline = true;
+
+    const accepting = tab.state.accept();
+    await settle();
+    expect(tab.state).toMatchObject({ status: "accepting", proposal: null });
+    expect(tab.editor.name(1)).toBe("Node 1");
+    expect(tab.last?.events).toBeUndefined();
+    // Still the proposal, for whoever reads it after this page is gone.
+    expect((await read(modelId))!.proposal).not.toBeNull();
+
+    tab.editor.tab.offline = false;
+    await advance(20_000);
+    await accepting;
+    expect(tab.last?.events).toEqual([{ what: "accepted" }]);
+  });
+
+  it("says that it was not made when the server refuses, and keeps the proposal", async () => {
+    const { tab, proposal } = await proposed();
+    tab.editor.tab.refuse = new ApiError(422, "not-found", "Something this was about has been deleted.");
+
+    await tab.state.accept();
+
+    expect(tab.last?.events).toEqual([{ what: "not-made", reason: "Something this was about has been deleted." }]);
+    expect(tab.state).toMatchObject({ status: "idle", proposal: { proposal } });
+    const next = await tab.send("Well");
+    expect(noteOf(next).news).toEqual([]);
+    await next.finish();
+  });
+
+  it("needs anyway once something it sets has changed, also in a change this tab has not read", async () => {
+    seed(addNode(1));
+    const { tab } = await proposed([rename(1, "Vault")]);
+    server.change({ batchId: id(500), sessionId: id(999), summary: "Elsewhere", operations: [rename(1, "Theirs")] });
+
+    await tab.state.accept();
+
+    expect(server.graph.nodes.get(id(1))!.name).toBe("Theirs");
+    expect(tab.state.proposal).not.toBeNull();
+    expect(tab.last?.events).toBeUndefined();
+
+    await tab.state.accept(true);
+    expect(server.graph.nodes.get(id(1))!.name).toBe("Vault");
+    expect(tab.state.proposal).toBeNull();
+  });
+
+  it("does nothing for a proposal that no longer fits, not even anyway", async () => {
+    seed(addNode(1));
+    const { tab } = await proposed([rename(1, "Vault")]);
+    server.change({ batchId: id(500), sessionId: id(999), summary: "Elsewhere", operations: [{ op: "removeNode", id: id(1) }] });
+
+    await tab.state.accept(true);
+
+    expect(server.log).toHaveLength(2);
+    expect(tab.state).toMatchObject({ status: "idle", proposal: { unfinished: false } });
+  });
+
+  it("waits while an answer runs", async () => {
+    const { tab } = await proposed();
+    const answer = await tab.send("And?");
+
+    await tab.state.accept();
+    tab.state.discard();
+
+    expect(server.graph.nodes.size).toBe(0);
+    expect(tab.state.proposal).not.toBeNull();
+    await answer.finish();
+  });
+
+  it("discards, and tells of it", async () => {
+    const { tab } = await proposed();
+
+    tab.state.discard();
+
+    expect(tab.state.proposal).toBeNull();
+    expect(tab.last?.events).toEqual([{ what: "discarded" }]);
+    await settle();
+    expect((await read(modelId))!.proposal).toBeNull();
+    const next = await tab.send("No");
+    expect(noteOf(next).news).toEqual(["discarded"]);
+    expect(next.body.proposal).toBeNull();
+    await next.finish();
+  });
+
+  it("reads the model again when a proposal was made against a later one", async () => {
+    const tab = await openTab();
+    const answer = await tab.send("Propose");
+    seed(addNode(5));
+
+    await answer.propose(proposalOf(rename(5, "Vault")), server.revision);
+
+    expect(tab.editor.name(5)).toBe("Node 5");
+    await answer.finish();
+  });
+});
+
+describe("an answer that breaks off after the proposal was cleared", () => {
+  const breaks = {
+    stop: (tab: Awaited<ReturnType<typeof openTab>>) => tab.state.stop(),
+    failure: () => asked.at(-1)!.fail({ kind: "busy" }),
+    "cut off": () => asked.at(-1)!.cutOff(),
+    reload: async () => {
+      await advance(500);
+      vi.clearAllTimers();
+    },
+  };
+
+  it.each(Object.keys(breaks) as (keyof typeof breaks)[])("brings the proposal back: %s", async (how) => {
+    const { tab, proposal } = await proposed();
+    const answer = await tab.send("Start again");
+    await answer.propose(null);
+    await answer.text("Cleared.");
+    expect(tab.state.proposal).toBeNull();
+
+    await breaks[how](tab);
+    const now = how === "reload" ? await openTab() : tab;
+    if (how === "reload") await advance(11_000);
+    await settle();
+
+    expect(now.state.proposal).toEqual({ proposal, unfinished: false });
+    const next = await now.send("Go on then");
+    expect(next.body.proposal).toEqual(proposal);
+    expect(noteOf(next).news).toEqual(["broken"]);
+    await next.finish();
+  });
+
+  it("is brought back by the tab that takes over from one that closed", async () => {
+    const { tab, proposal } = await proposed();
+    const other = await openTab();
+    const answer = await tab.send("Start again");
+    await answer.propose(null);
+    await advance(500);
+    expect(other.state.status).toBe("elsewhere");
+    expect(other.state.proposal).toBeNull();
+
+    // The first tab closes: nothing renews its lease any more. The other one's timers start again.
+    vi.clearAllTimers();
+    const taking = await openTab();
+    await advance(11_000);
+
+    expect(taking.state.proposal).toEqual({ proposal, unfinished: false });
+    const next = await taking.send("Go on then");
+    expect(noteOf(next).news).toEqual(["broken"]);
+    await next.finish();
+  });
+
+  it("keeps what was proposed anew, marked unfinished, and says so too", async () => {
+    const { tab } = await proposed();
+    const answer = await tab.send("Another");
+    const another = proposalOf(addNode(2));
+    await answer.propose(null);
+    await answer.propose(another);
+
+    await answer.cutOff();
+
+    expect(tab.state.proposal).toEqual({ proposal: another, unfinished: true });
+    const next = await tab.send("Well");
+    expect(noteOf(next).news).toEqual(["broken"]);
+    // A later answer that changes nothing has finished nothing.
+    await next.finish();
+    expect(tab.state.proposal?.unfinished).toBe(true);
+  });
+
+  it("stays cleared after an answer that ended properly", async () => {
+    const { tab } = await proposed();
+    const answer = await tab.send("Drop it");
+    await answer.propose(null);
+    await answer.finish();
+
+    expect(tab.state.proposal).toBeNull();
+    const next = await tab.send("Good");
+    expect(noteOf(next).news).toEqual([]);
+    await next.finish();
+  });
+
+  it("says nothing of a broken answer that had not touched the proposal", async () => {
+    const { tab, proposal } = await proposed();
+    const answer = await tab.send("What?");
+    await answer.cutOff();
+
+    expect(tab.state.proposal).toEqual({ proposal, unfinished: false });
+    const next = await tab.send("Well");
+    expect(noteOf(next).news).toEqual([]);
+    await next.finish();
+  });
+
+  it("tries again from what stood when the message was sent, and says nothing of the broken answer", async () => {
+    const { tab, proposal } = await proposed();
+    const answer = await tab.send("Add another");
+    await answer.propose(proposalOf(addNode(1), addNode(2)));
+    await answer.cutOff();
+    expect(tab.state.proposal?.unfinished).toBe(true);
+
+    void tab.state.retry();
+    await settle();
+
+    expect(asked.at(-1)!.body.proposal).toEqual(proposal);
+    expect(tab.state.proposal).toEqual({ proposal, unfinished: false });
+    await asked.at(-1)!.finish();
+    const next = await tab.send("Well");
+    expect(noteOf(next).news).toEqual([]);
+    await next.finish();
+  });
+
+  it("does not bring back what was discarded after the break, when tried again", async () => {
+    const { tab } = await proposed();
+    const answer = await tab.send("Add another");
+    await answer.propose(proposalOf(addNode(1), addNode(2)));
+    await answer.cutOff();
+    tab.state.discard();
+
+    void tab.state.retry();
+    await settle();
+
+    expect(asked.at(-1)!.body.proposal).toBeNull();
+    await asked.at(-1)!.finish();
+  });
+});
+
+describe.each([
+  ["with Web Locks", true],
+  ["over plain HTTP, without them", false],
+])("two tabs %s", (_, locks) => {
+  async function tabs() {
+    if (locks) vi.stubGlobal("navigator", { locks: (await import("node:worker_threads")).locks });
+    return [await openTab(), await openTab()] as const;
+  }
+
+  it("show one conversation, and only one of them sends at a time", async () => {
+    const [a, b] = await tabs();
+    const answer = await a.send("Hello");
+    await settle();
+    expect(b.state.status).toBe("elsewhere");
+    await b.state.send("Me too", NOTHING);
+    expect(asked).toHaveLength(1);
+
+    await answer.text("Yes.");
+    await advance(500);
+    expect(b.said()).toEqual(["user: Hello", "assistant: Yes."]);
+    // Long past one lease.
+    await advance(60_000);
+    expect(b.state.status).toBe("elsewhere");
+    await answer.finish();
+    await advance(1000);
+
+    expect(b.state.status).toBe("idle");
+    const next = await b.send("Me now");
+    expect(next.body.messages).toHaveLength(3);
+    await next.finish();
+    await advance(1000);
+    expect(a.said()).toEqual(b.said());
+  });
+
+  it("does not let both send at the same moment", async () => {
+    const [a, b] = await tabs();
+
+    void a.state.send("From A", NOTHING);
+    void b.state.send("From B", NOTHING);
+    await settle();
+
+    expect(asked).toHaveLength(1);
+    const lost = a.state.status === "elsewhere" ? a : b;
+    expect(lost.state.draft).toMatch(/^From [AB]$/);
+    await asked[0]!.finish();
+    await advance(1000);
+  });
+
+  it("does not accept a proposal twice", async () => {
+    const [a, b] = await tabs();
+    const answer = await a.send("Propose");
+    await answer.propose(proposalOf(addNode(1)));
+    await answer.finish();
+    await advance(1000);
+
+    await Promise.all([a.state.accept(), b.state.accept()]);
+    await advance(1000);
+    await b.state.accept();
+
+    expect(server.log).toHaveLength(1);
+    expect(a.state.proposal).toBeNull();
+    expect(b.state.proposal).toBeNull();
+  });
+});
+
+describe("a lease whose holder died", () => {
+  it("is taken over after 10 seconds", async () => {
+    const tab = await openTab();
+    await tab.send("Hello");
+    vi.clearAllTimers();
+    const other = await openTab();
+    await advance(8000);
+    await other.state.send("Me", NOTHING);
+    expect(other.state.status).toBe("elsewhere");
+    expect(asked).toHaveLength(1);
+
+    await advance(3000);
+
+    const next = await other.send("Me");
+    await next.finish();
+  });
+});

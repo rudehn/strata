@@ -1,0 +1,438 @@
+// The state of the chat about one model: the conversation, the open proposal, and what is being done with them. A chat
+// outlives its page, so that an answer goes on while the person is elsewhere in the app. Its proposal changes nothing in
+// the model until it is accepted.
+import { AnswerFailed, readAnswer, restore, userMessage } from "@strata/agent/client";
+import type { Message } from "@strata/agent/client";
+import { standingOf } from "@strata/core";
+import type { ChatNote, ProposalUpdate } from "@strata/core";
+import { createStore } from "zustand/vanilla";
+import type { StoreApi } from "zustand/vanilla";
+import { api } from "../api/client.ts";
+import type { EditorStore } from "../editor/store.ts";
+import { randomId } from "../lib/randomId.ts";
+import * as conversations from "./conversations.ts";
+import type { Broken, Conversation, Hold, Kept, OpenProposal } from "./conversations.ts";
+import { noteFor } from "./news.ts";
+import * as turn from "./turn.ts";
+import type { Change } from "./turn.ts";
+
+export type { Aftermath, Broken } from "./conversations.ts";
+
+export interface Said extends Omit<Kept, "raw"> {
+  message: Message;
+}
+
+export interface ChatState {
+  messages: Said[];
+  /** null also while accepting, once the change is on the screen. */
+  proposal: OpenProposal | null;
+  /** "elsewhere" when another tab is busy with it. */
+  status: "idle" | "sending" | "answering" | "accepting" | "elsewhere";
+  /** The text in the field, which the field writes here. */
+  draft: string;
+  /** The conversation will not survive a reload. */
+  notKept: boolean;
+  /** Whether the chat had been opened in this browser before, and so has said what goes to whom. */
+  seenPrivacy: boolean;
+  send(text: string, note: Omit<ChatNote, "news">): Promise<void>;
+  stop(): void;
+  retry(): Promise<void>;
+  goOn(): Promise<void>;
+  accept(anyway?: boolean): Promise<void>;
+  discard(): void;
+  startAnew(): void;
+}
+
+// How often at most an answer is written to storage while it arrives, in milliseconds.
+const WRITE_EVERY = 500;
+const CHANNEL = "strata.chat";
+const PRIVACY_SEEN = "strata.chat.privacy-seen";
+
+function seenPrivacy(): boolean {
+  try {
+    const seen = localStorage.getItem(PRIVACY_SEEN) !== null;
+    localStorage.setItem(PRIVACY_SEEN, "yes");
+    return seen;
+  } catch {
+    // Better said again than never.
+    return false;
+  }
+}
+
+const messages = new WeakMap<object, Message>();
+
+function said({ raw, ...entry }: Kept): Said {
+  let message = messages.get(raw as object);
+  if (!message) messages.set(raw as object, (message = restore(raw)));
+  return { ...entry, message };
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The conversations of models that are gone for good go with them. Those in the trash may come back. */
+async function forgetGone(current: string): Promise<void> {
+  const others = (await conversations.modelIds()).filter((id) => id !== current);
+  if (others.length === 0) return;
+  const [models, trash] = await Promise.all([api.listModels(), api.listTrash()]);
+  const there = new Set([...models, ...trash].map(({ id }) => id));
+  await Promise.all(others.filter((id) => !there.has(id)).map((id) => conversations.remove(id)));
+}
+
+/** A chat of its own for a model. openChat gives the tab's. */
+export function createChat(modelId: string, editor: EditorStore) {
+  const owner = randomId();
+  const channel = new BroadcastChannel(CHANNEL);
+  let current = editor;
+  let conversation = conversations.emptyConversation();
+  /** What this chat is doing. */
+  let doing: "idle" | "sending" | "answering" | "accepting" = "idle";
+  let elsewhere = false;
+  let waiting = false;
+  /** The change of an accepted proposal is on the screen, and the server has yet to say. */
+  let applied = false;
+  /** How the messages will be once what was just asked for is under way. */
+  let preview: Change | undefined;
+  /** Gives up the answer being asked for or read. */
+  let stopping: AbortController | undefined;
+  /** Writes what has arrived of an answer and is not yet written. */
+  let flush = () => {};
+  // Storage is written and read in turn. After a write that failed, the next one writes all there is.
+  let queue = Promise.resolve();
+  let writes = 0;
+  let behind = false;
+  let notKept = false;
+
+  const announce = () => channel.postMessage(modelId);
+
+  function publish(): void {
+    const shown = preview ? preview(conversation) : conversation;
+    store.setState({
+      messages: shown.entries.map(said),
+      proposal: applied ? null : conversation.proposal,
+      status: doing !== "idle" ? doing : elsewhere ? "elsewhere" : "idle",
+      notKept,
+    });
+  }
+
+  /** Writes a change that is already made to the conversation on screen, which `before` was. */
+  function write(change: Change, before: Conversation): Promise<void> {
+    writes += 1;
+    queue = queue.then(async () => {
+      try {
+        await conversations.update(modelId, (stored) =>
+          behind ? { ...conversation, lease: stored?.lease } : change(stored ?? before),
+        );
+        behind = notKept = false;
+        announce();
+      } catch {
+        behind = notKept = true;
+      }
+      publish();
+    });
+    return queue;
+  }
+
+  function apply(change: Change): void {
+    conversation = change(conversation);
+    publish();
+  }
+
+  function keep(change: Change): Promise<void> {
+    const before = conversation;
+    apply(change);
+    return write(change, before);
+  }
+
+  /** Takes in the stored conversation, unless this one has something that is not in it. */
+  async function reload(): Promise<void> {
+    const at = writes;
+    await queue;
+    try {
+      const stored = await conversations.read(modelId);
+      if (stored && !behind && at === writes) {
+        // The same proposal stays the same object, so that nothing draws it again.
+        if (same(stored.proposal, conversation.proposal)) stored.proposal = conversation.proposal;
+        conversation = stored;
+      }
+    } catch {
+      notKept = true;
+    }
+    publish();
+  }
+
+  function waitForOthers(): void {
+    elsewhere = true;
+    publish();
+    if (waiting) return;
+    waiting = true;
+    void conversations.freed(modelId, owner).then(() => {
+      waiting = false;
+      return lookSoon();
+    });
+  }
+
+  /** Sees what another tab has done, and marks an answer that nobody is reading any more as cut off. */
+  async function look(): Promise<void> {
+    if (doing !== "idle") return;
+    await reload();
+    if (doing !== "idle") return;
+    if (await conversations.isHeld(modelId, owner)) return waitForOthers();
+    elsewhere = false;
+    publish();
+    if (!conversation.turn?.running) return;
+    const hold = await conversations.claim(modelId, owner);
+    if (!hold) return waitForOthers();
+    try {
+      await reload();
+      await keep(turn.brokeOff("cut-off"));
+    } finally {
+      await hold.release();
+      announce();
+    }
+  }
+
+  // One look at a time, and none under way once something is sent or accepted.
+  let looked = Promise.resolve();
+  const lookSoon = () => (looked = looked.then(look).catch(reportError));
+
+  // Only tidying: it can fail, and nobody waits for it.
+  void lookSoon().then(() => forgetGone(modelId).catch(() => {}));
+
+  channel.onmessage = ({ data }) => {
+    if (data === modelId) void lookSoon();
+  };
+
+  /** Does `work` as the only one, in any tab, to send or accept. */
+  async function alone(as: "sending" | "accepting", work: (hold: Hold) => Promise<void>): Promise<void> {
+    doing = as;
+    publish();
+    let hold: Hold | null = null;
+    try {
+      await looked;
+      hold = await conversations.claim(modelId, owner);
+      if (!hold) return waitForOthers();
+      elsewhere = false;
+      announce();
+      await reload();
+      // Holding it, nobody else can be reading an answer.
+      if (conversation.turn?.running) await keep(turn.brokeOff("cut-off"));
+      await work(hold);
+    } finally {
+      await queue;
+      await hold?.release();
+      doing = "idle";
+      preview = undefined;
+      applied = false;
+      publish();
+      if (hold) {
+        announce();
+        // For what other tabs noted meanwhile, such as an undo.
+        void lookSoon();
+      }
+    }
+  }
+
+  /**
+   * Waits for every edit to be saved, so that both sides see the same model. The wait starts with the call, which also
+   * sees what becomes of an edit that is waiting now; calling what it gives finishes it: false when saving will not be
+   * soon, or an edit was lost, or the signal gave up.
+   */
+  function saving(signal: AbortSignal): () => Promise<boolean> {
+    const first = current.settled();
+    const gaveUp = new Promise<"held">((resolve) => signal.addEventListener("abort", () => resolve("held")));
+    const isSaved = async (outcome: typeof first) => (await Promise.race([outcome, gaveUp])) === "saved" && !signal.aborted;
+    // Again at the end, for what was edited meanwhile.
+    return async () => (await isSaved(first)) && (await isSaved(current.settled()));
+  }
+
+  /** Asks for the answer to the last message, and takes it in as it arrives. */
+  async function answer(signal: AbortSignal, hold: Hold): Promise<void> {
+    const startedAt = conversation.entries.at(-1)!.startedAt!;
+    const request = {
+      messages: conversation.entries.map(({ raw }) => raw),
+      proposal: conversation.proposal?.proposal ?? null,
+    };
+    let unwritten: { from: Conversation; changes: Change[] } | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    flush = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (!unwritten) return;
+      const { from, changes } = unwritten;
+      unwritten = undefined;
+      hold.renew();
+      void write((stored) => changes.reduce((each, change) => change(each), stored), from);
+    };
+    const arrived = (change: Change) => {
+      if (signal.aborted) return;
+      unwritten ??= { from: conversation, changes: [] };
+      unwritten.changes.push(change);
+      apply(change);
+      timer ??= setTimeout(flush, WRITE_EVERY);
+    };
+    const extra = (name: string, data: unknown) => {
+      if (name !== "proposal" || signal.aborted) return;
+      const { proposal, revision } = data as ProposalUpdate;
+      // It was made against a model that this tab has not read yet.
+      if (revision > current.getState().revision) void current.getState().refresh();
+      arrived(turn.proposed(proposal && { proposal, unfinished: false }));
+    };
+
+    let failed: Broken | undefined;
+    try {
+      const response = await api.chat(modelId, request, signal).catch(() => {
+        throw new AnswerFailed({ kind: "unreachable" });
+      });
+      doing = "answering";
+      publish();
+      for await (const message of readAnswer(response, extra)) {
+        // One with nothing in it yet is nothing to show, or to keep.
+        if (message.parts.length > 0 || message.tokens) arrived(turn.answered(message, startedAt));
+      }
+    } catch (error) {
+      if (error instanceof AnswerFailed) {
+        failed = error.failure.code === "cut-off" ? "cut-off" : error.failure;
+      } else {
+        reportError(error);
+        failed = { kind: "failed" };
+      }
+    }
+    flush();
+    // One that was stopped has been marked already.
+    if (!signal.aborted) await keep(failed ? turn.brokeOff(failed, Date.now()) : turn.finished(Date.now()));
+  }
+
+  /** @param fromField whether the text goes back into the field when the message does not go. */
+  async function send(text: string, note: Omit<ChatNote, "news">, fromField: boolean): Promise<void> {
+    if (store.getState().status !== "idle" || text.trim() === "") return;
+    const id = randomId();
+    const startedAt = Date.now();
+    const stop = (stopping = new AbortController());
+    const pending = { raw: userMessage(id, text).raw, startedAt };
+    preview = (now) => ({ ...now, entries: [...now.entries, pending] });
+    const saved = saving(stop.signal);
+    if (fromField) store.setState({ draft: "" });
+    let went = false;
+    await alone("sending", async (hold) => {
+      if (!(await saved())) return;
+      const { news } = conversation;
+      const { raw } = userMessage(id, text, noteFor(note, news));
+      went = true;
+      preview = undefined;
+      await keep(turn.begin({ raw, startedAt }, news.length));
+      // Stopped while it was being written.
+      if (stop.signal.aborted) return keep(turn.brokeOff("stopped", Date.now()));
+      await answer(stop.signal, hold);
+    });
+    // Unless something new has been typed meanwhile.
+    if (!went && fromField && store.getState().draft === "") store.setState({ draft: text });
+  }
+
+  const store: StoreApi<ChatState> = createStore<ChatState>()(() => ({
+    messages: [],
+    proposal: null,
+    status: "idle",
+    draft: "",
+    notKept: false,
+    seenPrivacy: seenPrivacy(),
+
+    send: (text, note) => send(text, note, true),
+
+    stop() {
+      if (!stopping || stopping.signal.aborted || (doing !== "sending" && doing !== "answering")) return;
+      stopping.abort();
+      // Until the message has begun there is nothing to mark, and it stays in the field.
+      if (preview) return;
+      flush();
+      void keep(turn.brokeOff("stopped", Date.now()));
+    },
+
+    async retry() {
+      if (store.getState().status !== "idle" || !conversation.entries.at(-1)?.broken) return;
+      const stop = (stopping = new AbortController());
+      const startedAt = Date.now();
+      // Shown at once as it will be, though nothing is given up until it can be asked for.
+      preview = turn.again(startedAt);
+      const saved = saving(stop.signal);
+      await alone("sending", async (hold) => {
+        if (!conversation.entries.at(-1)?.broken || !(await saved())) return;
+        preview = undefined;
+        await keep(turn.again(startedAt));
+        if (stop.signal.aborted) return keep(turn.brokeOff("stopped", Date.now()));
+        await answer(stop.signal, hold);
+      });
+    },
+
+    async goOn() {
+      const entries = conversation.entries.map(said);
+      if (!entries.at(-1)?.message.atLimit) return;
+      const asked = entries.findLast(({ message }) => message.role === "user")!.message.raw as {
+        parts: { type: string; data?: ChatNote }[];
+      };
+      const note = asked.parts.find((part) => part.type === "data-note")?.data;
+      // As a message of the person's own, about what the last one was about.
+      await send("Go on.", note ?? { layer: null, selected: [], more: 0 }, false);
+    },
+
+    async accept(anyway = false) {
+      const seen = conversation.proposal;
+      if (store.getState().status !== "idle" || !seen) return;
+      await alone("accepting", async () => {
+        const open = conversation.proposal;
+        // Accepted, discarded or changed in another tab since it was looked at.
+        if (!open || !same(open.proposal, seen.proposal)) return;
+        const { id } = conversation;
+        // Another tab may have changed the model.
+        await current.getState().refresh();
+        const standing = standingOf(current.getState().graph, open.proposal);
+        if (standing.state === "broken" || (standing.state === "changed" && !anyway)) return;
+        const refusal = await new Promise<Error | { message: string } | null>((done) => {
+          const error = current.getState().edit("Accept proposal", standing.operations, undefined, {
+            author: "Assistant",
+            followed: (what) => void keep(turn.aftermath(id, { what })),
+            done,
+          });
+          if (error) return done(error);
+          applied = true;
+          publish();
+        });
+        applied = false;
+        await keep(
+          refusal ? turn.aftermath(id, { what: "not-made", reason: refusal.message }) : turn.settled(id, "accepted"),
+        );
+      });
+    },
+
+    discard() {
+      const seen = conversation.proposal;
+      if (store.getState().status !== "idle" || !seen) return;
+      const discarded = turn.settled(conversation.id, "discarded");
+      void keep((now) => (same(now.proposal?.proposal, seen.proposal) ? discarded(now) : now));
+    },
+
+    startAnew() {
+      if (store.getState().status !== "idle") return;
+      const fresh = conversations.emptyConversation();
+      void keep(({ lease }) => ({ ...fresh, lease }));
+    },
+  }));
+
+  return {
+    store,
+    /** The editor the model has now: an idle one is let go, and made anew. */
+    use(next: EditorStore) {
+      current = next;
+    },
+  };
+}
+
+const chats = new Map<string, ReturnType<typeof createChat>>();
+
+export function openChat(modelId: string, editor: EditorStore): StoreApi<ChatState> {
+  // The address may spell it in capitals.
+  const id = modelId.toLowerCase();
+  let chat = chats.get(id);
+  if (!chat) chats.set(id, (chat = createChat(id, editor)));
+  else chat.use(editor);
+  return chat.store;
+}

@@ -324,7 +324,7 @@ describe("POST /api/models/:id/chat", () => {
           "The person undid the accepted proposal, so the model is without it again.",
           "The person redid the accepted proposal, so it is part of the model again.",
           "The person discarded your proposal.",
-          "Your proposal no longer fits the model, which has changed. It is not shown.",
+          "Your last answer was broken off, so not all it did may show above. The open proposal is as the tools show it now.",
         ].join("\n"),
       },
     ]);

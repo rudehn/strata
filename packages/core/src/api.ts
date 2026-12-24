@@ -85,7 +85,7 @@ export interface ChatNote {
   selected: { kind: "node" | "connection"; id: string; name: string }[];
   /** How many more are selected than are listed. */
   more: number;
-  /** What became of the proposal since the last message, in order. */
+  /** What became of the proposal since the last message, in order. "broken": an answer that changed it broke off. */
   news: ("accepted" | "discarded" | "undone" | "redone" | "broken")[];
 }
 
