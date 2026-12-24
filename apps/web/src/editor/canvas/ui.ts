@@ -20,9 +20,7 @@ export interface CanvasUi {
   searching: { from: Element | null } | null;
   /** Where nodes are while a drag or a held arrow key moves them: not yet part of the model. */
   moving: ReadonlyMap<string, Point>;
-  /** Whether the pointer is moving nodes. */
-  dragging: boolean;
-  /** While it is: the card the drag is measured by, and where each card was when it began. */
+  /** While the pointer is moving nodes: the card the drag is measured by, and where each card was when it began. */
   drag: { lead: string; from: ReadonlyMap<string, Point> } | null;
   /** Whether the model's name and description were asked for, which shows them while nothing is selected. */
   details: boolean;
@@ -42,7 +40,6 @@ export const resting = (): CanvasUi => ({
   asking: false,
   searching: null,
   moving: new Map(),
-  dragging: false,
   drag: null,
   details: false,
   entering: false,

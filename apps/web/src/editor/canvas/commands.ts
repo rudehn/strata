@@ -40,9 +40,9 @@ export function useCommands() {
 
     /** Makes the move in hand part of the model. */
     function settle(): void {
-      const { moving, dragging } = ui.getState();
+      const { moving, drag } = ui.getState();
       // A drag is one change, made when it ends.
-      if (dragging || moving.size === 0) return;
+      if (drag || moving.size === 0) return;
       moveNodes(store, moving);
       ui.setState({ moving: new Map() });
     }
@@ -92,7 +92,7 @@ export function useCommands() {
     }
 
     function search(): void {
-      if (ui.getState().dragging) return;
+      if (ui.getState().drag) return;
       settle();
       // Noted now: the dialog takes the keyboard, and a name being typed on the canvas goes with it.
       ui.setState({ searching: { from: document.activeElement } });
@@ -115,7 +115,7 @@ export function useCommands() {
 
     async function reverse(which: "undo" | "redo"): Promise<void> {
       // Mid-drag there is nothing whole to take back yet.
-      if (ui.getState().dragging) return;
+      if (ui.getState().drag) return;
       settle();
       const { graph: before, undoLabel, redoLabel, [which]: change } = store.getState();
       const answered = change();
@@ -195,7 +195,7 @@ export function useCommands() {
 
     /** Opens a layer, and selects and reveals the target there. */
     function goTo(to: LayerId, target?: Target): void {
-      if (ui.getState().dragging) return;
+      if (ui.getState().drag) return;
       leave();
       const layer = here();
       // What was chosen is to be seen, hidden or not.
@@ -259,7 +259,7 @@ export function useCommands() {
      * @returns the node the keyboard goes to instead, if any is left.
      */
     function moveTo(ids: readonly string[], to: LayerId): string | undefined {
-      if (ui.getState().dragging) return undefined;
+      if (ui.getState().drag) return undefined;
       leave();
       const { graph, latest } = store.getState();
       const next = focusAfter(graph, ids, everyCard());
@@ -281,7 +281,7 @@ export function useCommands() {
     }
 
     function duplicateSelected(): void {
-      if (ui.getState().dragging) return;
+      if (ui.getState().drag) return;
       leave();
       const [first, ...others] = duplicate(store, picked(), { places: memory.places, refused }) ?? [];
       if (first === undefined) return;
@@ -399,7 +399,7 @@ export function useCommands() {
       duplicate: duplicateSelected,
       /** Deletes the selection, asking first if that would take more than what is selected. */
       deleteSelected: () => {
-        if (ui.getState().dragging) return;
+        if (ui.getState().drag) return;
         settle();
         const { graph, selection, refresh } = store.getState();
         const deletion = deletionOf(graph, selection, viewAt(layer).lines, unseen());

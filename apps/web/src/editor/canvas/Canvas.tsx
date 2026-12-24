@@ -10,6 +10,7 @@ import { nameOf } from "../actions.ts";
 import type { Point } from "../actions.ts";
 import { bothOutside, viewOf } from "../layer.ts";
 import type { Selection } from "../store.ts";
+import { cardsInBox, inModel } from "./box.ts";
 import { useCommands } from "./commands.ts";
 import { ConnectionPreview } from "./ConnectionPreview.tsx";
 import { ArrowHeads, EdgeLine } from "./EdgeLine.tsx";
@@ -29,7 +30,7 @@ import { useCoarsePointer } from "./useCoarsePointer.ts";
 import { AwayEnd } from "./AwayEnd.tsx";
 import { takeAlong } from "./takeAlong.ts";
 import { useCulled } from "./useCulled.ts";
-import { keepCards } from "./everyCard.ts";
+import { everyCard, keepCards } from "./everyCard.ts";
 import { useDrag } from "./useDrag.ts";
 import { useLabels } from "./useLabels.ts";
 import { useRoutes } from "./useRoutes.ts";
@@ -94,7 +95,7 @@ export function Canvas() {
   const moving = useStore(ui, (state) => state.moving);
   const commands = useCommands();
   const flow = useReactFlow();
-  const { optionsStore } = useReactFlowStoreApi();
+  const { optionsStore, selectionStore, viewportStore } = useReactFlowStoreApi();
 
   const unseen = useStore(hidden, (state) => state.types);
   const view = viewOf(graph, layer, unseen);
@@ -174,9 +175,10 @@ export function Canvas() {
   const onNodesChange = useCallback(
     (changes: NodeChangeset<CardNode>) => {
       const { graph, selection, select } = store.getState();
-      const several = boxing.current || optionsStore.getState().multiSelectionActive;
+      const several = optionsStore.getState().multiSelectionActive;
       const anew = replaces(changes, several, (id) => selection.nodes.has(id));
-      const picked = reselect(anew ? new Set() : selection.nodes, changes);
+      // What a box takes is worked out below, from all the cards.
+      const picked = boxing.current ? null : reselect(anew ? new Set() : selection.nodes, changes);
       if (picked) {
         const edges = anew ? new Set<string>() : seen(viewOf(graph, layer, hidden.getState().types), selection);
         select({ nodes: picked, edges });
@@ -215,6 +217,19 @@ export function Canvas() {
       if (edges) select({ nodes: anew ? new Set() : selection.nodes, edges });
     },
     [store, layer, hidden, optionsStore],
+  );
+
+  // React Flow looks for what is in a box only among the cards it has, so the box is followed and looked into here.
+  useEffect(
+    () =>
+      selectionStore.subscribe(({ userSelectionRect }) => {
+        if (!boxing.current || !userSelectionRect) return;
+        const taken = cardsInBox(everyCard(), inModel(userSelectionRect, viewportStore.getState().transform));
+        const { selection, select } = store.getState();
+        if (taken.length === selection.nodes.size && taken.every((id) => selection.nodes.has(id))) return;
+        select({ nodes: new Set(taken), edges: new Set() });
+      }),
+    [store, selectionStore, viewportStore],
   );
 
   function onSelectionStart() {
@@ -269,7 +284,7 @@ export function Canvas() {
     const line = element.matches(".react-flow__edge");
     if (line) ui.setState({ focusedEdge: id });
     // Not for a window come back to, which may have been left with the view somewhere else.
-    if (back || isPlacing() || ui.getState().dragging) return;
+    if (back || isPlacing() || ui.getState().drag) return;
     if (!line) return reveal(flow, id, true);
     const focused = view.lines.find((each) => each.id === id);
     if (focused) revealEnds(flow, focused);

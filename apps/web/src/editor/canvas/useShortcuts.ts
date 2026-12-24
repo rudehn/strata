@@ -46,7 +46,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
     function nudge(step: Point, by: number): boolean {
       const { graph, selection } = store.getState();
       // The pointer has the nodes while it drags them.
-      if (selection.nodes.size === 0 || ui.getState().dragging) return false;
+      if (selection.nodes.size === 0 || ui.getState().drag) return false;
       const moving = new Map(ui.getState().moving);
       for (const id of selection.nodes) {
         const node = graph.nodes.get(id);
@@ -166,7 +166,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         else commands.openNode(node);
       } else if (key.toLowerCase() === "u" && !event.repeat) commands.up();
       else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
-      else if (key === "Escape" && ui.getState().dragging) ui.setState({ dragging: false, moving: new Map() });
+      else if (key === "Escape" && ui.getState().drag) ui.setState({ drag: null, moving: new Map() });
       else if (key === "Escape") {
         ui.setState({ details: false });
         store.getState().select({ nodes: new Set(), edges: new Set() });
