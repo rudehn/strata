@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { edgePath } from "./edgePaths.ts";
 import type { Rect } from "./edgePaths.ts";
-import { LABEL_HEIGHT, Labeller, placeLabels } from "./labels.ts";
+import { LABEL_HEIGHT, Labeller, placeLabels, TWO_ROWS } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
 
 const rect = (x: number, y: number): Rect => ({ x, y, width: 184, height: 64 });
@@ -11,16 +11,25 @@ const named = (id: string, sourceId: string, targetId: string, name: string, off
   sourceId,
   targetId,
   name,
+  ends: "",
+  named: true,
+  small: false,
   offset,
+});
+
+const typed = (id: string, sourceId: string, targetId: string, type: string): Named => ({
+  ...named(id, sourceId, targetId, type),
+  named: false,
 });
 
 const ALL: Rect = { x: -1e6, y: -1e6, width: 2e6, height: 2e6 };
 
-const boxOf = ({ x, y, width, lines }: Label): Rect => ({
-  x: x - width / 2,
-  y: y - (LABEL_HEIGHT * lines) / 2,
-  width,
-  height: LABEL_HEIGHT * lines,
+const heightOf = ({ lines, ends }: Label) => (ends ? TWO_ROWS : LABEL_HEIGHT * lines);
+const boxOf = (label: Label): Rect => ({
+  x: label.x - label.width / 2,
+  y: label.y - heightOf(label) / 2,
+  width: label.width,
+  height: heightOf(label),
 });
 const overlap = (a: Rect, b: Rect) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -385,5 +394,88 @@ describe("names in a crowded model", () => {
     // One is left: two short lines leave one card nearly together, and their names share a sliver of their padding.
     // With the places and costs as they were before a name could go a row further out, there were 19.
     expect(found.length, found.join("\n")).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("a second row, for where a line really ends", () => {
+  const deep = (name: string, ends: string): Named => ({ ...named("1", "a", "b", name), ends });
+  const pair = (gap: number) =>
+    new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(184 + gap, 0)],
+    ]);
+  const place = (gap: number, edge: Named) => {
+    const label = placeLabels(pair(gap), [edge]).get("1")!;
+    expect(clashes(pair(gap), new Map([["1", label]]))).toEqual([]);
+    return label;
+  };
+
+  it("is under the first where there is room, and as wide as the longer of the two", () => {
+    const label = place(400, deep("uplink", "to Rack server 12"));
+
+    expect(label).toMatchObject({ ends: true, lines: 1 });
+    expect(label.width).toBeGreaterThan(place(400, deep("uplink", "")).width);
+    expect(TWO_ROWS).toBe(31);
+  });
+
+  it("goes before anything of the first is cut", () => {
+    const label = place(106, deep("uplink", "to Rack server 12"));
+
+    expect(label).toMatchObject({ ends: false, width: place(106, deep("uplink", "")).width });
+  });
+
+  it("comes back when there is room again", () => {
+    const labeller = new Labeller();
+    const edges = [deep("uplink", "to Rack server 12")];
+    expect(labeller.update(pair(106), edges, ALL).get("1")!.ends).toBe(false);
+
+    expect(labeller.update(pair(400), edges, ALL).get("1")!.ends).toBe(true);
+  });
+
+  it("is all there is where a line says nothing else, in its smaller text", () => {
+    const small = { ...named("1", "a", "b", "to Rack server 12"), named: false, small: true };
+
+    expect(place(400, small).width).toBeLessThan(place(400, deep("to Rack server 12", "")).width);
+    // Cut, rather than dropped as a type is.
+    expect(place(100, small).width).toBeGreaterThan(0);
+  });
+});
+
+describe("a type that stands in for a name", () => {
+  const type = "replication-protocol-stream";
+  const pair = (gap: number) =>
+    new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(184 + gap, 0)],
+    ]);
+
+  it("is left out rather than cut, as a name is not", () => {
+    expect(placeLabels(pair(100), [typed("1", "a", "b", type)]).get("1")!.width).toBe(0);
+    expect(placeLabels(pair(100), [named("1", "a", "b", type)]).get("1")!.width).toBeGreaterThan(0);
+  });
+
+  it("comes back when there is room again", () => {
+    const labeller = new Labeller();
+    const edges = [typed("1", "a", "b", type)];
+    expect(labeller.update(pair(100), edges, ALL).get("1")!.width).toBe(0);
+
+    expect(labeller.update(pair(400), edges, ALL).get("1")!.width).toBeGreaterThan(0);
+  });
+
+  it("gets its place after the names have theirs", () => {
+    // Room for one of the two between the cards, and the type's id comes first.
+    const nodes = new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(600, 0)],
+      ["left", { x: 184, y: -150, width: 156, height: 364 }],
+      ["right", { x: 450, y: -150, width: 150, height: 364 }],
+      ["above", { x: 340, y: -100, width: 110, height: 118 }],
+      ["below", { x: 340, y: 46, width: 110, height: 100 }],
+    ]);
+
+    const labels = placeLabels(nodes, [typed("1", "a", "b", "signs in with"), named("2", "a", "b", "signs in with")]);
+
+    expect(labels.get("2")!.width).toBeGreaterThan(0);
+    expect(labels.get("1")!.width).toBe(0);
   });
 });

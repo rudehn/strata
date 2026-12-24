@@ -1,4 +1,3 @@
-import type { LayerView } from "@strata/core";
 import { useViewportStore } from "@xyflow/react";
 import type { Viewport } from "@xyflow/react";
 import { useEffect, useMemo, useState } from "react";
@@ -13,13 +12,27 @@ import type { Size } from "./opening.ts";
 // The view is followed in steps this big, so that panning asks for names now and then, not at every move.
 const STEP = 256;
 
-const namedOf = ({ id, source, target, data }: LineEdge): Named => ({
-  id,
-  sourceId: source,
-  targetId: target,
-  name: data!.name,
-  offset: data!.offset,
-});
+function namedOf({ id, source, target, data }: LineEdge): Named {
+  const { words, offset } = data!;
+  // Where there is nothing but where the line ends, that is the first row, in its own smaller text.
+  const { main, ends, named } = words;
+  const rows = main ? { name: main, ends, small: false } : { name: ends, ends: "", small: ends !== "" };
+  return { id, sourceId: source, targetId: target, ...rows, named, offset };
+}
+
+/** Whether the labeller would be told the same of both, which selecting leaves so. */
+const sameToPlace = (a: readonly LineEdge[], b: readonly LineEdge[]) =>
+  a.length === b.length &&
+  a.every((edge, index) => {
+    const other = b[index]!;
+    return (
+      edge.id === other.id &&
+      edge.source === other.source &&
+      edge.target === other.target &&
+      edge.data!.offset === other.data!.offset &&
+      edge.data!.words === other.data!.words
+    );
+  });
 
 /** What is in view, in steps of the model's coordinates, or "far" where no name could be read. */
 function inView({ x, y, zoom }: Viewport, { width, height }: Size): string {
@@ -42,7 +55,6 @@ function viewOf(key: string): Rect | null {
  * @param opening How the model is first shown, until React Flow can say what is in view.
  */
 export function useLabels(
-  view: LayerView,
   lines: LineEdge[],
   settled: ReadonlyMap<string, Rect>,
   moving: ReadonlyMap<string, Point>,
@@ -68,9 +80,10 @@ export function useLabels(
     }
     return moved;
   }, [settled, moving]);
-  // Selecting makes new edge objects that say the same, so the names are only asked for when the lines change.
-  const [named, setNamed] = useState(() => ({ of: view.lines, edges: lines.map(namedOf) }));
-  if (named.of !== view.lines) setNamed({ of: view.lines, edges: lines.map(namedOf) });
+  // Selecting makes new edge objects that say the same, so the names are only asked for when what is to be placed
+  // changes: the lines, or what one says, as after a node deeper down is renamed.
+  const [named, setNamed] = useState(() => ({ of: lines, edges: lines.map(namedOf) }));
+  if (named.of !== lines) setNamed({ of: lines, edges: sameToPlace(named.of, lines) ? named.edges : lines.map(namedOf) });
 
   // Asked again with the same, the labeller gives the same, so this holds however often it is worked out.
   return useMemo(() => labeller.of.update(boxes, named.edges, viewOf(key)), [labeller, boxes, named, key]);

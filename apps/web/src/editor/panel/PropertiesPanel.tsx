@@ -13,9 +13,10 @@ import type { StoreApi } from "zustand/vanilla";
 import { compareNames } from "../../lib/order.ts";
 import { nameOf } from "../actions.ts";
 import { useCommands } from "../canvas/commands.ts";
+import { lineWords } from "../canvas/lineWords.ts";
 import { focusNode, useKeptKeys, useKeptRow } from "../canvas/focus.ts";
 import { useEditor } from "../canvas/ui.ts";
-import { wayTo, whereIs } from "../layer.ts";
+import { viewOf, wayTo, whereIs } from "../layer.ts";
 import type { EditorState, Selection } from "../store.ts";
 import { DescriptionField, NameField, TypeField } from "./fields.tsx";
 import { PropertyList } from "./PropertyList.tsx";
@@ -426,14 +427,35 @@ function Selected({ store }: { store: StoreApi<EditorState> }) {
   );
 }
 
+/** What the selected connections say as a line, if they are just what one line of the layer stands for. */
+function useLineSelected(store: StoreApi<EditorState>) {
+  const { layer, hidden } = useEditor();
+  const graph = useStore(store, (state) => state.graph);
+  const picked = useStore(store, (state) => state.selection);
+  const types = useStore(hidden, (state) => state.types);
+  if (picked.nodes.size > 0) return undefined;
+  const line = viewOf(graph, layer, types).lines.find(
+    ({ edges }) => edges.length === picked.edges.size && edges.every(({ id }) => picked.edges.has(id)),
+  );
+  return line && lineWords(graph, line).whole;
+}
+
 function Several({ store }: { store: StoreApi<EditorState> }) {
   const nodes = useStore(store, (state) => state.selection.nodes.size);
   const edges = useStore(store, (state) => state.selection.edges.size);
   const commands = useCommands();
+  const line = useLineSelected(store);
   const parts = [...(nodes > 0 ? [count(nodes, "node")] : []), ...(edges > 0 ? [count(edges, "connection")] : [])];
   return (
     <>
-      <p className="text-sm">{parts.join(" and ")}</p>
+      {line ? (
+        <p className="text-sm wrap-anywhere">
+          {line.main}
+          {line.ends && <span className="block text-xs text-muted-foreground">{line.ends}</span>}
+        </p>
+      ) : (
+        <p className="text-sm">{parts.join(" and ")}</p>
+      )}
       {nodes === 0 && <Selected store={store} />}
       <div className="flex flex-wrap gap-2">
         {nodes > 0 && <NodeActions />}

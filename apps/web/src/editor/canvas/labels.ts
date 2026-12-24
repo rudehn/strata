@@ -7,7 +7,14 @@ export interface Named {
   id: string;
   sourceId: string;
   targetId: string;
+  /** The first row, or "" for no label at all. */
   name: string;
+  /** The second row, or "" for none. */
+  ends: string;
+  /** Whether `name` is a name or a count, which get their places before types and ends do. */
+  named: boolean;
+  /** Whether `name` is where the line ends, there being nothing else to say, and so in the second row's smaller text. */
+  small: boolean;
   /** As given by fanOut. */
   offset: number;
 }
@@ -18,10 +25,17 @@ export interface Label {
   y: number;
   /** How wide it may be, or 0 where the line has no room for a name. */
   width: number;
+  /** How many the first row takes. */
   lines: 1 | 2;
+  /** Whether the second row has room. */
+  ends: boolean;
 }
 
 export const LABEL_HEIGHT = 18;
+/** With the second row under the first. */
+export const TWO_ROWS = 31;
+// The second row's 10.5 px, of the 12 px names are measured in.
+const SMALL = 10.5 / 12;
 const WIDEST = 176;
 // Narrower than this shows too little of a name to be worth it.
 const NARROWEST = 28;
@@ -45,15 +59,19 @@ const FONT = '12px "IBM Plex Sans Variable", sans-serif';
 const measured = new Map<string, number>();
 let context: OffscreenCanvasRenderingContext2D | null | undefined;
 
-/** How wide a name is in the labels' font. */
-function textWidth(name: string): number {
+/** How wide a row is, in the labels' font or the smaller one of a second row. */
+function textWidth(text: string, small = false): number {
+  // And a pixel to spare, so that rounding cuts no name short.
+  return Math.ceil(measure(text) * (small ? SMALL : 1)) + 1;
+}
+
+function measure(name: string): number {
   let width = measured.get(name);
   if (width !== undefined) return width;
   context ??= typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1, 1).getContext("2d");
   if (context) context.font = FONT;
   // Where nothing can measure it, a generous guess.
-  // And a pixel to spare, so that rounding cuts no name short.
-  width = Math.ceil(context ? context.measureText(name).width : name.length * 6.6) + 1;
+  width = context ? context.measureText(name).width : name.length * 6.6;
   // One made in another font, while this one is on its way, is not worth keeping.
   if (typeof document === "undefined" || document.fonts?.check(FONT) !== false) measured.set(name, width);
   return width;
@@ -67,27 +85,29 @@ export async function loadLabelFont(): Promise<void> {
   await document.fonts?.load(FONT);
 }
 
-const boxAt = ({ x, y, width, lines }: Label): Rect => ({
-  x: x - width / 2,
-  y: y - (LABEL_HEIGHT * lines) / 2,
-  width,
-  height: LABEL_HEIGHT * lines,
+const heightOf = ({ lines, ends }: Pick<Label, "lines" | "ends">) => (ends ? TWO_ROWS : LABEL_HEIGHT * lines);
+
+const boxAt = (label: Label): Rect => ({
+  x: label.x - label.width / 2,
+  y: label.y - heightOf(label) / 2,
+  width: label.width,
+  height: heightOf(label),
 });
 
 /**
  * Lines a name is given in a box of this width. A second takes up what the first cannot, but only where no word is so
  * long that it would be broken in the middle.
  */
-function linesFor(name: string, width: number): 1 | 2 {
-  const fits = (text: string) => textWidth(text) + PADDING <= width;
+function linesFor(name: string, width: number, small: boolean): 1 | 2 {
+  const fits = (text: string) => textWidth(text, small) + PADDING <= width;
   return !fits(name) && name.includes(" ") && name.split(" ").every(fits) ? 2 : 1;
 }
 
-/** The widest a name can be on a line without hiding where it comes from and goes to. */
-function room({ x, y }: Point): number {
+/** The widest a label of this height can be on a line without hiding where it comes from and goes to. */
+function room({ x, y }: Point, height = LABEL_HEIGHT): number {
   const length = Math.hypot(x, y) || 1;
   const across = Math.abs(x) / length;
-  const along = length - SHOWING * 2 - (Math.abs(y) / length) * LABEL_HEIGHT;
+  const along = length - SHOWING * 2 - (Math.abs(y) / length) * height;
   if (along < 0) return 0;
   return Math.min(WIDEST, across > 0 ? Math.floor(along / across) : WIDEST);
 }
@@ -132,8 +152,8 @@ interface Line {
   labelCells?: number[];
   /** Which of the places there were for the name it took. */
   choice?: number;
-  /** Whether the name is on top of nothing. */
-  clear: boolean;
+  /** Whether there is nothing more to be had: the label is on top of nothing, and says all that it could. */
+  content: boolean;
 }
 
 const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
@@ -170,66 +190,108 @@ function area(a: Rect, b: Rect): number {
   return across > 0 && down > 0 ? across * down : 0;
 }
 
-/** A place a name could take. */
+/** How much of what a label could say a place has room for: both rows, the first, or the first cut short. */
+type Form = 0 | 1 | 2;
+
+/** A place a label could take. */
 interface Candidate {
   label: Label;
   /** Beside its line rather than on it, where another line would be in the way. */
   beside: boolean;
+  form: Form;
+  /** Only to be taken where it covers nothing, as there is something shorter to say instead, or nothing. */
+  spare: boolean;
 }
 
-/** The places for a name along a line, the best first. */
+/** A size for a label, and how far from its line it then is. */
+interface Size {
+  width: number;
+  lines: 1 | 2;
+  ends: boolean;
+  dx: number;
+  dy: number;
+  form: Form;
+  spare: boolean;
+}
+
+/** The places for a label along a line, the best first. */
 function candidates({ edge, source, loops, path }: Line): Candidate[] {
-  const { name, offset } = edge;
-  const full = textWidth(name) + PADDING;
+  const { name, ends, named, small, offset } = edge;
+  const full = textWidth(name, small) + PADDING;
+  const widest = Math.min(WIDEST, full);
+  // A type says less than a name, so is left out rather than cut short or put on top of something.
+  const type = !named && !small;
   if (!path) {
-    // Above the outermost loop of its node, or where that is taken, to one side.
+    // Above the outermost loop of its node, or where that is taken, to one side. A loop has no end deeper than its card.
     const y = source.y - loopHeight(loops - 1) - STACK * (loops - offset) + LABEL_HEIGHT / 2 - 1;
-    const width = Math.min(WIDEST, full);
     return [0, 1, -1].map((side) => ({
-      label: { x: loopMiddle(source) + (side * width) / 2, y, width, lines: 1 },
+      label: { x: loopMiddle(source) + (side * widest) / 2, y, width: widest, lines: 1, ends: false },
       beside: true,
+      form: 1,
+      spare: type,
     }));
   }
-  const inline = Math.min(room(path.chord), full);
   const { x: across, y: down } = path.chord;
   const length = Math.hypot(across, down);
-  const flat = Math.abs(down) / (length || 1);
-  // A short line has no room for much on it, but beside it a name can take more.
-  const level = flat <= LEVEL;
+  const level = Math.abs(down) / (length || 1) <= LEVEL;
   const steep = Math.abs(across) / (length || 1) <= LEVEL;
-  const widest = Math.min(WIDEST, full);
-  const beside = level ? Math.min(widest, Math.floor(length)) : steep ? widest : 0;
+  // A short line has no room for much on it, but beside it a name can take more.
+  const besideUpTo = (most: number) => (level ? Math.min(most, Math.floor(length)) : steep ? most : 0);
+  // Far enough that a sloping line stays clear of the whole width of the label, or of its height.
+  const aside = (width: number, height: number) =>
+    level
+      ? { dx: 0, dy: height / 2 + CLEAR + (Math.abs(down / across) * width) / 2 }
+      : { dx: width / 2 + CLEAR + (Math.abs(across / down) * height) / 2, dy: 0 };
+  const bothSides = (size: Omit<Size, "dx" | "dy">) => {
+    const { dx, dy } = aside(size.width, heightOf(size));
+    return [-1, 1].map((side) => ({ ...size, dx: dx * side, dy: dy * side }));
+  };
 
-  const on = inline < NARROWEST ? [] : [{ width: inline, dx: 0, dy: 0, lines: linesFor(name, inline) }];
-  // A shorter form of a long name may fit where the whole of it does not.
-  if (inline > 96) on.push({ width: 96, dx: 0, dy: 0, lines: linesFor(name, 96) });
-  const off = [];
-  if (beside >= NARROWEST) {
-    const lines = linesFor(name, beside);
-    const height = LABEL_HEIGHT * lines;
-    // Far enough that a sloping line stays clear of the whole width of the name, or of its height.
-    const aside = level
-      ? { dx: 0, dy: height / 2 + CLEAR + (Math.abs(down / across) * beside) / 2 }
-      : { dx: beside / 2 + CLEAR + (Math.abs(across / down) * height) / 2, dy: 0 };
-    for (const side of [-1, 1]) off.push({ width: beside, dx: aside.dx * side, dy: aside.dy * side, lines });
+  const on: Size[] = [];
+  const off: Size[] = [];
+  if (ends) {
+    const width = Math.min(WIDEST, Math.max(full, textWidth(ends, true) + PADDING));
+    const both = { width, lines: 1, ends: true, form: 0, spare: true } as const;
+    if (room(path.chord, TWO_ROWS) >= width) on.push({ ...both, dx: 0, dy: 0 });
+    if (besideUpTo(width) >= width) off.push(...bothSides(both));
   }
+  const first = (width: number) => {
+    const lines = linesFor(name, width, small);
+    const form: Form = width < widest && lines === 1 ? 2 : 1;
+    return { width, lines, ends: false, form, spare: type };
+  };
+  const inline = Math.min(room(path.chord), full);
+  const beside = besideUpTo(widest);
+  if (inline >= NARROWEST) on.push({ ...first(inline), dx: 0, dy: 0 });
+  // A shorter form of a long name may fit where the whole of it does not.
+  if (inline > 96) on.push({ ...first(96), dx: 0, dy: 0 });
+  if (beside >= NARROWEST) off.push(...bothSides(first(beside)));
+
   // On the line, unless that would cut it short and beside it would cut less. Either is better than on top of
   // something.
-  const places = beside > inline && inline < full ? [...off, ...on] : [...on, ...off];
-  const at = (along: number[], sides: typeof places) =>
-    sides.flatMap(({ width, dx, dy, lines }) =>
-      along.map((t) => {
-        const point = path.at(t);
-        return { label: { x: point.x + dx, y: point.y + dy, width, lines }, beside: dx !== 0 || dy !== 0 };
-      }),
-    );
+  const sizes = beside > inline && inline < full ? [...off, ...on] : [...on, ...off];
+  const at = (along: number[], of: Size[]): Candidate[] =>
+    of
+      .filter(({ form }) => !type || form < 2)
+      .flatMap(({ width, lines, ends, dx, dy, form, spare }) =>
+        along.map((t) => {
+          const point = path.at(t);
+          const label = { x: point.x + dx, y: point.y + dy, width, lines, ends };
+          return { label, beside: dx !== 0 || dy !== 0, form, spare };
+        }),
+      );
   // Beside the line and a row further out, for where another name has all that is closer.
-  const further = off.map((side) => ({
-    ...side,
-    dx: side.dx + Math.sign(side.dx) * LABEL_HEIGHT,
-    dy: side.dy + Math.sign(side.dy) * LABEL_HEIGHT,
+  const further = off.map((size) => ({
+    ...size,
+    dx: size.dx + Math.sign(size.dx) * LABEL_HEIGHT,
+    dy: size.dy + Math.sign(size.dy) * LABEL_HEIGHT,
   }));
-  return [...at(PLACES, places), ...at(ENDS, places), ...at(PLACES, further), ...at(ENDS, further)];
+  // Those that say more before those that say less.
+  const inOrder = (places: Candidate[]) => places.sort((a, b) => a.form - b.form);
+  return [
+    ...inOrder([...at(PLACES, sizes), ...at(ENDS, sizes)]),
+    ...inOrder([...at(PLACES, further), ...at(ENDS, further)]),
+  ];
 }
 
 const NONE: ReadonlyMap<string, Label> = new Map();
@@ -332,7 +394,7 @@ export class Labeller {
 
   /** Makes the line of an edge anew if its ends or its place among others have changed. */
   #takeEdge(edge: Named, loops: number): void {
-    const { id, sourceId, targetId, name, offset } = edge;
+    const { id, sourceId, targetId, name, ends, named, small, offset } = edge;
     const last = this.#lines.get(id);
     const [source, target] = [this.#boxes.get(sourceId), this.#boxes.get(targetId)];
     if (!source || !target) {
@@ -347,7 +409,8 @@ export class Labeller {
       last.loops === loops &&
       sameRect(last.source, source) &&
       sameRect(last.target, target);
-    if (unmoved && last.edge.name === name) return;
+    const was = last?.edge;
+    if (unmoved && was!.name === name && was!.ends === ends && was!.named === named && was!.small === small) return;
     if (unmoved) {
       last.edge = edge;
       last.choice = undefined;
@@ -422,7 +485,7 @@ export class Labeller {
     }
     const cells = new Set(this.#lineGrid.along(points));
     for (const box of loop ? [head, loop] : [head]) for (const key of this.#lineGrid.cells(box)) cells.add(key);
-    return { edge, source, target, loops, path, points, head, loop, bounds, cells: [...cells], clear: true };
+    return { edge, source, target, loops, path, points, head, loop, bounds, cells: [...cells], content: true };
   }
 
   /** Marks the names that what has come or gone bears on. */
@@ -448,7 +511,7 @@ export class Labeller {
       }
       // A name that had to cover something may not have to any more.
       for (const gone of this.#gone) {
-        for (const other of this.#labelGrid.near(gone)) if (!other.clear) again(other);
+        for (const other of this.#labelGrid.near(gone)) if (!other.content) again(other);
       }
     }
     this.#come = [];
@@ -472,32 +535,45 @@ export class Labeller {
     return cost;
   }
 
+  /** The place to take, and what it costs, or -1 where there is none that will do. */
+  #choose(line: Line, places: readonly Candidate[]): [number, number] {
+    const fits = (place: Candidate, cost: number) => !place.spare || cost === 0;
+    let held = line.choice !== undefined && line.choice < places.length ? line.choice : -1;
+    let heldCost = held < 0 ? Infinity : this.#cost(line, places[held]!, Infinity);
+    if (held >= 0 && !fits(places[held]!, heldCost)) [held, heldCost] = [-1, Infinity];
+    if (heldCost === 0) {
+      // Kept, unless there is now room to say more.
+      const more = places.findIndex((place) => place.form < places[held]!.form && this.#cost(line, place, 1) === 0);
+      return [more < 0 ? held : more, 0];
+    }
+    let [best, least] = [held, heldCost];
+    for (const [index, place] of places.entries()) {
+      const cost = this.#cost(line, place, place.spare ? 1 : least);
+      if (fits(place, cost) && cost < least) [best, least] = [index, cost];
+      if (cost === 0) break;
+    }
+    // Where nothing is clear, a name that moved for every small gain would flicker as things are dragged past.
+    if (held >= 0 && least > 0 && least >= heldCost * CLEARLY_BETTER) return [held, heldCost];
+    return [best, least];
+  }
+
   #put(line: Line): void {
     const places = candidates(line);
-    // Where there is no room for a name, its place is still wanted, to show it whole when picked.
-    if (places.length === 0) {
-      const { labelX: x, labelY: y } = line.path!;
-      line.label = { x, y, width: 0, lines: 1 };
-      line.clear = true;
-      this.#writable().set(line.edge.id, line.label);
-      return;
+    const [best, least] = this.#choose(line, places);
+    const chosen = places[best];
+    if (chosen) {
+      line.choice = best;
+      line.label = chosen.label;
+      line.content = least === 0 && places.every(({ form }) => form >= chosen.form);
+    } else {
+      // Where there is no room for a label, its place is still wanted, to show it whole when picked.
+      const { x, y } = line.path ? { x: line.path.labelX, y: line.path.labelY } : places[0]!.label;
+      line.choice = undefined;
+      line.label = { x, y, width: 0, lines: 1, ends: false };
+      // Tried again when something near goes.
+      line.content = places.length === 0;
     }
-    const held = line.choice !== undefined && line.choice < places.length ? line.choice : -1;
-    const heldCost = held < 0 ? Infinity : this.#cost(line, places[held]!, Infinity);
-    let [best, least] = [held, heldCost];
-    if (heldCost > 0) {
-      for (const [index, place] of places.entries()) {
-        const cost = this.#cost(line, place, least);
-        if (cost < least) [best, least] = [index, cost];
-        if (cost === 0) break;
-      }
-      // Where nothing is clear, a name that moved for every small gain would flicker as things are dragged past.
-      if (held >= 0 && least > 0 && least >= heldCost * CLEARLY_BETTER) [best, least] = [held, heldCost];
-    }
-    line.choice = best;
-    line.label = places[best]!.label;
-    line.clear = least === 0;
-    line.labelCells = this.#labelGrid.cells(boxAt(line.label));
+    line.labelCells = this.#labelGrid.cells(boxAt(places[0] && !chosen ? places[0].label : line.label));
     this.#labelGrid.add(line.labelCells, line);
     this.#writable().set(line.edge.id, line.label);
   }
@@ -509,8 +585,13 @@ export class Labeller {
       this.#unlabel(line);
       if (overlaps(line.bounds, view)) due.push(line);
     }
-    // Loops first, whose names have the least choice, and then by id.
-    due.sort((a, b) => Number(!!a.path) - Number(!!b.path) || (a.edge.id < b.edge.id ? -1 : 1));
+    // Names and counts before types, then loops, whose labels have the least choice, and then by id.
+    due.sort(
+      (a, b) =>
+        Number(b.edge.named) - Number(a.edge.named) ||
+        Number(!!a.path) - Number(!!b.path) ||
+        (a.edge.id < b.edge.id ? -1 : 1),
+    );
     for (const line of due) {
       this.#pending.delete(line);
       this.#put(line);

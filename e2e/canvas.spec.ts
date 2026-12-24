@@ -918,8 +918,7 @@ test("edge names keep clear of the cards and of one another, and give the whole 
   ]);
   const names = page.locator(".strata-edge-name");
   await expect(names).toHaveCount(6);
-  await expect(names.filter({ hasText: "browses" })).toHaveAttribute("title", long);
-
+  
   const boxes = await Promise.all((await names.all()).map(box));
   const cards = await Promise.all((await page.locator(".react-flow__node").all()).map(box));
   const overlaps = (a: (typeof boxes)[0], b: (typeof boxes)[0]) =>
@@ -928,6 +927,11 @@ test("edge names keep clear of the cards and of one another, and give the whole 
     expect(boxes.slice(index + 1).filter((other) => overlaps(one, other))).toEqual([]);
     expect(cards.filter((card) => overlaps(one, card))).toEqual([]);
   }
+
+  const cut = names.filter({ hasText: "browses" });
+  await cut.hover();
+  await expect(cut).toHaveClass(/whole/);
+  await expect.poll(() => whole(cut)).toBe(true);
 
   await names.filter({ hasText: "answers" }).click();
   await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
@@ -1067,7 +1071,12 @@ test("edge names leave arrowheads and loops in sight", async ({ page, seed }) =>
 });
 
 const whole = (name: Locator) =>
-  name.evaluate((element) => element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight);
+  name.evaluate((element) =>
+    [element, ...element.querySelectorAll("*")].every(
+      // A row that is not a box of its own has no size to overflow.
+      (part) => part.clientWidth === 0 || (part.scrollWidth <= part.clientWidth && part.scrollHeight <= part.clientHeight),
+    ),
+  );
 
 test("a name a little too long for its line takes two lines", async ({ page, seed }) => {
   await open(page, seed, [addNode(WEB, "Web", 0, 0), addNode(API, "API", 272, 0), addEdge(WEB, API, "browses the shop")]);
@@ -1088,7 +1097,7 @@ test("a name that is cut short shows whole when its connection is selected or in
   const name = page.locator(".strata-edge-name");
   const inSight = async () => {
     const at = await middle(name);
-    return page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, at);
+    return page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest(".strata-edge-name")?.className, at);
   };
   await expect.poll(() => whole(name)).toBe(false);
 

@@ -8,6 +8,8 @@ import type { Selection } from "../store.ts";
 import { fanOut } from "./edgePaths.ts";
 import type { Rect } from "./edgePaths.ts";
 import type { Label } from "./labels.ts";
+import { lineText } from "./lineWords.ts";
+import type { LineText } from "./lineWords.ts";
 import { positionOf } from "./places.ts";
 import { STAND_IN } from "./standIns.ts";
 
@@ -16,7 +18,8 @@ export const MIN_ZOOM = 0.02;
 
 /** A node of the layer, or a stand-in for one outside it. */
 export type CardNode = Node<{ inside?: number }, "card" | "standIn">;
-export type LineEdge = Edge<{ name: string; offset: number; label?: Label }, "line">;
+export type LineData = Pick<LineText, "words" | "from" | "to"> & { offset: number; label?: Label };
+export type LineEdge = Edge<LineData, "line">;
 
 /** Where each node of the layer is when nothing is being moved. */
 export function boxesOf(nodes: readonly GraphNode[], places: ReadonlyMap<string, Point>): Map<string, Rect> {
@@ -153,6 +156,24 @@ function offsetsOf(lines: LayerView["lines"]): Map<string, number> {
   return offsets;
 }
 
+// Kept until a node changes, so that selecting does not count every line's connections again.
+const texts = new WeakMap<LayerLine, { nodes: Graph["nodes"]; text: LineText }>();
+
+function textOf(graph: Graph, line: LayerLine): LineText {
+  let kept = texts.get(line);
+  if (kept?.nodes !== graph.nodes) texts.set(line, (kept = { nodes: graph.nodes, text: lineText(graph, line) }));
+  return kept.text;
+}
+
+const saysTheSame = (a: LineData, b: LineText) =>
+  a.from === b.from &&
+  a.to === b.to &&
+  a.words.main === b.words.main &&
+  a.words.ends === b.words.ends &&
+  a.words.named === b.words.named &&
+  a.words.whole.main === b.words.whole.main &&
+  a.words.whole.ends === b.words.whole.ends;
+
 /** Whether a line is drawn selected: all it stands for is. */
 export const isSelected = ({ edges }: LayerLine, selection: Selection) =>
   edges.every(({ id }) => selection.edges.has(id));
@@ -162,38 +183,32 @@ export function linesOf(graph: Graph, view: LayerView, selection: Selection): Li
   return view.lines.map((line) => {
     const { id, sourceId, targetId, edges } = line;
     const [first] = edges as [GraphEdge, ...GraphEdge[]];
-    const several = edges.length > 1;
-    const name = several ? `${edges.length} connections` : first.name;
+    const text = textOf(graph, line);
     const offset = offsets.get(id)!;
     const selected = isSelected(line, selection);
-    // One that ends deeper than a card says where, or it would be called as that card's own is. Several say how many.
-    const end = (card: string, real: string) => {
-      const name = nameOf(graph.nodes.get(card));
-      return several || real === card ? name : `${nameOf(graph.nodes.get(real))} inside ${name}`;
-    };
-    const ends = `${end(sourceId, first.sourceId)} to ${end(targetId, first.targetId)}`;
-    const ariaLabel = several ? `${name} from ${ends}` : `Connection from ${ends}${name ? `: ${name}` : ""}`;
     const last = lines.get(first);
+    const same = last !== undefined && saysTheSame(last.data!, text);
     if (
-      last &&
+      same &&
       last.id === id &&
       last.source === sourceId &&
       last.target === targetId &&
       last.selected === selected &&
-      last.data!.name === name &&
       last.data!.offset === offset &&
-      last.ariaLabel === ariaLabel
+      last.ariaLabel === text.spoken
     ) {
       return last;
     }
+    // The words stay the same object for as long as they say the same, which names are placed by.
+    const { words, from, to } = same ? last.data! : text;
     const next: LineEdge = {
       id,
       type: "line",
       source: sourceId,
       target: targetId,
       selected,
-      data: { name, offset },
-      ariaLabel,
+      data: { words, from, to, offset },
+      ariaLabel: text.spoken,
       // In place of React Flow's word for it, which is read out.
       domAttributes: { "aria-roledescription": "connection" },
       interactionWidth: 16,
@@ -211,7 +226,14 @@ export function labelled(edges: LineEdge[], labels: ReadonlyMap<string, Label>):
     if (!label) return edge;
     const last = named.get(edge);
     const was = last?.data!.label;
-    if (was && was.x === label.x && was.y === label.y && was.width === label.width && was.lines === label.lines) {
+    if (
+      was &&
+      was.x === label.x &&
+      was.y === label.y &&
+      was.width === label.width &&
+      was.lines === label.lines &&
+      was.ends === label.ends
+    ) {
       return last;
     }
     const next = { ...edge, data: { ...edge.data!, label } };

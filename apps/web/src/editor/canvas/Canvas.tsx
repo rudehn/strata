@@ -129,7 +129,7 @@ export function Canvas() {
     if (!target) return;
     requestAnimationFrame(() => show(flow, store.getState().graph, layer, hidden.getState().types, target));
   }
-  const labels = useLabels(view, lines, boxes, moving, opening);
+  const labels = useLabels(lines, boxes, moving, opening);
   const edges = useMemo(() => labelled(lines, labels), [lines, labels]);
   useShortcuts(commands, places);
 

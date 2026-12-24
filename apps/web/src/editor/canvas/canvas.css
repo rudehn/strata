@@ -55,23 +55,54 @@
     cursor: pointer;
     pointer-events: all;
   }
+  /* Its rows are made anew as it opens under the pointer: a press on one would be lost with it, so none takes any. */
+  .strata-edge-name > * {
+    pointer-events: none;
+  }
+  .strata-edge-main,
+  .strata-edge-ends > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Where the line really ends, smaller and under the rest: two rows are 31px. */
+  .strata-edge-ends {
+    display: flex;
+    justify-content: center;
+    column-gap: 0.25em;
+    color: var(--muted-foreground);
+    font-size: 0.65625rem;
+    line-height: 0.8125rem;
+  }
+  /* Alone, it is as high as any label of one row. */
+  .strata-edge-ends:only-child {
+    line-height: 1.125rem;
+  }
+  .strata-edge-ends > span {
+    min-width: 0;
+  }
   /* A name a little too long for its line takes a second. */
-  .strata-edge-name.two-lines {
+  .strata-edge-name.two-lines .strata-edge-main {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  /* Selected or in focus, all of it, on top of whatever is there. */
+  /* Pointed at, selected or in focus, all of it, on top of whatever is there. */
   .strata-edge-name.whole {
-    display: block;
-    -webkit-line-clamp: none;
     z-index: 2000;
     padding-block: 0.125rem;
-    border: 1px solid var(--ring);
+    border: 1px solid var(--gray-8);
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .strata-edge-name.whole.selected,
+  .strata-edge-name.whole.focused {
+    border-color: var(--ring);
+  }
+  .strata-edge-name.whole .strata-edge-ends {
+    display: block;
+    line-height: 0.875rem;
   }
   .strata-edge-name:hover {
     color: var(--foreground);

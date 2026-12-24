@@ -1,10 +1,10 @@
 import { cn } from "@rudehn/ui";
 import { EdgeLabelRenderer, useInternalNode } from "@xyflow/react";
 import type { EdgeProps, InternalNode } from "@xyflow/react";
-import { memo, useRef } from "react";
+import { memo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { edgePath } from "./edgePaths.ts";
-import type { LineEdge } from "./elements.ts";
+import type { LineData, LineEdge } from "./elements.ts";
 import { viewOf } from "../layer.ts";
 import { useArrivalFocus } from "./focus.ts";
 import { useEditor } from "./ui.ts";
@@ -19,7 +19,37 @@ export const rectOf = ({ internals, measured }: InternalNode) => ({
   height: measured.height ?? 0,
 });
 
-/** A connection from border to border, with its arrowhead and name. */
+/** Where the line really ends, each of two cut on its own where there is not room for both. */
+function Ends({ from, to }: { from: string; to: string }) {
+  return (
+    <div className="strata-edge-ends">
+      {from && <span>{to ? from : `from ${from}`}</span>}
+      {from && to && " "}
+      {to && <span>to {to}</span>}
+    </div>
+  );
+}
+
+/** What there is room for: the first row, and the second under it where it has room too. */
+function Short({ data: { words, from, to }, second }: { data: LineData; second: boolean }) {
+  return (
+    <>
+      {words.main && <div className="strata-edge-main">{words.main}</div>}
+      {(second || !words.main) && <Ends from={from} to={to} />}
+    </>
+  );
+}
+
+function Whole({ main, ends }: { main: string; ends: string }) {
+  return (
+    <>
+      {main && <div className="strata-edge-main">{main}</div>}
+      {ends && <div className="strata-edge-ends">{ends}</div>}
+    </>
+  );
+}
+
+/** A connection from border to border, with its arrowhead and what it says. */
 export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selected }: EdgeProps<LineEdge>) {
   // Follows these two nodes only, so that a drag redraws no other edge.
   const from = useInternalNode(source);
@@ -35,36 +65,40 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
       ),
   );
   const focused = useStore(ui, (state) => state.focusedEdge === id);
+  const [pointed, setPointed] = useState(false);
   if (!from || !to || !data) return null;
   const { path } = edgePath(rectOf(from), rectOf(to), data.offset, source === target);
-  const { name, label } = data;
-  const whole = selected || focused;
+  const { words, label } = data;
+  const said = words.main || words.ends;
+  const whole = selected || focused || pointed;
+  const point = { onPointerEnter: () => setPointed(true), onPointerLeave: () => setPointed(false) };
   return (
     <>
       <path ref={line} className="react-flow__edge-path" d={path} markerEnd={`url(#${ARROW}${selected || focused ? "-selected" : ""})`} />
-      <path className="react-flow__edge-interaction" d={path} fill="none" strokeOpacity={0} strokeWidth={16}>
-        {/* For a line too short to carry its name. */}
-        {name && <title>{name}</title>}
+      <path className="react-flow__edge-interaction" d={path} fill="none" strokeOpacity={0} strokeWidth={16} {...point}>
+        {/* For when the view is too far out for any label. */}
+        {said && !label && <title>{[words.whole.main, words.whole.ends].filter(Boolean).join(", ")}</title>}
       </path>
-      {name && label && (label.width > 0 || whole) && (
+      {said && label && (label.width > 0 || whole) && (
         <EdgeLabelRenderer>
           {/* The edge's own label says the name to a screen reader, and takes the keyboard. */}
           <div
             aria-hidden="true"
             data-edge={id}
-            title={name}
             className={cn(
               "strata-edge-name nodrag nopan",
               selected && "selected",
+              focused && "focused",
               label.lines === 2 && "two-lines",
               whole && "whole",
             )}
+            {...point}
             style={{
               maxWidth: whole ? WHOLE : label.width,
               transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
             }}
           >
-            {name}
+            {whole ? <Whole {...words.whole} /> : <Short data={data} second={label.ends} />}
           </div>
         </EdgeLabelRenderer>
       )}
