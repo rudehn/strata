@@ -7,6 +7,7 @@ import {
   connectionLine,
   connectionTitle,
   counted,
+  KEEP,
   label,
   linesOn,
   linksTo,
@@ -15,6 +16,7 @@ import {
   nodeTitle,
   placed,
   quoted,
+  removes,
   start,
   typeOf,
   valueShown,
@@ -115,6 +117,41 @@ function aboutConnection(view: View, links: Links, edge: GraphEdge): Item[] {
   ];
 }
 
+/** That the proposal takes something from what these nodes hold or connect to, or "" if it takes nothing. */
+function removedAbout(view: View, ids: readonly string[]): string {
+  const { base, graph, names } = view;
+  if (!removes(view)) return "";
+  // A node that the proposal adds has lost nothing.
+  const stored = ids.filter((id) => base.nodes.has(id));
+  const nodes = new Map(stored.map((id) => [id, 0]));
+  const connections = new Map(stored.map((id) => [id, 0]));
+  const count = (counts: Map<string, number>, id: string | null) => {
+    const found = id === null ? undefined : counts.get(id);
+    if (found !== undefined) counts.set(id!, found + 1);
+  };
+  for (const node of base.nodes.values()) if (!graph.nodes.has(node.id)) count(nodes, node.parentId);
+  for (const edge of base.edges.values()) {
+    if (graph.edges.has(edge.id)) continue;
+    count(connections, edge.sourceId);
+    if (edge.targetId !== edge.sourceId) count(connections, edge.targetId);
+  }
+  for (const [id, found] of connectionsFromInsideEach(base, stored)) {
+    for (const { edge } of found) if (!graph.edges.has(edge.id)) count(connections, id);
+  }
+
+  const each = stored.flatMap((id) => {
+    const what = [
+      nodes.get(id) && `${counted(nodes.get(id)!, "node")} inside`,
+      connections.get(id) && counted(connections.get(id)!, "connection"),
+    ]
+      .filter(Boolean)
+      .join(" and ");
+    return what ? [`${what} of node ${names.short(id)}`] : [];
+  });
+  if (each.length === 0) return "";
+  return `The open proposal removes, and so does not show: ${each.join("; ")}. ${KEEP}`;
+}
+
 function readAll(view: View, given: z.infer<typeof input>) {
   const { graph, names } = view;
   // Each once, however often and however it was named.
@@ -157,6 +194,11 @@ function readAll(view: View, given: z.infer<typeof input>) {
     lines.note(`${counted(length - next, "more line")} about ${short}: call read with ids ["${short}"] and from ${next}.`);
   }
   if (left.length > 0) lines.note(`Not shown for want of room: call read with ids ${JSON.stringify(left)}.`);
+  const gone = removedAbout(
+    view,
+    [...asked].flatMap(([id, kind]) => (kind === "node" ? [id] : [])),
+  );
+  if (gone) lines.note(gone);
 
   const quotedNames = called.map((name) => `"${label(name)}"`);
   return {

@@ -13,6 +13,10 @@ const NOTE_CHARACTERS = 1500;
 /** How to get back what a proposal removes: there is no change that takes back one removal. */
 export const KEEP = "To keep any, call clear_proposal and propose the rest again.";
 
+/** Whether the open proposal removes anything, which the tools that read then have to say. */
+export const removes = ({ proposal }: View): boolean =>
+  proposal?.operations.some(({ op }) => op === "removeNode" || op === "removeEdge") ?? false;
+
 /** How much of a name, or of another short text, a line that lists things shows. */
 export const BRIEF = 100;
 

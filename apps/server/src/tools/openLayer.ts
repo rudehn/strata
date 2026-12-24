@@ -12,6 +12,7 @@ import {
   nodeRef,
   nodeTitle,
   placed,
+  removes,
   whereIs,
 } from "./lines.ts";
 import type { Item } from "./lines.ts";
@@ -22,16 +23,19 @@ const input = z.strictObject({
   from: z.int().nonnegative().optional().describe("How many lines to leave out, for the rest of a long layer."),
 });
 
-/** What the proposal takes from a layer, such as "1 node and 2 connections", or "" for nothing. */
-function removedFrom({ base, graph, proposal }: View, layer: string | null): string {
-  if (!proposal?.operations.some(({ op }) => op === "removeNode" || op === "removeEdge")) return "";
+/** That the proposal takes something from a layer, or "" if it takes nothing. */
+function removedFrom(view: View, layer: string | null): string {
+  const { base, graph } = view;
+  if (!removes(view)) return "";
   let nodes = 0;
   for (const node of base.nodes.values()) if (node.parentId === layer && !graph.nodes.has(node.id)) nodes += 1;
   const drawn = layerView(base, layer).lines.flatMap((line) => line.edges);
   const connections = drawn.filter((edge) => !graph.edges.has(edge.id)).length;
-  return [nodes && counted(nodes, "node"), connections && counted(connections, "connection")]
+  const what = [nodes && counted(nodes, "node"), connections && counted(connections, "connection")]
     .filter(Boolean)
     .join(" and ");
+  if (!what) return "";
+  return `The open proposal removes ${what} here, which ${nodes + connections === 1 ? "is" : "are"} not shown. ${KEEP}`;
 }
 
 function open(view: View, given: z.infer<typeof input>) {
@@ -90,7 +94,7 @@ function open(view: View, given: z.infer<typeof input>) {
     lines.note(`${counted(items.length - next, "more line")}: call open_layer with node ${node} and from ${next}.`);
   }
   const gone = removedFrom(view, layer);
-  if (gone) lines.note(`The open proposal removes ${gone} here, which are not shown. ${KEEP}`);
+  if (gone) lines.note(gone);
   return {
     title: `Opened ${opened ? `"${label(opened.name)}"` : "the top"}: ${counted(nodes.length, "node")}`,
     text: lines.text(),

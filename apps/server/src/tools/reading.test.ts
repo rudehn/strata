@@ -493,8 +493,33 @@ describe("a model that changes meanwhile", () => {
       `The open proposal removes 1 node and 2 connections here, which are not shown. ${keep}`,
     );
     expect((await bench.call("open_layer", { node: short(3) })).text).toContain(
-      "The open proposal removes 1 connection here",
+      "The open proposal removes 1 connection here, which is not shown.",
     );
+  });
+
+  it("says when what is read has lost contents or connections to the proposal", async () => {
+    const graph = bakery();
+    const bench = workbench(graph, proposed(graph, [{ op: "removeNode", id: fullId(3) }]));
+    const keep = "To keep any, call clear_proposal and propose the rest again.";
+    const gone = "The open proposal removes, and so does not show:";
+
+    // Counter goes with its two nodes, and the connections of those that reach outside the shop.
+    const shop = await bench.lines("read", { ids: [short(1)] });
+    expect(shop.at(-1)).toBe(`${gone} 1 node inside and 1 connection of node ${short(1)}. ${keep}`);
+    // A connection from something that goes, to something that stays.
+    const both = await bench.lines("read", { ids: [short(6), short(7)] });
+    expect(both.at(-1)).toBe(`${gone} 1 connection of node ${short(6)}; 1 connection of node ${short(7)}. ${keep}`);
+    // Nothing of the warehouse goes: what goes from inside it is its connection with what is removed.
+    const warehouse = await bench.lines("read", { ids: [short(2)] });
+    expect(warehouse.at(-1)).toBe(`${gone} 1 connection of node ${short(2)}. ${keep}`);
+  });
+
+  it("says nothing of removals when what is read has lost nothing", async () => {
+    const graph = bakery();
+    const bench = workbench(graph, proposed(graph, [{ op: "removeEdge", id: fullId(101) }]));
+
+    expect((await bench.call("read", { ids: [short(2)] })).text).not.toContain("removes");
+    expect((await bench.call("read", { ids: [short(103)] })).text).not.toContain("removes");
   });
 
   it("is shown without a proposal that no longer fits it, and says so", async () => {

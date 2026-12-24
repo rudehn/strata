@@ -23,6 +23,12 @@ describe("strataTools", () => {
     expect(definitions(workbench().tools)).toBe(definitions(workbench().tools));
   });
 
+  it("says of clear_proposal that it is also how to keep what was proposed for removal", () => {
+    const clear = workbench().tools.find((tool) => tool.name === "clear_proposal")!;
+
+    expect(clear.description).toContain("to keep something that is proposed for removal");
+  });
+
   it("say connection, never edge, and use no em dash", () => {
     const said = `${INSTRUCTIONS}\n${definitions(workbench().tools)}`;
 

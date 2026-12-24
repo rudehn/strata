@@ -3,7 +3,7 @@ import type { Found, Graph, GraphEdge, GraphNode } from "@strata/core";
 import { ToolError } from "@strata/agent";
 import type { Tool } from "@strata/agent";
 import { z } from "zod";
-import { connectionLine, KEEP, label, linesOn, linksTo, mark, placed, quoted, whereIs } from "./lines.ts";
+import { connectionLine, KEEP, label, linesOn, linksTo, mark, placed, quoted, removes, whereIs } from "./lines.ts";
 import type { Item } from "./lines.ts";
 import type { View, Workspace } from "./workspace.ts";
 
@@ -76,7 +76,7 @@ function removedOf({ graph }: View, part: Graph): Graph {
 
 /** How much of what the proposal removes the search would have found. */
 function removedFound(view: View, text: string, container: string | undefined, type: string | undefined): number {
-  if (!view.proposal?.operations.some(({ op }) => op === "removeNode" || op === "removeEdge")) return 0;
+  if (!removes(view)) return 0;
   // Inside by where things are as stored, as what is removed is no longer anywhere else.
   const gone = removedOf(view, narrowed(view.base, container, type));
   // Only the count is wanted.
