@@ -214,4 +214,23 @@ describe("a line left out in places", () => {
       }
     }
   });
+
+  it("ends pointing the way the whole line does, however short its last part is", () => {
+    const tilt = ([x1, y1, x2, y2]: number[], [ax, ay, bx, by]: number[]) => {
+      const off = Math.atan2(y2! - y1!, x2! - x1!) - Math.atan2(by! - ay!, bx! - ax!);
+      return Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) * (180 / Math.PI);
+    };
+    let worst = 0;
+    // The gap runs to the last 8 px, and the lines are of every length to a fraction of a px, so that a dash begins
+    // anywhere before the end.
+    for (let width = 300; width < 340; width += 0.0093) {
+      const whole = edgePath(rect(0, 0), rect(width, 171), 0);
+      for (const [, dashes] of patterns) {
+        const last = subpaths(whole.drawn([[0.2, 1]], dashes)).at(-1)!;
+        worst = Math.max(worst, tilt(last.slice(-4), numbers(whole.path)));
+      }
+    }
+
+    expect(worst).toBeLessThan(2);
+  });
 });

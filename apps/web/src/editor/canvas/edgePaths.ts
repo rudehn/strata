@@ -63,8 +63,11 @@ function border(box: Rect, towards: Point, gap: number): Point {
   return { x: from.x + dx * scale, y: from.y + dy * scale };
 }
 
-const write = ({ x, y }: Point) => `${round(x)},${round(y)}`;
-const round = (value: number) => Math.round(value * 100) / 100;
+const round = (value: number, per: number) => Math.round(value * per) / per;
+// To a hundredth of a px, which is as fine as anything is seen.
+const write = ({ x, y }: Point, per = 100) => `${round(x, per)},${round(y, per)}`;
+// The parts of a patterned line can be so short that this much rounding would turn them, and an arrowhead with them.
+const FINE = 100_000;
 
 /**
  * The quadratic curve of a line between two boxes, its middle pushed this far to one side. A line not pushed is
@@ -113,10 +116,15 @@ function stretch(points: readonly Point[], f: number, g: number): Point[] {
 // What a command of path data is called, by how many points follow it.
 const COMMANDS = ["", "L", "Q", "C"];
 
-/** Path data for a curve, or for a straight line when two points are given. */
-function written(points: readonly Point[]): string {
-  let path = `M ${write(points[0]!)} ${COMMANDS[points.length - 1]}`;
-  for (let i = 1; i < points.length; i++) path += ` ${write(points[i]!)}`;
+/**
+ * Path data for a curve, or for a straight line when two points are given.
+ *
+ * @param per How many steps of rounding to a px.
+ * @param end Where a part ends the whole line, its last point is written as the whole line's is.
+ */
+function written(points: readonly Point[], per = 100, end = false): string {
+  let path = `M ${write(points[0]!, per)} ${COMMANDS[points.length - 1]}`;
+  for (let i = 1; i < points.length; i++) path += ` ${write(points[i]!, end && i === points.length - 1 ? 100 : per)}`;
   return path;
 }
 
@@ -192,9 +200,10 @@ function inStep(
   const parts: string[] = [];
   let reached = from;
   const add = (start: number, stop: number) => {
-    // Nothing, or all but nothing, which rounding would make a part of no length.
-    if (stop - start < 0.01) return;
-    parts.push(written(stretch(points, at(start), at(stop))));
+    // Nothing, or all but nothing, which rounding would make a part of no length. A last part has to be long enough
+    // besides to keep its direction with its end point rounded: the sliver below is put in its place.
+    if (stop - start < (at(stop) === 1 ? SLIVER : 0.01)) return;
+    parts.push(written(stretch(points, at(start), at(stop)), FINE, at(stop) === 1));
     reached = stop;
   };
   const period = dashes.reduce((sum, length) => sum + length, 0);
@@ -205,7 +214,7 @@ function inStep(
   }
   add(next, to);
   // The arrowhead sits where the path ends.
-  if (b === 1 && reached < to) parts.push(written(stretch(points, tAt(to - SLIVER), 1)));
+  if (b === 1 && reached < to) parts.push(written(stretch(points, tAt(to - SLIVER), 1), FINE, true));
   return parts.join(" ");
 }
 
