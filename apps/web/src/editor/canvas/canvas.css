@@ -14,24 +14,11 @@
     -webkit-touch-callout: none;
   }
 
-  .react-flow__edge-path {
-    fill: none;
-    stroke: var(--xy-edge-stroke);
-    stroke-width: 1.25;
-  }
   /* The wider part that takes the pointer. Said here once and not on each. */
   .react-flow__edge-interaction {
     fill: none;
     stroke-opacity: 0;
     stroke-width: 16;
-  }
-  .react-flow__edge:hover .react-flow__edge-path {
-    stroke: var(--gray-11);
-  }
-  .react-flow__edge.selected .react-flow__edge-path,
-  .react-flow__edge:focus-visible .react-flow__edge-path {
-    stroke: var(--ring);
-    stroke-width: 2;
   }
   .react-flow__edge:focus-visible {
     outline: none;
@@ -47,20 +34,6 @@
     overflow: visible;
     z-index: 1999;
     pointer-events: none;
-    fill: none;
-    stroke: var(--gray-11);
-    stroke-width: 1.25;
-  }
-  .strata-edge-over.selected {
-    stroke: var(--ring);
-    stroke-width: 2;
-  }
-
-  .strata-arrow path {
-    fill: var(--gray-9);
-  }
-  .strata-arrow-selected path {
-    fill: var(--ring);
   }
 
   /* Its own background, so that no line runs through it. Clicks reach the edge it names. */

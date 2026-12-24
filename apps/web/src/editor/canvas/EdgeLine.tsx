@@ -1,9 +1,13 @@
+import { EDGE_COLORS } from "@strata/core";
+import type { Look } from "@strata/core";
 import { cn } from "@rudehn/ui";
 import { EdgeLabelRenderer, useInternalNode } from "@xyflow/react";
 import type { EdgeProps, InternalNode } from "@xyflow/react";
 import { memo, useRef, useState } from "react";
+import type { Ref } from "react";
 import { useStore } from "zustand";
 import { edgePath } from "./edgePaths.ts";
+import type { EdgePath, Span } from "./edgePaths.ts";
 import type { LineData, LineEdge } from "./elements.ts";
 import { viewOf } from "../layer.ts";
 import { STRAIGHT } from "./routes.ts";
@@ -50,6 +54,47 @@ function Whole({ main, ends }: { main: string; ends: string }) {
   );
 }
 
+const NO_GAPS: readonly Span[] = [];
+
+interface StrokeProps {
+  look: Look | "double";
+  line: EdgePath;
+  gaps: readonly Span[];
+  /** The arrowhead, on the part that ends the line. */
+  head: string;
+  className?: string;
+  ref?: Ref<SVGPathElement>;
+}
+
+/**
+ * A line in its look. Without a pattern it is one path, in parts where there are gaps. A pattern starts anew with each
+ * part of a path, so a line with one is a path for each, which takes the pattern up where the line has got to.
+ */
+function Stroke({ look, line, gaps, head, className, ref }: StrokeProps) {
+  const style = cn(className, "strata-line");
+  if (look === "double") {
+    const path = line.drawn(gaps);
+    return (
+      <>
+        <path ref={ref} className={style} data-color="gray" data-double d={path} />
+        <path className="strata-line-between" d={path} markerEnd={head} />
+      </>
+    );
+  }
+  const styled = { className: style, "data-color": look.color, "data-pattern": look.pattern };
+  if (look.pattern === "solid") return <path ref={ref} {...styled} d={line.drawn(gaps)} markerEnd={head} />;
+  return line.pieces(gaps).map(({ path, offset, from }, index, all) => (
+    <path
+      key={from}
+      ref={index === 0 ? ref : undefined}
+      {...styled}
+      d={path}
+      strokeDashoffset={offset}
+      markerEnd={index === all.length - 1 ? head : undefined}
+    />
+  ));
+}
+
 /**
  * A connection from border to border, with its arrowhead and what it says. Where it passes under a card it is left out,
  * in separate pieces; picked or pointed at, it is drawn whole over the cards as well.
@@ -59,9 +104,9 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
   const from = useInternalNode(source);
   const to = useInternalNode(target);
   const { store, ui, layer, hidden } = useEditor();
-  const line = useRef<SVGPathElement>(null);
+  const first = useRef<SVGPathElement>(null);
   useArrivalFocus(
-    line,
+    first,
     (target) =>
       "edge" in target &&
       viewOf(store.getState().graph, layer, hidden.getState().types).lines.some(
@@ -71,17 +116,19 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
   const focused = useStore(ui, (state) => state.focusedEdge === id);
   const [pointed, setPointed] = useState(false);
   if (!from || !to || !data) return null;
-  const { words, label, route = STRAIGHT } = data;
-  const { path, drawn } = edgePath(rectOf(from), rectOf(to), data.offset, source === target, route.bend);
-  const head = `url(#${ARROW}${selected || focused ? "-selected" : ""})`;
+  const { words, label, look, route = STRAIGHT } = data;
+  const line = edgePath(rectOf(from), rectOf(to), data.offset, source === target, route.bend);
+  const picked = selected || focused;
+  const kind = look === "double" ? (picked ? "double-selected" : "double") : picked ? "selected" : look.color;
+  const head = `url(#${ARROW}-${kind})`;
   const said = words.main || words.ends;
   const whole = selected || focused || pointed;
   const point = { onPointerEnter: () => setPointed(true), onPointerLeave: () => setPointed(false) };
   return (
     <>
-      {/* One path, in parts where it passes under cards: the arrowhead is on the last. */}
-      <path ref={line} className="react-flow__edge-path" d={drawn(route.gaps)} markerEnd={head} />
-      <path className="react-flow__edge-interaction" d={path} {...point}>
+      {/* Left out where it passes under cards. */}
+      <Stroke ref={first} className="react-flow__edge-path" look={look} line={line} gaps={route.gaps} head={head} />
+      <path className="react-flow__edge-interaction" d={line.path} {...point}>
         {/* For when the view is too far out for any label. Only made when it is wanted: a thousand take their time. */}
         {pointed && said && !label && <title>{[words.whole.main, words.whole.ends].filter(Boolean).join(", ")}</title>}
       </path>
@@ -90,7 +137,7 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
         // Among the names, which lie over the cards. It takes no pointer, so the card under it can still be clicked.
         <EdgeLabelRenderer>
           <svg aria-hidden="true" data-edge={id} className={cn("strata-edge-over", (selected || focused) && "selected")}>
-            <path d={path} markerEnd={head} />
+            <Stroke look={look} line={line} gaps={NO_GAPS} head={head} />
           </svg>
         </EdgeLabelRenderer>
       )}
@@ -121,16 +168,24 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
   );
 });
 
-/** The arrowheads edges end with, once for the whole canvas. */
+const HEADS = [
+  ...EDGE_COLORS.map((color) => ({ kind: color, className: "strata-arrow", color })),
+  { kind: "selected", className: "strata-arrow-selected", color: undefined },
+  { kind: "double", className: "strata-arrow-double", color: undefined },
+  { kind: "double-selected", className: "strata-arrow-selected", color: undefined },
+];
+
+/** The arrowheads edges end with, one of each kind, once for the whole canvas. */
 export function ArrowHeads() {
   return (
     <svg aria-hidden="true" className="absolute size-0">
       <defs>
-        {["", "-selected"].map((state) => (
+        {HEADS.map(({ kind, className, color }) => (
           <marker
-            key={state}
-            id={`${ARROW}${state}`}
-            className={`strata-arrow${state}`}
+            key={kind}
+            id={`${ARROW}-${kind}`}
+            className={className}
+            data-color={color}
             viewBox="0 0 10 10"
             refX="9"
             refY="5"
@@ -139,6 +194,8 @@ export function ArrowHeads() {
             markerUnits="userSpaceOnUse"
             orient="auto"
           >
+            {/* The two lines of a double one would run on past the point: the ground takes them from the head's base. */}
+            {kind.startsWith("double") && <rect x="0.5" y="1" width="9" height="8" />}
             <path d="M 0 0.5 L 10 5 L 0 9.5 z" />
           </marker>
         ))}

@@ -6,6 +6,9 @@ const TYPES = ["", "app", "device", "team", "feed", "store", "cache"];
 const PARTS = ["Order", "Billing", "Search", "Catalog", "Session", "Report", "Mail", "Stock", "Price", "Audit"];
 const KINDS = ["API", "worker", "store", "queue", "gateway", "job", "index", "feed"];
 const VERBS = ["calls", "reads", "writes to", "publishes to", "follows", "asks"];
+// Of connections, some used more than others and some without one, so that every look is on the canvas. Dealt out in
+// turn rather than drawn, which leaves the rest of the model as it is.
+const LINKS = ["http", "http", "http", "sql", "sql", "queue", "file", "mail", "other", ""];
 
 /** A repeatable stream of numbers from 0 up to 1. */
 function random(seed: number): () => number {
@@ -70,7 +73,7 @@ export function seeded(nodes: number, edges: number, layer = nodes): Operation[]
         id: idOf("edge", i),
         sourceId: idOf("node", source),
         targetId: idOf("node", target),
-        type: "",
+        type: LINKS[i % LINKS.length]!,
         name: next() < 2 / 3 ? pick(VERBS) : "",
         color: null,
         pattern: null,

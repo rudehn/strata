@@ -21,7 +21,7 @@ function changed<T>(before: ReadonlyMap<string, T>, after: ReadonlyMap<string, T
 const CARD = ["name", "type", "x", "y", "width", "height", "parentId"] as const;
 const PATH = ["name", "parentId"] as const;
 const STAND_IN = ["name", "type"] as const;
-const LINE = ["name", "sourceId", "targetId"] as const;
+const LINE = ["name", "type", "color", "pattern", "sourceId", "targetId"] as const;
 
 const differs = <T>(before: T | undefined, after: T | undefined, fields: readonly (keyof T)[]) =>
   fields.some((field) => before?.[field] !== after?.[field]);

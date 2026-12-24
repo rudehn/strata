@@ -411,7 +411,7 @@ test("a long list of types scrolls by itself, and the page neither grows nor mov
   await expect.poll(() => scrolledToItsEnd(page)).toBe(true);
   await page.mouse.wheel(0, 2000);
 
-  await expect(box(page, "type 60")).toBeInViewport();
+  await expect(box(page, "type 9")).toBeInViewport();
   expect(await pageAt(page)).toEqual(before);
 });
 
@@ -446,7 +446,8 @@ test.describe("by touch", () => {
       await swipe();
       expect(await pageAt(page)).toEqual(before);
     }
-    await expect(box(page, "type 18")).toBeInViewport();
+    // Equally used, the types are in the order of their names, character by character: "type 9" is the last.
+    await expect(box(page, "type 9")).toBeInViewport();
   });
 });
 

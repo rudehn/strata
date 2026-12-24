@@ -1,3 +1,4 @@
+import { PLAIN } from "@strata/core";
 import { describe, expect, it } from "vitest";
 import type { Rect } from "./edgePaths.ts";
 import { cardsInView, linesInView } from "./culling.ts";
@@ -15,7 +16,7 @@ const line = (id: string, source: string, target: string, bend = 0, more: Partia
   id,
   source,
   target,
-  data: { words: { main: "", ends: "", named: false, whole: { main: "", ends: "" } }, from: "", to: "", offset: 0, ...(bend !== 0 && { route: { bend, gaps: [] } }) },
+  data: { words: { main: "", ends: "", named: false, whole: { main: "", ends: "" } }, from: "", to: "", offset: 0, look: PLAIN, ...(bend !== 0 && { route: { bend, gaps: [] } }) },
   ...more,
 });
 

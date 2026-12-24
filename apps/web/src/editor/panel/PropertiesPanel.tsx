@@ -19,6 +19,7 @@ import { useEditor } from "../canvas/ui.ts";
 import { viewOf, wayTo, whereIs } from "../layer.ts";
 import type { EditorState, Selection } from "../store.ts";
 import { DescriptionField, NameField, TypeField } from "./fields.tsx";
+import { LookFields } from "./LookFields.tsx";
 import { PropertyList } from "./PropertyList.tsx";
 import type { Suggestion } from "./PropertyList.tsx";
 import type { PropertyKind } from "./PropertyValueInput.tsx";
@@ -361,6 +362,7 @@ function EdgeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
         parse={field("type", `Change the type of ${name}`)}
         types={sorted([...graph.edges.values()].map(({ type }) => type))}
       />
+      <LookFields store={store} ids={[id]} />
       <section className="mt-2 flex flex-col gap-1">
         <Heading>Ends</Heading>
         <div>
@@ -442,7 +444,8 @@ function useLineSelected(store: StoreApi<EditorState>) {
 
 function Several({ store }: { store: StoreApi<EditorState> }) {
   const nodes = useStore(store, (state) => state.selection.nodes.size);
-  const edges = useStore(store, (state) => state.selection.edges.size);
+  const picked = useStore(store, (state) => state.selection.edges);
+  const edges = picked.size;
   const commands = useCommands();
   const line = useLineSelected(store);
   const parts = [...(nodes > 0 ? [count(nodes, "node")] : []), ...(edges > 0 ? [count(edges, "connection")] : [])];
@@ -456,7 +459,12 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
       ) : (
         <p className="text-sm">{parts.join(" and ")}</p>
       )}
-      {nodes === 0 && <Selected store={store} />}
+      {nodes === 0 && (
+        <>
+          <LookFields store={store} ids={[...picked]} />
+          <Selected store={store} />
+        </>
+      )}
       <div className="flex flex-wrap gap-2">
         {nodes > 0 && <NodeActions />}
         <Button variant="outline" className="text-destructive-text" onClick={commands.deleteSelected}>

@@ -1204,7 +1204,7 @@ test("a connection with the keyboard's focus is coloured to the tip of its arrow
   await open(page, seed);
   const connection = page.getByRole("group", { name: "Connection from Web to API: calls" });
   const line = connection.locator(".react-flow__edge-path");
-  await expect(line).toHaveAttribute("marker-end", "url(#strata-arrow)");
+  await expect(line).toHaveAttribute("marker-end", "url(#strata-arrow-gray)");
 
   await node(page, "Web").focus();
   await page.keyboard.press("Tab");

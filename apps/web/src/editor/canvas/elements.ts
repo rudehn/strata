@@ -1,9 +1,11 @@
 // The model as React Flow draws it.
-import type { Graph, GraphEdge, GraphNode, LayerLine, LayerView } from "@strata/core";
+import { lineLook } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, LayerLine, LayerView, Look } from "@strata/core";
 import { Position } from "@xyflow/react";
 import type { Edge, Node } from "@xyflow/react";
 import { nameOf } from "../actions.ts";
 import type { Point } from "../actions.ts";
+import { ranksOf } from "../ranks.ts";
 import type { Selection } from "../store.ts";
 import { fanOut } from "./edgePaths.ts";
 import type { Rect } from "./edgePaths.ts";
@@ -22,6 +24,7 @@ export const MIN_ZOOM = 0.02;
 export type CardNode = Node<{ inside?: number }, "card" | "standIn" | "away">;
 export type LineData = Pick<LineText, "words" | "from" | "to"> & {
   offset: number;
+  look: Look | "double";
   /** Absent for a line that is straight and whole. */
   route?: Route;
   label?: Label;
@@ -227,12 +230,15 @@ const saysTheSame = (a: LineData, b: LineText) =>
   a.words.whole.main === b.words.whole.main &&
   a.words.whole.ends === b.words.whole.ends;
 
+const sameLook = (a: Look | "double", b: Look | "double") =>
+  a === b || (a !== "double" && b !== "double" && a.color === b.color && a.pattern === b.pattern);
+
 /** Whether a line is drawn selected: all it stands for is. */
 export const isSelected = ({ edges }: LayerLine, selection: Selection) =>
   edges.every(({ id }) => selection.edges.has(id));
 
 /**
- * The same array while no line, nothing it says and no line's being selected has changed.
+ * The same array while no line, nothing it says, no line's look and no line's being selected has changed.
  *
  * @param model Each model that is open has its own, by which what is kept of it is found.
  */
@@ -244,6 +250,7 @@ export function linesOf(graph: Graph, view: LayerView, selection: Selection, mod
   const { drawn } = kept;
   // No connection selected is the same however often it is said.
   const picked = drawn && (drawn.selected === selected || (drawn.selected.size === 0 && selected.size === 0));
+  // Looks go by the whole model's connections, and the lines are new ones whenever any of those is.
   if (drawn && drawn.lines === view.lines && drawn.names === names && picked) return drawn.edges;
   kept.drawn = { lines: view.lines, names, selected, edges: makeLines(graph, names, view, selection) };
   return kept.drawn.edges;
@@ -251,12 +258,14 @@ export function linesOf(graph: Graph, view: LayerView, selection: Selection, mod
 
 function makeLines(graph: Graph, names: object, view: LayerView, selection: Selection): LineEdge[] {
   const offsets = offsetsOf(view.lines);
+  const ranks = ranksOf(graph.edges);
   return view.lines.map((line) => {
     const { id, sourceId, targetId, edges } = line;
     const [first] = edges as [GraphEdge, ...GraphEdge[]];
     const text = textOf(graph, names, line);
     const offset = offsets.get(id)!;
     const selected = isSelected(line, selection);
+    const look = lineLook(edges, ranks);
     const last = lines.get(first);
     const same = last !== undefined && saysTheSame(last.data!, text);
     if (
@@ -266,6 +275,7 @@ function makeLines(graph: Graph, names: object, view: LayerView, selection: Sele
       last.target === targetId &&
       last.selected === selected &&
       last.data!.offset === offset &&
+      sameLook(last.data!.look, look) &&
       last.ariaLabel === text.spoken
     ) {
       return last;
@@ -278,7 +288,7 @@ function makeLines(graph: Graph, names: object, view: LayerView, selection: Sele
       source: sourceId,
       target: targetId,
       selected,
-      data: { words, from, to, offset },
+      data: { words, from, to, offset, look },
       ariaLabel: text.spoken,
       // In place of React Flow's word for it, which is read out.
       domAttributes: { "aria-roledescription": "connection" },

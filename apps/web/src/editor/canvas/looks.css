@@ -1,0 +1,93 @@
+/* How a line looks: its color by name, so that each theme has its own shade, and its pattern. The canvas, its
+   arrowheads and the samples of looks share these. */
+@layer components {
+  [data-color="gray"] {
+    --look: var(--gray-9);
+  }
+  [data-color="teal"] {
+    --look: var(--chart-3);
+  }
+  [data-color="orange"] {
+    --look: var(--chart-2);
+  }
+  [data-color="violet"] {
+    --look: var(--chart-7);
+  }
+  [data-color="pink"] {
+    --look: var(--chart-5);
+  }
+  [data-color="amber"] {
+    --look: var(--chart-4);
+  }
+  [data-color="green"] {
+    --look: var(--chart-6);
+  }
+  [data-color="red"] {
+    --look: var(--chart-8);
+  }
+
+  .strata-line {
+    fill: none;
+    stroke: var(--look);
+    stroke-width: 1.9;
+  }
+  .strata-line[data-color="gray"][data-pattern="solid"] {
+    stroke-width: 1.25;
+  }
+  .strata-line[data-pattern="dashed"] {
+    stroke-dasharray: 7 4;
+  }
+  .strata-line[data-pattern="dotted"] {
+    stroke-dasharray: 1.5 4;
+  }
+  .strata-line[data-pattern="dash-dot"] {
+    stroke-dasharray: 10 3 2 3;
+  }
+  .strata-line[data-pattern="long-dashed"] {
+    stroke-dasharray: 14 4;
+  }
+  /* Two lines of 1.25 with 2 between: a wide one, and the ground painted along its middle. */
+  .strata-line[data-double] {
+    stroke-width: 4.5;
+  }
+  .strata-line-between {
+    fill: none;
+    stroke: var(--background);
+    stroke-width: 2;
+  }
+
+  /* On the canvas. A gray line darkens under the pointer; a colored one keeps its color. */
+  .react-flow__edge:hover .strata-line[data-color="gray"] {
+    stroke: var(--gray-11);
+  }
+  .strata-edge-over .strata-line[data-color="gray"] {
+    stroke: var(--gray-11);
+  }
+
+  /* Selected or in focus: blue and wider, in the same pattern. */
+  :is(.react-flow__edge.selected, .react-flow__edge:focus-visible, .strata-edge-over.selected) .strata-line {
+    stroke: var(--ring);
+    stroke-width: 2.75;
+  }
+  :is(.react-flow__edge.selected, .react-flow__edge:focus-visible, .strata-edge-over.selected)
+    .strata-line[data-color="gray"][data-pattern="solid"] {
+    stroke-width: 2;
+  }
+  :is(.react-flow__edge.selected, .react-flow__edge:focus-visible, .strata-edge-over.selected)
+    .strata-line[data-double] {
+    stroke-width: 6;
+  }
+
+  .strata-arrow path {
+    fill: var(--look);
+  }
+  .strata-arrow-double path {
+    fill: var(--gray-9);
+  }
+  .strata-arrow-selected path {
+    fill: var(--ring);
+  }
+  :is(.strata-arrow-double, .strata-arrow-selected) rect {
+    fill: var(--background);
+  }
+}

@@ -43,6 +43,7 @@ On a slower one, set `PERF_SLACK` to multiply them, for example `PERF_SLACK=2 np
 ## How it measures
 
 Panning is a real mouse drag and zooming a real wheel, one event per frame.
+The models' connections have several types, and one in ten has none, so that lines of every pattern are among those drawn.
 
 Edge names show only from a zoom of 0.35, below which they are too small to read.
 All 500 nodes fit the screen only further out than that, so their opening, and the panning and zooming with all of them in view, draw no names.

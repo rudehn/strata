@@ -1,6 +1,6 @@
 // The edits the canvas makes, each with the words history will show for it.
 import { DEFAULT_NODE_SIZE, deletionImpact } from "@strata/core";
-import type { Graph, GraphEdge, GraphNode, LayerId, LayerLine, Operation } from "@strata/core";
+import type { EdgeColor, EdgePattern, Graph, GraphEdge, GraphNode, LayerId, LayerLine, Operation } from "@strata/core";
 import { randomId } from "../lib/randomId.ts";
 import { roomFor } from "./canvas/freeSpot.ts";
 import { placesOf, positionOf, snap } from "./canvas/places.ts";
@@ -61,6 +61,32 @@ export function connect(store: EditorStore, sourceId: string, targetId: string):
   if (!source || !target) return undefined;
   const edge = { id: randomId(), sourceId, targetId, type: "", name: "", color: null, pattern: null, properties: {} };
   return edit(`Connect ${nameOf(source)} to ${nameOf(target)}`, [{ op: "addEdge", edge }]) ? undefined : edge.id;
+}
+
+/**
+ * Chooses a color or pattern for connections, or with null lets them go by type again: one change.
+ * @returns why it was not made, or null.
+ */
+export function setLook(
+  store: Pick<EditorStore, "getState">,
+  edgeIds: Iterable<string>,
+  part: { color?: EdgeColor | null; pattern?: EdgePattern | null },
+): string | null {
+  const { graph, edit } = store.getState();
+  const fields = Object.keys(part) as (keyof typeof part)[];
+  const changed = [...edgeIds].flatMap((id) => {
+    const edge = graph.edges.get(id);
+    return edge && fields.some((field) => edge[field] !== part[field]) ? [edge] : [];
+  });
+  const [first] = changed;
+  if (!first) return null;
+  const ends = () => `from ${nameOf(graph.nodes.get(first.sourceId))} to ${nameOf(graph.nodes.get(first.targetId))}`;
+  const of = changed.length === 1 ? `the connection ${ends()}` : count(changed.length, "connection");
+  const error = edit(
+    `Change the ${fields.join(" and ")} of ${of}`,
+    changed.map(({ id }): Operation => ({ op: "updateEdge", id, set: part })),
+  );
+  return error?.message ?? null;
 }
 
 export interface Deletion {

@@ -81,6 +81,18 @@ describe("one connection", () => {
   });
 });
 
+describe("the type of one connection", () => {
+  it("is told apart from none when a type is really called that", () => {
+    expect(words(["lone", "group", "no type", "Fiber"]).whole.main).toBe("Fiber (“no type” (a type))");
+    expect(words(["lone", "group", "no type"]).main).toBe("“no type” (a type)");
+  });
+
+  it("is said when it is only spaces, which would else look like none", () => {
+    expect(words(["lone", "group", "  "]).main).toBe("“  ” (a type)");
+    expect(words(["lone", "group", "  ", "Fiber"]).whole.main).toBe("Fiber (“  ” (a type))");
+  });
+});
+
 describe("an end deeper than its card", () => {
   it("is named, with where it is when shown whole", () => {
     expect(words(["lone", "port1"])).toMatchObject({ ends: "to Port 1", whole: { ends: "to Rack / Switch / Port 1" } });

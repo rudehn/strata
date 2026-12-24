@@ -37,7 +37,8 @@ const sameButForCase = (a: string, b: string) => a.toLocaleLowerCase() === b.toL
 
 /** What one connection is called, and in full. */
 function oneOf({ name, type }: GraphEdge): Pick<LineWords, "main" | "named"> & { whole: string } {
-  const [called, kind] = [name.trim(), type.trim()];
+  // Named as in the list of types, so that no type reads as another or as none.
+  const [called, kind] = [name.trim(), type === "" ? "" : typeName(type, "no type")];
   const main = apart(called || kind);
   const whole = called && kind && !sameButForCase(called, kind) ? `${main} (${apart(kind)})` : main;
   return { main, named: called !== "", whole };
