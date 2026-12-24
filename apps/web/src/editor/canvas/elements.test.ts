@@ -13,6 +13,8 @@ const graphOf = (...nodes: GraphNode[]): Graph => ({
   edges: new Map([[edge.id, edge]]),
 });
 const nothing = { nodes: new Set<string>(), edges: new Set<string>() };
+// What is kept goes by this, of which each model open has its own.
+const model = {};
 
 describe("what an edit does not change is kept", () => {
   const [a, b] = [node("a", "Web", 0), node("b", "Ledger", 640)];
@@ -29,24 +31,34 @@ describe("what an edit does not change is kept", () => {
   });
 
   it("has the same lines while a card only moves", () => {
-    const lines = linesOf(graph, view, nothing);
+    const lines = linesOf(graph, view, nothing, model);
 
-    expect(linesOf(graphOf(a, { ...b, x: 648 }), view, { ...nothing, edges: new Set() })).toBe(lines);
+    expect(linesOf(graphOf(a, { ...b, x: 648 }), view, { ...nothing, edges: new Set() }, model)).toBe(lines);
   });
 
   it("says anew what a line says once a card is called otherwise", () => {
-    const lines = linesOf(graph, view, nothing);
+    const lines = linesOf(graph, view, nothing, model);
 
-    const renamed = linesOf(graphOf(a, { ...b, name: "Books" }), view, nothing);
+    const renamed = linesOf(graphOf(a, { ...b, name: "Books" }), view, nothing, model);
 
     expect(renamed).not.toBe(lines);
     expect(renamed[0]!.ariaLabel).toContain("Books");
   });
 
-  it("makes the lines anew when one is selected", () => {
-    const lines = linesOf(graph, view, nothing);
+  it("says anew what a line says of a card renamed while another model was open", () => {
+    const other = { ...graphOf(node("c", "Crate", 0)), edges: new Map<string, GraphEdge>() };
+    linesOf(graph, view, nothing, model);
+    linesOf(other, layerView(other, null), nothing, {});
 
-    const picked = linesOf(graph, view, { ...nothing, edges: new Set(["e"]) });
+    const renamed = linesOf(graphOf(a, { ...b, name: "Books" }), view, nothing, model);
+
+    expect(renamed[0]!.ariaLabel).toContain("Books");
+  });
+
+  it("makes the lines anew when one is selected", () => {
+    const lines = linesOf(graph, view, nothing, model);
+
+    const picked = linesOf(graph, view, { ...nothing, edges: new Set(["e"]) }, model);
 
     expect(picked).not.toBe(lines);
     expect(picked[0]!.selected).toBe(true);

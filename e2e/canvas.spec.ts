@@ -1111,6 +1111,31 @@ test("a name that is cut short shows whole when its connection is selected or in
   await expect.poll(() => whole(name)).toBe(true);
 });
 
+// What is kept of one model must not be taken for another's, or for what it was before the other was looked at.
+test("a connection says the new name of a card named just before another model was open", async ({ page, seed }) => {
+  const other = await seed.model("Depot");
+  await seed.change(other.id, [addNode(randomUUID(), "Crate", 0, 0)]);
+  const shop = await seed.model("Shop");
+  await seed.change(shop.id, SHOP);
+  // From one model to the other by way of the list, so that the browser's history holds both.
+  await page.goto(`/models/${other.id}`);
+  await expect(node(page, "Crate")).toBeVisible();
+  await page.getByRole("link", { name: /^Strata/ }).first().click();
+  await page.getByRole("link", { name: "Shop", exact: true }).click();
+  await expect(connection(page, "Web to API: calls")).toHaveCount(1);
+
+  await node(page, "Web").click();
+  const name = page.getByRole("complementary").getByRole("textbox", { name: "Name", exact: true });
+  await name.fill("Storefront");
+  // Back past the list, with the name still being typed.
+  await page.evaluate(() => history.go(-2));
+  await expect(node(page, "Crate")).toBeVisible();
+  await page.evaluate(() => history.go(2));
+
+  await expect(node(page, "Storefront")).toBeVisible();
+  await expect(connection(page, "Storefront to API: calls")).toHaveCount(1);
+});
+
 test("a connection is named by double-clicking it, or with Enter once it is selected", async ({ page, seed }) => {
   const id = await open(page, seed);
   const connection = page.getByRole("group", { name: "Connection from Web to API: calls" });

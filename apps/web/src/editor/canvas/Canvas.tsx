@@ -116,7 +116,7 @@ export function Canvas() {
     () => cardsOf(view, { selection, places, standIns, open, moving, naming, onlySelectedDrag }),
     [view, selection, places, standIns, open, moving, naming, onlySelectedDrag],
   );
-  const lines = useMemo(() => linesOf(graph, view, selection), [graph, view, selection]);
+  const lines = useMemo(() => linesOf(graph, view, selection, memory), [graph, view, selection, memory]);
   // The room there is, which how the model is first shown depends on.
   const room = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size | null>(null);
@@ -149,7 +149,11 @@ export function Canvas() {
   const lead = useStore(ui, (state) => state.drag?.lead ?? null);
   const [focusedNode, setFocusedNode] = useState<string | null>(null);
   const focusedEdge = useStore(ui, (state) => state.focusedEdge);
-  useLayoutEffect(() => keepCards(nodes), [nodes]);
+  useLayoutEffect(() => {
+    keepCards(nodes);
+    // None are left behind for whatever is open next.
+    return () => keepCards([]);
+  }, [nodes]);
   const drawnNow = useCulled(nodes, lines, boxes, routes, { focusedNode, focusedEdge, naming, lead, moving }, opening);
   const edges = useMemo(() => place(drawnNow.edges, routes, labels), [drawnNow.edges, routes, labels]);
   useShortcuts(commands, places);

@@ -170,25 +170,33 @@ function offsetsOf(lines: LayerView["lines"]): Map<string, number> {
   return offsets;
 }
 
-// What lines say goes by what nodes are called and what they are in, which moving one leaves as it was.
-let named: { nodes: Graph["nodes"]; same: object } | undefined;
+/** What is remembered of the lines of one model, which must not be taken for those of another. */
+interface Kept {
+  named?: { nodes: Graph["nodes"]; same: object };
+  drawn?: { lines: LayerView["lines"]; names: object; selected: Selection["edges"]; edges: LineEdge[] };
+}
 
-/** The same object for as long as no node there was is called or kept otherwise. */
-function namesOf(nodes: Graph["nodes"]): object {
+const models = new WeakMap<object, Kept>();
+
+/**
+ * The same object for as long as no node there was is called or kept otherwise. What lines say goes by that, which
+ * moving a node leaves as it was.
+ */
+function namesOf(kept: Kept, nodes: Graph["nodes"]): object {
+  const { named } = kept;
   if (named?.nodes === nodes) return named.same;
-  const before = named?.nodes;
-  let same = before !== undefined;
-  if (before) {
+  let same = named !== undefined;
+  if (named) {
     for (const [id, node] of nodes) {
-      const was = before.get(id);
+      const was = named.nodes.get(id);
       if (was && was !== node && (was.name !== node.name || was.type !== node.type || was.parentId !== node.parentId)) {
         same = false;
         break;
       }
     }
   }
-  named = { nodes, same: same ? named!.same : {} };
-  return named.same;
+  kept.named = { nodes, same: same ? named!.same : {} };
+  return kept.named.same;
 }
 
 // Kept by a line's first edge, as the lines themselves are made anew with every node that comes or goes.
@@ -223,18 +231,22 @@ const saysTheSame = (a: LineData, b: LineText) =>
 export const isSelected = ({ edges }: LayerLine, selection: Selection) =>
   edges.every(({ id }) => selection.edges.has(id));
 
-let drawn: { lines: LayerView["lines"]; names: object; selected: Selection["edges"]; edges: LineEdge[] } | undefined;
-
-/** The same array while no line, nothing it says and no line's being selected has changed. */
-export function linesOf(graph: Graph, view: LayerView, selection: Selection): LineEdge[] {
-  const names = namesOf(graph.nodes);
+/**
+ * The same array while no line, nothing it says and no line's being selected has changed.
+ *
+ * @param model Each model that is open has its own, by which what is kept of it is found.
+ */
+export function linesOf(graph: Graph, view: LayerView, selection: Selection, model: object): LineEdge[] {
+  let kept = models.get(model);
+  if (!kept) models.set(model, (kept = {}));
+  const names = namesOf(kept, graph.nodes);
   const selected = selection.edges;
+  const { drawn } = kept;
   // No connection selected is the same however often it is said.
   const picked = drawn && (drawn.selected === selected || (drawn.selected.size === 0 && selected.size === 0));
-  if (drawn?.lines !== view.lines || drawn.names !== names || !picked) {
-    drawn = { lines: view.lines, names, selected, edges: makeLines(graph, names, view, selection) };
-  }
-  return drawn.edges;
+  if (drawn && drawn.lines === view.lines && drawn.names === names && picked) return drawn.edges;
+  kept.drawn = { lines: view.lines, names, selected, edges: makeLines(graph, names, view, selection) };
+  return kept.drawn.edges;
 }
 
 function makeLines(graph: Graph, names: object, view: LayerView, selection: Selection): LineEdge[] {
