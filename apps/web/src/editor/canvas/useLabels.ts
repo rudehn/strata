@@ -5,8 +5,8 @@ import type { LineEdge } from "./elements.ts";
 import { hasLabelFont, Labeller, loadLabelFont } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
 import type { Routes } from "./routes.ts";
-import { rectOfSteps, useViewSteps } from "./useViewSteps.ts";
-import type { Opening } from "./useViewSteps.ts";
+import { rectOfArea, useViewArea } from "./useViewArea.ts";
+import type { Opening } from "./useViewArea.ts";
 
 function namedOf({ id, source, target, data }: LineEdge): Named {
   const { words, offset } = data!;
@@ -51,13 +51,13 @@ export function useLabels(
   }, [font]);
   const labeller = useMemo(() => ({ font, of: new Labeller() }), [font]);
 
-  const { steps, readable } = useViewSteps(
+  const { area, readable } = useViewArea(
     opening,
     (next, was) =>
-      next.readable !== was.readable || (next.readable && next.steps !== null && labeller.of.wants(rectOfSteps(next.steps))),
+      next.readable !== was.readable || (next.readable && next.area !== null && labeller.of.wants(rectOfArea(next.area))),
   );
   // The same all the while no name can be read, however the view goes.
-  const view = readable ? steps : null;
+  const view = readable ? area : null;
 
   const boxes = useMemo(() => {
     if (moving.size === 0) return settled;
@@ -75,7 +75,7 @@ export function useLabels(
 
   // Asked again with the same, the labeller gives the same, so this holds however often it is worked out.
   return useMemo(
-    () => labeller.of.update(boxes, named.edges, view === null ? null : rectOfSteps(view), routes),
+    () => labeller.of.update(boxes, named.edges, view === null ? null : rectOfArea(view), routes),
     [labeller, boxes, named, view, routes],
   );
 }

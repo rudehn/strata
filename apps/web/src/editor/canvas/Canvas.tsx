@@ -1,5 +1,5 @@
 import { ContextMenu, MenuItem, MenuSeparator } from "@rudehn/ui";
-import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow } from "@xyflow/react";
+import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow/react";
 import { Copy, CornerLeftUp, FolderInput, Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -27,6 +27,7 @@ import { isPlacing, revealEnds, show } from "./focus.ts";
 import { useEditor } from "./ui.ts";
 import { useCoarsePointer } from "./useCoarsePointer.ts";
 import { AwayEnd } from "./AwayEnd.tsx";
+import { takeAlong } from "./takeAlong.ts";
 import { useCulled } from "./useCulled.ts";
 import { keepCards } from "./everyCard.ts";
 import { useDrag } from "./useDrag.ts";
@@ -60,6 +61,16 @@ function reselect(set: ReadonlySet<string>, changes: NodeChangeset | EdgeChanges
   return next;
 }
 
+/**
+ * Whether these changes pick something in place of what was picked, as a plain click does. React Flow says to let go
+ * only of what it has, which in a large layer is not all that may be selected.
+ *
+ * @param several Whether a key is held that adds to the selection.
+ */
+function replaces(changes: NodeChangeset | EdgeChangeset, several: boolean, held: (id: string) => boolean): boolean {
+  return !several && changes.toArray().some((change) => change.type === "select" && change.selected && !held(change.id));
+}
+
 /** The selection with every connection of the line with this id in it, or out of it. */
 function withLine(edges: Set<string>, view: LayerView, id: string, picked: boolean): void {
   for (const edge of view.lines.find((line) => line.id === id)?.edges ?? []) {
@@ -83,6 +94,7 @@ export function Canvas() {
   const moving = useStore(ui, (state) => state.moving);
   const commands = useCommands();
   const flow = useReactFlow();
+  const { optionsStore } = useReactFlowStoreApi();
 
   const unseen = useStore(hidden, (state) => state.types);
   const view = viewOf(graph, layer, unseen);
@@ -133,11 +145,11 @@ export function Canvas() {
   }
   const routes = useRoutes(view.lines, boxes, moving, opening);
   const labels = useLabels(lines, boxes, moving, opening, routes);
-  const edges = useMemo(() => place(lines, routes, labels), [lines, routes, labels]);
   const [focusedNode, setFocusedNode] = useState<string | null>(null);
   const focusedEdge = useStore(ui, (state) => state.focusedEdge);
   useLayoutEffect(() => keepCards(nodes), [nodes]);
-  const drawnNow = useCulled(nodes, edges, boxes, { focusedNode, focusedEdge, moving }, opening);
+  const drawnNow = useCulled(nodes, lines, boxes, routes, { focusedNode, focusedEdge, naming, moving }, opening);
+  const edges = useMemo(() => place(drawnNow.edges, routes, labels), [drawnNow.edges, routes, labels]);
   useShortcuts(commands, places);
 
   // Another tab may move what is selected out of the layer, where it could be deleted without being seen.
@@ -161,18 +173,24 @@ export function Canvas() {
   const onNodesChange = useCallback(
     (changes: NodeChangeset<CardNode>) => {
       const { graph, selection, select } = store.getState();
-      const picked = reselect(selection.nodes, changes);
-      if (picked) select({ nodes: picked, edges: seen(viewOf(graph, layer, hidden.getState().types), selection) });
-
-      let next: Map<string, Point> | undefined;
-      for (const change of changes.toArray()) {
-        if (change.type !== "position" || !change.position || !ui.getState().dragging) continue;
-        next ??= new Map(ui.getState().moving);
-        next.set(change.id, change.position);
+      const several = boxing.current || optionsStore.getState().multiSelectionActive;
+      const anew = replaces(changes, several, (id) => selection.nodes.has(id));
+      const picked = reselect(anew ? new Set() : selection.nodes, changes);
+      if (picked) {
+        const edges = anew ? new Set<string>() : seen(viewOf(graph, layer, hidden.getState().types), selection);
+        select({ nodes: picked, edges });
       }
-      if (next) ui.setState({ moving: next });
+
+      if (!ui.getState().dragging) return;
+      const moved = changes
+        .toArray()
+        .flatMap((change) => (change.type === "position" && change.position ? [[change.id, change.position] as const] : []));
+      if (moved.length === 0) return;
+      const next = new Map(ui.getState().moving);
+      takeAlong(next, moved, selection.nodes, settled);
+      ui.setState({ moving: next });
     },
-    [store, ui, layer, hidden],
+    [store, ui, layer, hidden, settled, optionsStore],
   );
 
   const onEdgesChange = useCallback(
@@ -182,19 +200,25 @@ export function Canvas() {
       if (boxing.current) return;
       const { graph, selection, select } = store.getState();
       const view = viewOf(graph, layer, hidden.getState().types);
+      const anew = replaces(changes, optionsStore.getState().multiSelectionActive, (id) => {
+        const line = view.lines.find((drawn) => drawn.id === id);
+        return line !== undefined && isSelected(line, selection);
+      });
       let edges: Set<string> | undefined;
       for (const change of changes.toArray()) {
         if (change.type !== "select") continue;
-        edges ??= seen(view, selection);
+        edges ??= anew ? new Set() : seen(view, selection);
         withLine(edges, view, change.id, change.selected);
       }
-      if (edges) select({ ...selection, edges });
+      if (edges) select({ nodes: anew ? new Set() : selection.nodes, edges });
     },
-    [store, layer, hidden],
+    [store, layer, hidden, optionsStore],
   );
 
   function onSelectionStart() {
     boxing.current = true;
+    // A box starts from nothing. React Flow has let go of what it has; this lets go of the rest.
+    store.getState().select({ nodes: new Set(), edges: new Set() });
   }
 
   function onSelectionEnd() {
@@ -391,7 +415,7 @@ export function Canvas() {
             aria-label="Canvas"
             ariaLabelConfig={ARIA_LABELS}
             nodes={drawnNow.nodes}
-            edges={drawnNow.edges}
+            edges={edges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             onNodesChange={onNodesChange}

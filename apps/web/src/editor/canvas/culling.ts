@@ -3,6 +3,7 @@
 import { curveOf, FAN, loopBox } from "./edgePaths.ts";
 import type { Rect } from "./edgePaths.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
+import type { Routes } from "./routes.ts";
 import { overlaps } from "./grid.ts";
 
 const bare = new WeakMap<CardNode, CardNode>();
@@ -32,44 +33,55 @@ export function cardsInView(
 /** The same object for the same card, so that React Flow leaves it alone. */
 function endOf(node: CardNode): CardNode {
   let out = bare.get(node);
-  if (!out) bare.set(node, (out = { ...node, type: "away", focusable: false, selectable: false }));
+  if (!out) bare.set(node, (out = { ...node, type: "away", focusable: false }));
   return out;
 }
 
-const bounds = new WeakMap<LineEdge, { a: Rect; b: Rect; within: Rect }>();
+// How far beside a line out of view its name may still be seen, being a little off it.
+const ASIDE = 5;
+
+const bounds = new WeakMap<LineEdge, { a: Rect; b: Rect; bend: number; within: Rect }>();
 
 /** The box a line is within, as it is routed. Worked out once for a line, as a pan asks again and again. */
-function boundsOf(edge: LineEdge, boxes: ReadonlyMap<string, Rect>): Rect | null {
-  const [a, b] = [boxes.get(edge.source), boxes.get(edge.target)];
+function boundsOf(edge: LineEdge, boxes: ReadonlyMap<string, Rect>, routes: Pick<Routes, "get">): Rect | null {
+  const a = boxes.get(edge.source);
+  const b = boxes.get(edge.target);
   if (!a || !b) return null;
+  const bend = routes.get(edge.id)?.bend ?? 0;
   const last = bounds.get(edge);
-  if (last?.a === a && last.b === b) return last.within;
-  const within = measure(edge, a, b);
-  bounds.set(edge, { a, b, within });
+  if (last?.a === a && last.b === b && last.bend === bend) return last.within;
+  const { x, y, width, height } = measure(edge, a, b, bend);
+  const within = { x: x - ASIDE, y: y - ASIDE, width: width + ASIDE * 2, height: height + ASIDE * 2 };
+  bounds.set(edge, { a, b, bend, within });
   return within;
 }
 
-function measure({ source, target, data }: LineEdge, a: Rect, b: Rect): Rect {
-  const { offset, route } = data!;
+function measure({ source, target, data }: LineEdge, a: Rect, b: Rect, bend: number): Rect {
+  const { offset } = data!;
   if (source === target) return loopBox(a, offset);
-  const { start, control, end } = curveOf(a, b, offset * FAN + (route?.bend ?? 0));
+  const { start, control, end } = curveOf(a, b, offset * FAN + bend);
   // A curve goes half way to its control point.
   const middle = { x: (start.x + 2 * control.x + end.x) / 4, y: (start.y + 2 * control.y + end.y) / 4 };
   const left = Math.min(start.x, middle.x, end.x);
   const top = Math.min(start.y, middle.y, end.y);
-  // A level line has no height of its own, and is in view all the same.
-  return { x: left - 1, y: top - 1, width: Math.max(start.x, middle.x, end.x) - left + 2, height: Math.max(start.y, middle.y, end.y) - top + 2 };
+  return {
+    x: left,
+    y: top,
+    width: Math.max(start.x, middle.x, end.x) - left,
+    height: Math.max(start.y, middle.y, end.y) - top,
+  };
 }
 
 export function linesInView(
   edges: LineEdge[],
   boxes: ReadonlyMap<string, Rect>,
+  routes: Pick<Routes, "get">,
   view: Rect,
   keep: (edge: LineEdge) => boolean,
 ): LineEdge[] {
   return edges.filter((edge) => {
     if (keep(edge)) return true;
-    const within = boundsOf(edge, boxes);
+    const within = boundsOf(edge, boxes, routes);
     return within !== null && overlaps(within, view);
   });
 }

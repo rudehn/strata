@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { cardsInView, linesInView } from "./culling.ts";
-import type { Rect } from "./edgePaths.ts";
+import type { Point, Rect } from "./edgePaths.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
-import { rectOfSteps, useViewSteps } from "./useViewSteps.ts";
-import type { Opening } from "./useViewSteps.ts";
+import { rectOfArea, useViewArea } from "./useViewArea.ts";
+import type { Routes } from "./routes.ts";
+import type { Opening } from "./useViewArea.ts";
 
 // Up to this many cards, all are drawn and a pan only moves them. Beyond it, only those in view are.
 const ALL_DRAWN = 600;
@@ -16,11 +17,22 @@ interface Drawn {
 interface Kept {
   focusedNode: string | null;
   focusedEdge: string | null;
-  /** The cards being dragged. */
-  moving: ReadonlyMap<string, unknown>;
+  naming: string | null;
+  /** Where the cards being dragged are. */
+  moving: ReadonlyMap<string, Point>;
 }
 
 const same = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, i) => item === b[i]);
+
+/** The boxes with what is being moved where it has got to. */
+function movedBoxes(boxes: ReadonlyMap<string, Rect>, moving: ReadonlyMap<string, Point>): ReadonlyMap<string, Rect> {
+  const at = new Map(boxes);
+  for (const [id, position] of moving) {
+    const box = boxes.get(id);
+    if (box) at.set(id, { ...box, ...position });
+  }
+  return at;
+}
 
 /** `work`, which does not work again what it was last asked for. */
 function rememberingLast<A, R>(work: (asked: A) => R): (asked: A) => R {
@@ -32,41 +44,43 @@ function rememberingLast<A, R>(work: (asked: A) => R): (asked: A) => R {
 }
 
 /**
- * The cards and lines to give React Flow: of a large layer those in view, what is selected, has the keyboard or is being
- * dragged, and the cards at the ends of those lines.
+ * The cards and lines to give React Flow: of a large layer those in view, the card or line with the keyboard, the card
+ * being named, and bare ends for the other cards that those lines join. What is selected is not drawn for being so, as
+ * that can be everything.
  */
 export function useCulled(
   nodes: CardNode[],
   edges: LineEdge[],
   boxes: ReadonlyMap<string, Rect>,
+  routes: Routes,
   kept: Kept,
   opening: Opening,
 ): Drawn {
   const large = nodes.length > ALL_DRAWN;
-  const { focusedNode, focusedEdge, moving } = kept;
+  const { focusedNode, focusedEdge, naming, moving } = kept;
   // Whether to render again and what to draw then are the same question, so the last answer is remembered.
   const cull = useMemo(() => {
-    const work = (steps: string | null): Drawn => {
-      if (!large || steps === null) return { nodes, edges };
-      const view = rectOfSteps(steps);
-      const lines = linesInView(edges, boxes, view, (edge) =>
-        edge.selected === true || edge.id === focusedEdge || moving.has(edge.source) || moving.has(edge.target),
-      );
+    const work = (area: string | null): Drawn => {
+      if (!large || area === null) return { nodes, edges };
+      const view = rectOfArea(area);
+      // What is being moved is where it has got to, not where it was.
+      const at = moving.size === 0 ? boxes : movedBoxes(boxes, moving);
+      const lines = linesInView(edges, at, routes, view, (edge) => edge.id === focusedEdge);
       const ends = new Set<string>();
       for (const { source, target } of lines) ends.add(source).add(target);
-      const inHand = (node: CardNode) => node.selected === true || node.dragging === true || node.id === focusedNode;
+      const inHand = (node: CardNode) => node.id === focusedNode || node.id === naming;
       return { nodes: cardsInView(nodes, view, inHand, ends), edges: lines };
     };
     return rememberingLast(work);
-  }, [large, nodes, edges, boxes, focusedNode, focusedEdge, moving]);
+  }, [large, nodes, edges, boxes, routes, focusedNode, focusedEdge, naming, moving]);
   const shown = useRef<Drawn>({ nodes, edges });
   // A view that shows the same is nothing to render again for.
-  const { steps } = useViewSteps(opening, (next) => {
+  const { area } = useViewArea(opening, (next) => {
     if (!large) return false;
-    const to = cull(next.steps);
+    const to = cull(next.area);
     return !same(to.nodes, shown.current.nodes) || !same(to.edges, shown.current.edges);
   });
-  const drawn = useMemo(() => cull(steps), [cull, steps]);
+  const drawn = useMemo(() => cull(area), [cull, area]);
   useLayoutEffect(() => {
     shown.current = drawn;
   });

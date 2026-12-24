@@ -9,7 +9,7 @@ import { reveal, revealAll } from "../panel/usePanelPlacement.ts";
 import { useEditor } from "./ui.ts";
 
 const element = (id: string | undefined) =>
-  id === undefined ? null : document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`);
+  id === undefined ? null : document.querySelector<HTMLElement>(`.react-flow__node:not(.react-flow__node-away)[data-id="${id}"]`);
 
 /** The node's element, or else the canvas. */
 export const focusTarget = (id: string | undefined) =>
