@@ -303,6 +303,17 @@ test("500 nodes and 1,000 edges, all in view", async ({ page, browser, seed }) =
   record("500 nodes, JavaScript heap", [await heap(cdp)], (value) => `${value.toFixed(0)} MB`);
   await edits(page, "500 nodes");
 
+  // The layer's 1,000 lines are routed round its 500 cards: some pass under one, and so are drawn in pieces.
+  await open(page, id, 500, 1000);
+  const pieces = await page.locator(".react-flow__edge-path").count();
+  record("500 nodes, pieces of 1,000 lines", [pieces], String);
+  expect(pieces, "pieces of lines, more than one to a line where it passes under a card").toBeGreaterThan(1000);
+  const dragged = idOf("node", 250);
+  const draggedFrames = await frames(page, "500 nodes, dragging a node", cardOf(dragged), async () =>
+    drag(page, await middleOf(page, dragged), { x: 120, y: 80 }),
+  );
+  await saved(page);
+
   // All 500 are too far off for any edge name, which show from a zoom of 0.35. So also in closer, with names.
   const near = await page.context().newPage();
   await open(near, id, 500, 1000);
@@ -320,6 +331,7 @@ test("500 nodes and 1,000 edges, all in view", async ({ page, browser, seed }) =
   expect.soft(median(opened.map(({ after }) => after)), "opening, ms").toBeLessThan(200 * SLACK);
   expect.soft(panned, "panning, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
   expect.soft(zoomed, "zooming, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
+  expect.soft(draggedFrames, "dragging a node, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
   expect.soft(pannedNear, "panning with names, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
   expect.soft(zoomedNear, "zooming with names, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
 });

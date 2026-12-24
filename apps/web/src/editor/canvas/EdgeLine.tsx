@@ -6,6 +6,7 @@ import { useStore } from "zustand";
 import { edgePath } from "./edgePaths.ts";
 import type { LineData, LineEdge } from "./elements.ts";
 import { viewOf } from "../layer.ts";
+import { STRAIGHT } from "./routes.ts";
 import { useArrivalFocus } from "./focus.ts";
 import { useEditor } from "./ui.ts";
 
@@ -49,7 +50,10 @@ function Whole({ main, ends }: { main: string; ends: string }) {
   );
 }
 
-/** A connection from border to border, with its arrowhead and what it says. */
+/**
+ * A connection from border to border, with its arrowhead and what it says. Where it passes under a card it is left out,
+ * in separate pieces; picked or pointed at, it is drawn whole over the cards as well.
+ */
 export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selected }: EdgeProps<LineEdge>) {
   // Follows these two nodes only, so that a drag redraws no other edge.
   const from = useInternalNode(source);
@@ -67,18 +71,38 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
   const focused = useStore(ui, (state) => state.focusedEdge === id);
   const [pointed, setPointed] = useState(false);
   if (!from || !to || !data) return null;
-  const { path } = edgePath(rectOf(from), rectOf(to), data.offset, source === target);
-  const { words, label } = data;
+  const { words, label, route = STRAIGHT } = data;
+  const { path, pieces } = edgePath(rectOf(from), rectOf(to), data.offset, source === target, route.bend);
+  const drawn = pieces(route.gaps);
+  const head = `url(#${ARROW}${selected || focused ? "-selected" : ""})`;
   const said = words.main || words.ends;
   const whole = selected || focused || pointed;
   const point = { onPointerEnter: () => setPointed(true), onPointerLeave: () => setPointed(false) };
   return (
     <>
-      <path ref={line} className="react-flow__edge-path" d={path} markerEnd={`url(#${ARROW}${selected || focused ? "-selected" : ""})`} />
+      {drawn.map((piece, i) => (
+        <path
+          key={i}
+          ref={i === 0 ? line : undefined}
+          className="react-flow__edge-path"
+          d={piece.path}
+          // Only where there is something to say, which for most lines there is not.
+          strokeDashoffset={piece.offset || undefined}
+          markerEnd={i === drawn.length - 1 ? head : undefined}
+        />
+      ))}
       <path className="react-flow__edge-interaction" d={path} fill="none" strokeOpacity={0} strokeWidth={16} {...point}>
         {/* For when the view is too far out for any label. */}
         {said && !label && <title>{[words.whole.main, words.whole.ends].filter(Boolean).join(", ")}</title>}
       </path>
+      {whole && route.gaps.length > 0 && (
+        // Among the names, which lie over the cards. It takes no pointer, so the card under it can still be clicked.
+        <EdgeLabelRenderer>
+          <svg aria-hidden="true" data-edge={id} className={cn("strata-edge-over", (selected || focused) && "selected")}>
+            <path d={path} markerEnd={head} />
+          </svg>
+        </EdgeLabelRenderer>
+      )}
       {said && label && (label.width > 0 || whole) && (
         <EdgeLabelRenderer>
           {/* The edge's own label says the name to a screen reader, and takes the keyboard. */}

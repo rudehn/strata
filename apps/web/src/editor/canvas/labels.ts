@@ -2,6 +2,8 @@
 import { edgePath, loopBox, loopHeight, loopMiddle } from "./edgePaths.ts";
 import type { EdgePath, Point, Rect } from "./edgePaths.ts";
 import { Grid, overlaps } from "./grid.ts";
+import { STRAIGHT } from "./routes.ts";
+import type { Route } from "./routes.ts";
 
 export interface Named {
   id: string;
@@ -153,6 +155,9 @@ interface Line {
   loops: number;
   /** Absent for a self-edge. */
   path: EdgePath | null;
+  route: Route;
+  /** The stretches its line leaves out, as straight pieces, which no name is to stand on. */
+  gaps: Point[][];
   /** The line as straight pieces, for names beside other lines to keep off. */
   points: Point[];
   /** What no name is to hide: the arrowhead, and for the outermost loop of a node, the loops. */
@@ -227,8 +232,15 @@ interface Size {
   spare: boolean;
 }
 
+/** The parts of a line between its gaps. */
+function between(gaps: Route["gaps"]): [number, number][] {
+  const starts = [0, ...gaps.map(([, to]) => to)];
+  const ends = [...gaps.map(([from]) => from), 1];
+  return starts.map((from, i): [number, number] => [from, ends[i]!]).filter(([from, to]) => to > from);
+}
+
 /** The places for a label along a line, the best first. */
-function candidates({ edge, source, loops, path }: Line): Candidate[] {
+function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
   const { name, ends, named, small, offset } = edge;
   const full = textWidth(name, small) + PADDING;
   const widest = Math.min(WIDEST, full);
@@ -271,17 +283,25 @@ function candidates({ edge, source, loops, path }: Line): Candidate[] {
     if (room(path.chord, TWO_ROWS) >= width) on.push({ ...both, dx: 0, dy: 0 });
     if (besideUpTo(width) >= width) off.push(...bothSides(both));
   }
+  // A name of a letter or two is narrower than that, and all of it.
+  const narrowest = Math.min(NARROWEST, full);
   const first = (width: number) => {
     // Where a line ends is never wrapped: each of its two ends is cut on its own.
     const lines = small ? 1 : linesFor(name, width);
     const form: Form = width < widest && lines === 1 ? 2 : 1;
     return { width, lines, ends: false, form, spare: type };
   };
-  // A name of a letter or two is narrower than that, and all of it.
-  const narrowest = Math.min(NARROWEST, full);
   if (inline >= narrowest) on.push({ ...first(inline), dx: 0, dy: 0 });
   // A shorter form of a long name may fit where the whole of it does not.
   if (inline > 96) on.push({ ...first(96), dx: 0, dy: 0 });
+  // And on a line that passes under cards, what the longest part of it that shows has room for.
+  const shown = between(route.gaps);
+  const [longest] = shown.toSorted(([a, b], [c, d]) => d - c - (b - a));
+  if (route.gaps.length > 0 && longest) {
+    const [start, end] = [path.at(longest[0]), path.at(longest[1])];
+    const most = Math.min(room({ x: end.x - start.x, y: end.y - start.y }), full);
+    if (most >= narrowest && most < inline) on.push({ ...first(most), dx: 0, dy: 0 });
+  }
   if (beside >= narrowest) off.push(...bothSides(first(beside)));
 
   // On the line, unless that would cut it short and beside it would cut less. Either is better than on top of
@@ -297,6 +317,8 @@ function candidates({ edge, source, loops, path }: Line): Candidate[] {
           return { label, beside: dx !== 0 || dy !== 0, form, spare };
         }),
       );
+  // The middles of the parts that show, for where those of the whole line are under a card.
+  const places = [...PLACES, ...(route.gaps.length > 0 ? shown.map(([a, b]) => (a + b) / 2) : [])];
   // Beside the line and a row further out, for where another name has all that is closer.
   const further = off.map((size) => ({
     ...size,
@@ -306,12 +328,13 @@ function candidates({ edge, source, loops, path }: Line): Candidate[] {
   // Those that say more before those that say less.
   const inOrder = (places: Candidate[]) => places.sort((a, b) => a.form - b.form);
   return [
-    ...inOrder([...at(PLACES, sizes), ...at(ENDS, sizes)]),
-    ...inOrder([...at(PLACES, further), ...at(ENDS, further)]),
+    ...inOrder([...at(places, sizes), ...at(ENDS, sizes)]),
+    ...inOrder([...at(places, further), ...at(ENDS, further)]),
   ];
 }
 
 const NONE: ReadonlyMap<string, Label> = new Map();
+const UNROUTED: ReadonlyMap<string, Route> = new Map();
 
 /**
  * Places names, and keeps what it has worked out, so that a change costs no more than what is near it. A name is given
@@ -326,6 +349,8 @@ export class Labeller {
   readonly #ends = new Map<string, Set<Line>>();
   /** The edges last looked over, whose lines these are. */
   #edges?: readonly Named[];
+  /** How the lines that do not run straight and whole get past cards. */
+  #routes = UNROUTED;
   readonly #nodeGrid = new Grid<string>(CELL);
   readonly #lineGrid = new Grid<Line>(CELL);
   readonly #labelGrid = new Grid<Line>(CELL);
@@ -342,13 +367,23 @@ export class Labeller {
    * @param edges The same array as last time where no edge has changed, which saves looking at each of them.
    * @param view What is to be read, in the model's coordinates: names are placed for the lines that come into it. Null
    * where the model is too small on screen for any name to be read.
+   * @param routes How lines get past cards. One that is not in it is straight and whole.
    * @returns where each name goes, the same map as last time if none has moved.
    */
-  update(nodes: ReadonlyMap<string, Rect>, edges: readonly Named[], view: Rect | null): ReadonlyMap<string, Label> {
+  update(
+    nodes: ReadonlyMap<string, Rect>,
+    edges: readonly Named[],
+    view: Rect | null,
+    routes = UNROUTED,
+  ): ReadonlyMap<string, Label> {
+    const rerouted = routes !== this.#routes;
+    this.#routes = routes;
     const moved = this.#takeNodes(nodes);
     // A node that is new or gone may bring a line with it, or take one, which only a look at every edge finds.
-    if (edges === this.#edges && moved.every((id) => this.#ends.has(id) && nodes.has(id))) this.#followNodes(moved);
-    else this.#takeEdges(edges);
+    if (edges === this.#edges && moved.every((id) => this.#ends.has(id) && nodes.has(id))) {
+      this.#followNodes(moved);
+      if (rerouted) this.#followRoutes();
+    } else this.#takeEdges(edges);
     this.#edges = edges;
     this.#disturb();
     if (!view) return NONE;
@@ -418,8 +453,10 @@ export class Labeller {
       if (last) this.#drop(last);
       return;
     }
+    const route = this.#routes.get(id) ?? STRAIGHT;
     const unmoved =
       last &&
+      last.route === route &&
       last.edge.offset === offset &&
       last.edge.sourceId === sourceId &&
       last.edge.targetId === targetId &&
@@ -439,7 +476,7 @@ export class Labeller {
       return;
     }
     if (last) this.#drop(last);
-    const line = this.#line(edge, source, target, loops);
+    const line = this.#line(edge, source, target, loops, route);
     line.choice = last?.choice;
     this.#lines.set(id, line);
     for (const end of [sourceId, targetId]) {
@@ -471,7 +508,15 @@ export class Labeller {
     for (const line of theirs) this.#takeEdge(line.edge, line.loops);
   }
 
-  #line(edge: Named, source: Rect, target: Rect, loops: number): Line {
+  /** The lines whose routes have changed are looked at again. */
+  #followRoutes(): void {
+    for (const line of [...this.#lines.values()]) {
+      if ((this.#routes.get(line.edge.id) ?? STRAIGHT) !== line.route) this.#takeEdge(line.edge, line.loops);
+    }
+  }
+
+  #line(edge: Named, source: Rect, target: Rect, loops: number, route: Route): Line {
+    let gaps: Point[][] = [];
     let path: EdgePath | null = null;
     let loop: Rect | null = null;
     let points: Point[] = [];
@@ -485,9 +530,11 @@ export class Labeller {
       const top = outer.y - STACK * (loops + 1);
       bounds = { x: outer.x - WIDEST, y: top, width: outer.width + WIDEST * 2, height: source.y - top };
     } else {
-      path = edgePath(source, target, edge.offset);
+      path = edgePath(source, target, edge.offset, false, route.bend);
       const { at } = path;
-      points = edge.offset === 0 ? [at(0), at(1)] : Array.from({ length: PIECES + 1 }, (_, i) => at(i / PIECES));
+      const straight = edge.offset === 0 && route.bend === 0;
+      points = straight ? [at(0), at(1)] : Array.from({ length: PIECES + 1 }, (_, i) => at(i / PIECES));
+      gaps = route.gaps.map(([from, to]) => Array.from({ length: PIECES + 1 }, (_, i) => at(from + ((to - from) * i) / PIECES)));
       head = headBox(path.end, at(0.9));
       const xs = points.map(({ x }) => x);
       const ys = points.map(({ y }) => y);
@@ -502,7 +549,7 @@ export class Labeller {
     }
     const cells = new Set(this.#lineGrid.along(points));
     for (const box of loop ? [head, loop] : [head]) for (const key of this.#lineGrid.cells(box)) cells.add(key);
-    return { edge, source, target, loops, path, points, head, loop, bounds, cells: [...cells], content: true };
+    return { edge, source, target, loops, path, route, gaps, points, head, loop, bounds, cells: [...cells], content: true };
   }
 
   /** Marks the names that what has come or gone bears on. */
@@ -540,6 +587,8 @@ export class Labeller {
     const box = boxAt(label);
     let covered = 0;
     for (const id of this.#nodeGrid.near(box)) covered += area(box, this.#boxes.get(id)!);
+    // A name where its own line is left out would be floating there, as good as on top of the card.
+    for (const gap of line.gaps) covered += crossing(box, gap) * LABEL_HEIGHT;
     // What already costs too much needs no closer look.
     if (covered * 100 >= limit) return covered * 100;
     for (const other of this.#labelGrid.near(box)) covered += area(box, boxAt(other.label!)) * ON_A_NAME;
@@ -550,7 +599,8 @@ export class Labeller {
     let cost = covered * 100;
     // Looked for only where it could still make the difference.
     if (cost < limit && beside) {
-      for (const other of lines) if (other !== line) cost += crossing(box, other.points) * STROKE;
+      // A bent line can come back under a name that stands beside it.
+      for (const other of lines) if (other !== line || line.route.bend !== 0) cost += crossing(box, other.points) * STROKE;
     }
     return cost;
   }

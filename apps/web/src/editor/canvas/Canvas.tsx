@@ -13,7 +13,7 @@ import type { Selection } from "../store.ts";
 import { useCommands } from "./commands.ts";
 import { ConnectionPreview } from "./ConnectionPreview.tsx";
 import { ArrowHeads, EdgeLine } from "./EdgeLine.tsx";
-import { boxesOf, cardsOf, isSelected, labelled, linesOf, MIN_ZOOM } from "./elements.ts";
+import { boxesOf, cardsOf, isSelected, linesOf, MIN_ZOOM, place } from "./elements.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 import { NodeCard } from "./NodeCard.tsx";
 import { placesOf, SNAP } from "./places.ts";
@@ -28,6 +28,7 @@ import { useEditor } from "./ui.ts";
 import { useCoarsePointer } from "./useCoarsePointer.ts";
 import { useDrag } from "./useDrag.ts";
 import { useLabels } from "./useLabels.ts";
+import { useRoutes } from "./useRoutes.ts";
 import { useShortcuts } from "./useShortcuts.ts";
 import { useTouchGestures } from "./useTouchGestures.ts";
 
@@ -129,8 +130,9 @@ export function Canvas() {
     if (!target) return;
     requestAnimationFrame(() => show(flow, store.getState().graph, layer, hidden.getState().types, target));
   }
-  const labels = useLabels(lines, boxes, moving, opening);
-  const edges = useMemo(() => labelled(lines, labels), [lines, labels]);
+  const routes = useRoutes(view.lines, boxes, moving, opening);
+  const labels = useLabels(lines, boxes, moving, opening, routes);
+  const edges = useMemo(() => place(lines, routes, labels), [lines, routes, labels]);
   useShortcuts(commands, places);
 
   // Another tab may move what is selected out of the layer, where it could be deleted without being seen.

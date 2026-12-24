@@ -31,6 +31,25 @@
     outline: none;
   }
 
+  /* A line that passes under cards, drawn whole over them: just under its name. */
+  .strata-edge-over {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    z-index: 1999;
+    pointer-events: none;
+    fill: none;
+    stroke: var(--gray-11);
+    stroke-width: 1.25;
+  }
+  .strata-edge-over.selected {
+    stroke: var(--ring);
+    stroke-width: 2;
+  }
+
   .strata-arrow path {
     fill: var(--gray-9);
   }

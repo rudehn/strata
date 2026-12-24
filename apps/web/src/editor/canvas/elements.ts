@@ -11,6 +11,8 @@ import type { Label } from "./labels.ts";
 import { lineText } from "./lineWords.ts";
 import type { LineText } from "./lineWords.ts";
 import { positionOf } from "./places.ts";
+import { STRAIGHT } from "./routes.ts";
+import type { Route } from "./routes.ts";
 import { STAND_IN } from "./standIns.ts";
 
 // Far enough out to see all of a model at the size limit.
@@ -18,7 +20,12 @@ export const MIN_ZOOM = 0.02;
 
 /** A node of the layer, or a stand-in for one outside it. */
 export type CardNode = Node<{ inside?: number }, "card" | "standIn">;
-export type LineData = Pick<LineText, "words" | "from" | "to"> & { offset: number; label?: Label };
+export type LineData = Pick<LineText, "words" | "from" | "to"> & {
+  offset: number;
+  /** Absent for a line that is straight and whole. */
+  route?: Route;
+  label?: Label;
+};
 export type LineEdge = Edge<LineData, "line">;
 
 /** Where each node of the layer is when nothing is being moved. */
@@ -217,27 +224,34 @@ export function linesOf(graph: Graph, view: LayerView, selection: Selection): Li
     return next;
   });
 }
-const named = new WeakMap<LineEdge, LineEdge>();
+const placed = new WeakMap<LineEdge, LineEdge>();
 
-/** The edges with where each one's name goes. */
-export function labelled(edges: LineEdge[], labels: ReadonlyMap<string, Label>): LineEdge[] {
+/** The edges with how each line gets past cards, and where its name goes. */
+export function place(
+  edges: LineEdge[],
+  routes: ReadonlyMap<string, Route>,
+  labels: ReadonlyMap<string, Label>,
+): LineEdge[] {
   return edges.map((edge) => {
     const label = labels.get(edge.id);
-    if (!label) return edge;
-    const last = named.get(edge);
+    const found = routes.get(edge.id);
+    const route = found === STRAIGHT ? undefined : found;
+    if (!label && !route) return edge;
+    const last = placed.get(edge);
     const was = last?.data!.label;
     if (
-      was &&
-      was.x === label.x &&
-      was.y === label.y &&
-      was.width === label.width &&
-      was.lines === label.lines &&
-      was.ends === label.ends
+      last &&
+      last.data!.route === route &&
+      was?.x === label?.x &&
+      was?.y === label?.y &&
+      was?.width === label?.width &&
+      was?.lines === label?.lines &&
+      was?.ends === label?.ends
     ) {
       return last;
     }
-    const next = { ...edge, data: { ...edge.data!, label } };
-    named.set(edge, next);
+    const next = { ...edge, data: { ...edge.data!, route, label } };
+    placed.set(edge, next);
     return next;
   });
 }

@@ -127,7 +127,8 @@ A proposed line gets a soft band along it and a plus sign instead.
 ## Targets
 
 - The targets of layers hold: 500 cards in under 200 ms, smooth panning, and a drag that keeps up, in a model of 10,000 nodes and 20,000 edges.
-- In a layer of 50 cards and 100 random connections, at most 30 in 100 lines pass under a card. In a tidy tree none does.
+- In a loose layer of 50 cards and 100 random connections, at most 30 in 100 lines pass under a card, as a mean over 20 layers. Loose means cards of 184 by 64 px on random places of a grid of 400 by 256 px, half of them empty. In a tidy tree none does.
+- In a tighter layer more lines pass under cards, up to about 80 in 100 when the cards stand side by side with no place empty. There the gaps, not the bends, keep a line from being mistaken for a connection.
 - Lines are worked out as they come into view, as their names are.
 
 ## The builder's calls

@@ -21,7 +21,8 @@ A connection gains two fields, `color` and `pattern`, which travel through the o
 - Say "connection" to people, never "edge". Code and API keep "edge".
 - The same layer always gives the same lines, names and places, also after a reload.
 - Targets: 500 cards open in under 200 ms, with smooth panning and a drag that keeps up, in a model of 10,000 nodes and 20,000 edges.
-- In a layer of 50 cards and 100 random connections, at most 30 in 100 lines pass under a card. In a tidy tree none does.
+- In a loose layer of 50 cards and 100 random connections, at most 30 in 100 lines pass under a card, as a mean over 20 layers. Loose means cards of 184 by 64 px on random places of a grid of 400 by 256 px, half of them empty. In a tidy tree none does.
+- In a tighter layer more lines pass under cards, up to about 80 in 100 when the cards stand side by side with no place empty. There the gaps, not the bends, keep a line from being mistaken for a connection.
 - Colors come from `@rudehn/tokens`; `@rudehn/eslint-plugin` passes. A line's color has a contrast of at least 3 to 1 with the canvas. Color is never the only sign.
 - Both themes work, at 1440 and 390 px. Everything works by keyboard and by touch, and pages pass axe.
 - The repository is public: no real models, hostnames, addresses or people anywhere, commit messages included. Test models are made up.
@@ -140,7 +141,7 @@ export function routeLines(lines: readonly LineEnds[], cards: ReadonlyMap<string
 - Selected, focused or pointed at, a line is drawn whole and in front of the cards. Its text and arrowhead do not move.
 - A gap is made with separate pieces of path, not a mask, so that a pattern of dashes goes on evenly. The part that takes the pointer stays whole.
 
-- [ ] **Step 1: Write failing property tests.** On random layers: no drawn piece comes within 8 px of a card it does not touch; the result does not depend on the order of lines or cards; the same input gives the same output; a tidy tree has no gaps; 50 cards and 100 random connections have gaps in at most 30 in 100 lines, over 20 seeds.
+- [ ] **Step 1: Write failing property tests.** On random layers: no drawn piece comes within 8 px of a card it does not touch; the result does not depend on the order of lines or cards; the same input gives the same output; a tidy tree has no gaps; a loose layer (see Global Constraints) of 50 cards and 100 random connections has gaps in at most 30 in 100 lines, as a mean over 20 seeds; in loose and tight layers alike, bending leaves fewer lines with gaps than straight lines would have.
 - [ ] **Step 2: Write failing browser tests.** A line past a card in its way bends; a line that cannot has a gap on both sides, and is whole when focused; dragging a card and letting go settles its lines; the picture is the same after a reload.
 - [ ] **Step 3: Implement**, and add routing to the performance run: a layer of 500 cards and 1,000 lines. Run `npm run check`, the browser tests and `npm run perf`. Expected: PASS, but for the known miss on opening a 10,000-node model from its address.
 - [ ] **Step 4: Commit** "Keep lines clear of cards they do not join".

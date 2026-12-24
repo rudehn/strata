@@ -3,6 +3,7 @@ import { edgePath } from "./edgePaths.ts";
 import type { Rect } from "./edgePaths.ts";
 import { LABEL_HEIGHT, Labeller, placeLabels, TWO_ROWS } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
+import { routeLines } from "./routes.ts";
 
 const rect = (x: number, y: number): Rect => ({ x, y, width: 184, height: 64 });
 
@@ -520,5 +521,52 @@ describe("a type that stands in for a name", () => {
 
     expect(labels.get("2")!.width).toBeGreaterThan(0);
     expect(labels.get("1")!.width).toBe(0);
+  });
+});
+
+describe("a name on a routed line", () => {
+  const lines = (edges: readonly Named[]) => edges.map(({ id, sourceId, targetId }) => ({ id, sourceId, targetId }));
+
+  it("sits on the line as it is bent", () => {
+    const nodes = new Map([["a", rect(0, 0)], ["b", rect(640, 0)], ["in", rect(320, 16)]]);
+    const edges = [named("1", "a", "b", "reads")];
+    const routes = routeLines(lines(edges), nodes);
+
+    const label = new Labeller().update(nodes, edges, ALL, routes).get("1")!;
+
+    const { at } = edgePath(nodes.get("a")!, nodes.get("b")!, 0, false, routes.get("1")!.bend);
+    const box = boxOf(label);
+    const off = Math.min(...Array.from({ length: 201 }, (_, i) => Math.hypot(at(i / 200).x - label.x, at(i / 200).y - label.y)));
+    expect(label.width).toBeGreaterThan(0);
+    expect(off).toBeLessThan(box.height);
+    expect(clashes(nodes, new Map([["1", label]]))).toEqual([]);
+  });
+
+  it("is clear of the gaps of a line that passes under a card", () => {
+    // The card is in the middle of the line, where its name would be.
+    const nodes = new Map([["a", rect(0, 0)], ["b", rect(640, 0)], ["in", { x: 385, y: -300, width: 40, height: 600 }]]);
+    const edges = [named("1", "a", "b", "reads")];
+    const routes = routeLines(lines(edges), nodes);
+
+    const label = new Labeller().update(nodes, edges, ALL, routes).get("1")!;
+
+    const path = edgePath(nodes.get("a")!, nodes.get("b")!, 0);
+    const [[from, to]] = routes.get("1")!.gaps as [readonly [number, number]];
+    const box = boxOf(label);
+    expect(label.width).toBeGreaterThan(0);
+    expect(box.x + box.width <= path.at(from).x || box.x >= path.at(to).x).toBe(true);
+  });
+
+  it("is placed again when the route of its line changes, and left alone when it does not", () => {
+    const nodes = new Map([["a", rect(0, 0)], ["b", rect(640, 0)], ["in", rect(320, 16)]]);
+    const edges = [named("1", "a", "b", "reads")];
+    const labeller = new Labeller();
+    const straight = labeller.update(nodes, edges, ALL, new Map());
+    const routes = routeLines(lines(edges), nodes);
+
+    const bent = labeller.update(nodes, edges, ALL, routes);
+
+    expect(bent.get("1")).not.toEqual(straight.get("1"));
+    expect(labeller.update(nodes, edges, ALL, new Map(routes))).toBe(bent);
   });
 });

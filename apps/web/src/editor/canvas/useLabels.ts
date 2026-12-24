@@ -1,16 +1,12 @@
-import { useViewportStore } from "@xyflow/react";
-import type { Viewport } from "@xyflow/react";
 import { useEffect, useMemo, useState } from "react";
 import type { Point } from "../actions.ts";
 import type { Rect } from "./edgePaths.ts";
 import type { LineEdge } from "./elements.ts";
 import { hasLabelFont, Labeller, loadLabelFont } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
-import { READABLE } from "./opening.ts";
-import type { Size } from "./opening.ts";
-
-// The view is followed in steps this big, so that panning asks for names now and then, not at every move.
-const STEP = 256;
+import type { Route } from "./routes.ts";
+import { rectOfSteps, useViewSteps } from "./useViewSteps.ts";
+import type { Opening } from "./useViewSteps.ts";
 
 function namedOf({ id, source, target, data }: LineEdge): Named {
   const { words, offset } = data!;
@@ -34,31 +30,19 @@ const sameToPlace = (a: readonly LineEdge[], b: readonly LineEdge[]) =>
     );
   });
 
-/** What is in view, in steps of the model's coordinates, or "far" where no name could be read. */
-function inView({ x, y, zoom }: Viewport, { width, height }: Size): string {
-  if (zoom < READABLE) return "far";
-  const step = (value: number, round: (value: number) => number) => round(value / zoom / STEP);
-  return [step(-x, Math.floor), step(-y, Math.floor), step(width - x, Math.ceil), step(height - y, Math.ceil)].join();
-}
-
-function viewOf(key: string): Rect | null {
-  if (key === "far") return null;
-  const [left, top, right, bottom] = key.split(",").map((value) => Number(value) * STEP) as [number, number, number, number];
-  return { x: left, y: top, width: right - left, height: bottom - top };
-}
-
 /**
  * Where each edge's name goes. Names are placed as their lines come into view, and after a change only those near it
  * are placed again, so that one costs much the same in a big model as in a small one. Nodes being moved are followed,
  * and their names stay where they are when let go.
  * @param settled Where each card is when nothing is being moved.
- * @param opening How the model is first shown, until React Flow can say what is in view.
+ * @param routes How lines get past cards, which names follow.
  */
 export function useLabels(
   lines: LineEdge[],
   settled: ReadonlyMap<string, Rect>,
   moving: ReadonlyMap<string, Point>,
-  opening: { viewport: Viewport; size: Size },
+  opening: Opening,
+  routes: ReadonlyMap<string, Route>,
 ): ReadonlyMap<string, Label> {
   // Names measured before their font came were measured in another, so are all placed again.
   const [font, setFont] = useState(hasLabelFont);
@@ -67,9 +51,7 @@ export function useLabels(
   }, [font]);
   const labeller = useMemo(() => ({ font, of: new Labeller() }), [font]);
 
-  const key = useViewportStore(({ transform: [x, y, zoom], width, height }) =>
-    width === 0 ? inView(opening.viewport, opening.size) : inView({ x, y, zoom }, { width, height }),
-  );
+  const { steps, readable } = useViewSteps(opening);
 
   const boxes = useMemo(() => {
     if (moving.size === 0) return settled;
@@ -86,5 +68,8 @@ export function useLabels(
   if (named.of !== lines) setNamed({ of: lines, edges: sameToPlace(named.of, lines) ? named.edges : lines.map(namedOf) });
 
   // Asked again with the same, the labeller gives the same, so this holds however often it is worked out.
-  return useMemo(() => labeller.of.update(boxes, named.edges, viewOf(key)), [labeller, boxes, named, key]);
+  return useMemo(
+    () => labeller.of.update(boxes, named.edges, readable ? rectOfSteps(steps) : null, routes),
+    [labeller, boxes, named, steps, readable, routes],
+  );
 }

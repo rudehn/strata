@@ -1,0 +1,330 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { edgePath, FAN, fanOut } from "./edgePaths.ts";
+import type { Point, Rect, Span } from "./edgePaths.ts";
+import { Router, routeLines } from "./routes.ts";
+import type { LineEnds, Route } from "./routes.ts";
+
+const card = (x: number, y: number): Rect => ({ x, y, width: 184, height: 64 });
+const line = (id: string, sourceId: string, targetId: string): LineEnds => ({ id, sourceId, targetId });
+const ALL: Rect = { x: -1e9, y: -1e9, width: 2e9, height: 2e9 };
+
+/** A repeatable stream of numbers from 0 up to 1. */
+function random(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+interface Layer {
+  cards: Map<string, Rect>;
+  lines: LineEnds[];
+}
+
+/** A grid cards can stand on: how far apart its places are, how many it has across, and in all. */
+interface Spacing {
+  across: number;
+  down: number;
+  columns: number;
+  places: number;
+}
+
+// Half the places empty.
+const LOOSE: Spacing = { across: 400, down: 256, columns: 10, places: 100 };
+// Side by side, with no row left empty.
+const TIGHT: Spacing = { across: 256, down: 128, columns: 7, places: 50 };
+
+/** 50 cards on random places of a grid, with 100 connections between any two of them. */
+function randomLayer(seed: number, { across, down, columns, places }: Spacing): Layer {
+  const next = random(seed);
+  const free = Array.from({ length: places }, (_, i) => i);
+  const layer: Layer = { cards: new Map(), lines: [] };
+  for (let i = 0; i < 50; i++) {
+    const [at] = free.splice(Math.floor(next() * free.length), 1) as [number];
+    layer.cards.set(`c${i}`, card((at % columns) * across, Math.floor(at / columns) * down));
+  }
+  for (let i = 0; i < 100; i++) {
+    const source = Math.floor(next() * 50);
+    const target = (source + 1 + Math.floor(next() * 49)) % 50;
+    layer.lines.push(line(`l${String(i).padStart(3, "0")}`, `c${source}`, `c${target}`));
+  }
+  return layer;
+}
+
+const SEEDS = Array.from({ length: 20 }, (_, seed) => seed);
+
+/** Parents above the middle of their children, one row to a level. */
+function tidyTree(branches: number, depth: number): Layer {
+  const layer: Layer = { cards: new Map(), lines: [] };
+  let leaves = 0;
+  const place = (id: string, level: number): number => {
+    let x: number;
+    if (level === depth) x = leaves++ * 208;
+    else {
+      const children = Array.from({ length: branches }, (_, i) => {
+        const child = `${id}.${i}`;
+        layer.lines.push(line(child, id, child));
+        return place(child, level + 1);
+      });
+      x = (children[0]! + children.at(-1)!) / 2;
+    }
+    layer.cards.set(id, card(x, level * 160));
+    return x;
+  };
+  place("root", 0);
+  return layer;
+}
+
+const covers = (box: Rect, { x, y }: Point, by: number) =>
+  x > box.x - by && x < box.x + box.width + by && y > box.y - by && y < box.y + box.height + by;
+
+/** The points of the drawn parts of every line, with the card it may not be near to there. */
+function drawnOverCards({ cards, lines }: Layer, routes: ReadonlyMap<string, Route>): string[] {
+  const offsets = fanOut(lines);
+  const found: string[] = [];
+  for (const { id, sourceId, targetId } of lines) {
+    const route = routes.get(id)!;
+    const path = edgePath(cards.get(sourceId)!, cards.get(targetId)!, offsets.get(id)!, false, route.bend);
+    for (let step = 0; step <= 400; step++) {
+      const t = step / 400;
+      if (route.gaps.some(([a, b]: Span) => t >= a && t <= b)) continue;
+      for (const [other, box] of cards) {
+        if (other !== sourceId && other !== targetId && covers(box, path.at(t), 8)) found.push(`${id} over ${other}`);
+      }
+    }
+  }
+  return found;
+}
+
+const gapped = (layer: Layer) =>
+  [...routeLines(layer.lines, layer.cards).values()].filter(({ gaps }) => gaps.length > 0).length;
+
+/** How many lines would have a gap if none were bent: those that come within 9 px of a card they do not join. */
+function gappedIfStraight({ cards, lines }: Layer): number {
+  const offsets = fanOut(lines);
+  return lines.filter(({ id, sourceId, targetId }) => {
+    const path = edgePath(cards.get(sourceId)!, cards.get(targetId)!, offsets.get(id)!);
+    return Array.from({ length: 401 }, (_, i) => path.at(i / 400)).some((point) =>
+      [...cards].some(([other, box]) => other !== sourceId && other !== targetId && covers(box, point, 9)),
+    );
+  }).length;
+}
+
+/** Cards anywhere, over one another too, and connections between them, some between the same two. */
+const anyLayer = fc
+  .record({
+    places: fc.array(fc.tuple(fc.integer({ min: 0, max: 900 }), fc.integer({ min: 0, max: 600 })), { minLength: 2, maxLength: 14 }),
+    ends: fc.array(fc.tuple(fc.nat(13), fc.nat(13)), { minLength: 1, maxLength: 20 }),
+  })
+  .map(({ places, ends }): Layer => {
+    const cards = new Map(places.map(([x, y], i) => [`c${i}`, card(x, y)]));
+    const lines = ends.flatMap(([a, b], i) =>
+      a % places.length === b % places.length ? [] : [line(`l${i}`, `c${a % places.length}`, `c${b % places.length}`)],
+    );
+    return { cards, lines };
+  });
+
+describe("routes of lines", () => {
+  it("bend a line round a card in its way, when a gentle bend is enough", () => {
+    const cards = new Map([["a", card(0, 0)], ["b", card(640, 0)], ["in", card(320, 16)]]);
+
+    const route = routeLines([line("1", "a", "b")], cards).get("1")!;
+
+    expect(route.gaps).toEqual([]);
+    // Upwards, which takes less, in steps of 12.
+    expect(Math.abs(route.bend)).toBeGreaterThan(0);
+    expect(Math.abs(route.bend) % 12).toBe(0);
+    expect(drawnOverCards({ cards, lines: [line("1", "a", "b")] }, new Map([["1", route]]))).toEqual([]);
+  });
+
+  it("leave a line straight, with a gap on both sides of a card it cannot go round", () => {
+    const cards = new Map([["a", card(0, 0)], ["b", card(640, 0)], ["in", { x: 320, y: -300, width: 184, height: 600 }]]);
+
+    const route = routeLines([line("1", "a", "b")], cards).get("1")!;
+    const path = edgePath(cards.get("a")!, cards.get("b")!, 0);
+
+    expect(route.bend).toBe(0);
+    expect(route.gaps).toHaveLength(1);
+    const [[from, to]] = route.gaps as [Span];
+    expect(path.at(from).x).toBeCloseTo(320 - 9, 3);
+    expect(path.at(to).x).toBeCloseTo(504 + 9, 3);
+  });
+
+  it("leave a line with nothing in its way as it was", () => {
+    const cards = new Map([["a", card(0, 0)], ["b", card(640, 0)], ["off", card(320, 200)]]);
+
+    expect(routeLines([line("1", "a", "b")], cards).get("1")).toEqual({ bend: 0, gaps: [] });
+  });
+
+  it("bend the lines between the same two cards together, so that they stay apart", () => {
+    const cards = new Map([["a", card(0, 0)], ["b", card(960, 0)], ["in", card(480, 16)]]);
+    const lines = [line("1", "a", "b"), line("2", "b", "a"), line("3", "a", "b")];
+
+    const routes = routeLines(lines, cards);
+    const offsets = fanOut(lines);
+    const middles = lines.map(
+      ({ id, sourceId, targetId }) =>
+        edgePath(cards.get(sourceId)!, cards.get(targetId)!, offsets.get(id)!, false, routes.get(id)!.bend).labelY,
+    );
+    middles.sort((a, b) => a - b);
+
+    expect(middles[1]! - middles[0]!).toBeGreaterThanOrEqual(FAN - 1);
+    expect(middles[2]! - middles[1]!).toBeGreaterThanOrEqual(FAN - 1);
+    expect(drawnOverCards({ cards, lines }, routes)).toEqual([]);
+  });
+
+  it("work out only the lines asked for", () => {
+    const { cards, lines } = randomLayer(1, LOOSE);
+
+    const routes = routeLines(lines, cards, new Set(["l000", "l001"]));
+
+    expect([...routes.keys()].sort()).toEqual(["l000", "l001"]);
+    const all = routeLines(lines, cards);
+    expect(routes.get("l000")).toEqual(all.get("l000"));
+  });
+
+  it.each([
+    ["loose", LOOSE],
+    ["tight", TIGHT],
+    ["tight and half empty", { across: 256, down: 128, columns: 10, places: 100 }],
+  ])("never draw a part of a line within 8 px of a card it does not touch, in a %s layer", (_, spacing) => {
+    for (const seed of SEEDS.slice(0, 8)) {
+      const layer = randomLayer(seed, spacing);
+      expect(drawnOverCards(layer, routeLines(layer.lines, layer.cards))).toEqual([]);
+    }
+  });
+
+  it("do not depend on the order of lines or cards, and are the same each time", async () => {
+    await fc.assert(
+      fc.property(anyLayer, fc.integer(), (layer, seed) => {
+        const next = random(seed);
+        const shuffled = <T>(all: readonly T[]) => all.map((item) => [next(), item] as const).sort((a, b) => a[0] - b[0]).map(([, item]) => item);
+        const first = routeLines(layer.lines, layer.cards);
+        const again = routeLines(shuffled(layer.lines), new Map(shuffled([...layer.cards])));
+        expect([...again].sort()).toEqual([...first].sort());
+      }),
+    );
+  });
+
+  it("have gaps only of straight lines, in order and within the line, and bends no larger than allowed", async () => {
+    await fc.assert(
+      fc.property(anyLayer, ({ cards, lines }) => {
+        for (const [id, { bend, gaps }] of routeLines(lines, cards)) {
+          const { sourceId, targetId } = lines.find((each) => each.id === id)!;
+          const { chord } = edgePath(cards.get(sourceId)!, cards.get(targetId)!, 0);
+          expect(Math.abs(bend)).toBeLessThanOrEqual(Math.min(240, Math.hypot(chord.x, chord.y) / 3) + 1e-9);
+          if (gaps.length > 0) expect(bend).toBe(0);
+          gaps.forEach(([from, to], i) => {
+            expect(from).toBeGreaterThanOrEqual(i === 0 ? 0 : gaps[i - 1]![1]);
+            expect(to).toBeGreaterThan(from);
+            expect(to).toBeLessThanOrEqual(1);
+          });
+        }
+      }),
+    );
+  });
+
+  it.each([
+    [2, 4],
+    [3, 3],
+    [4, 2],
+    [6, 2],
+  ])("leave no gaps in a tidy tree of %i branches, %i deep", (branches, depth) => {
+    const layer = tidyTree(branches, depth);
+
+    expect(gapped(layer)).toBe(0);
+  });
+
+  it("leave at most 30 in 100 lines under a card, on average, in loose layers of 50 cards and 100 connections", () => {
+    const counts = SEEDS.map((seed) => gapped(randomLayer(seed, LOOSE)));
+    const mean = counts.reduce((sum, count) => sum + count, 0) / SEEDS.length;
+
+    expect(mean, `lines with a gap in each layer: ${counts.join(", ")}`).toBeLessThanOrEqual(30);
+  });
+
+  it.each([
+    ["loose", LOOSE],
+    ["tight", TIGHT],
+  ])("pass under fewer cards than straight lines would in %s layers", (_, spacing) => {
+    let [routed, straight] = [0, 0];
+    for (const seed of SEEDS) {
+      const layer = randomLayer(seed, spacing);
+      routed += gapped(layer);
+      straight += gappedIfStraight(layer);
+    }
+
+    expect(routed, `${routed} routed, ${straight} straight`).toBeLessThan(straight);
+  });
+});
+
+describe("the router", () => {
+  const cards = () => new Map([["a", card(0, 0)], ["b", card(640, 0)], ["c", card(0, 1000)], ["d", card(640, 1000)], ["in", card(320, 16)]]);
+  const lines = [line("1", "a", "b"), line("2", "c", "d")];
+
+  it("gives the same answer while nothing changes, and keeps the route of a line nothing came near", () => {
+    const router = new Router();
+    const first = router.update(lines, cards(), ALL);
+
+    expect(router.update(lines, cards(), ALL)).toBe(first);
+
+    const moved = cards().set("in", card(320, 1016));
+    const after = router.update(lines, moved, ALL);
+    expect(after.get("1")).toEqual({ bend: 0, gaps: [] });
+    expect(after.get("2")!.bend).not.toBe(0);
+    expect(after).not.toBe(first);
+    expect(router.update(lines, moved.set("a", card(0, 0)), ALL)).toBe(after);
+  });
+
+  it("after cards have moved, comes to what working it all out anew would", async () => {
+    const place = fc.tuple(fc.integer({ min: 0, max: 1800 }), fc.integer({ min: 0, max: 1200 }));
+    await fc.assert(
+      fc.property(anyLayer, fc.array(fc.tuple(fc.nat(13), place), { maxLength: 8 }), (layer, moves) => {
+        const router = new Router();
+        let cards = layer.cards;
+        router.update(layer.lines, cards, ALL);
+        for (const [which, [x, y]] of moves) {
+          cards = new Map(cards).set(`c${which % cards.size}`, card(x, y));
+          const after = router.update(layer.lines, cards, ALL);
+          const anew = new Router().update(layer.lines, cards, ALL);
+          expect([...after].sort()).toEqual([...anew].sort());
+        }
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it("works out only the lines in view, and keeps those worked out before", () => {
+    const router = new Router();
+
+    const near = router.update(lines, cards(), { x: 0, y: -100, width: 100, height: 100 });
+    expect([...near.keys()]).toEqual(["1"]);
+
+    const both = router.update(lines, cards(), { x: 0, y: 1000, width: 100, height: 100 });
+    expect([...both.keys()].sort()).toEqual(["1", "2"]);
+    expect(both.get("1")).toBe(near.get("1"));
+  });
+
+  it("leaves the lines of held cards out, and the rest as they were", () => {
+    const router = new Router();
+    const first = router.update(lines, cards(), ALL);
+
+    const held = router.update(lines, cards(), ALL, new Set(["a"]));
+
+    expect([...held.keys()]).toEqual(["2"]);
+    expect(held.get("2")).toBe(first.get("2"));
+    expect(router.update(lines, cards(), ALL).get("1")).toEqual(first.get("1"));
+  });
+
+  it("tells apart a line that has moved to other cards", () => {
+    const router = new Router();
+    router.update(lines, cards(), ALL);
+
+    const after = router.update([line("1", "c", "d"), lines[1]!], cards().set("in", card(320, 1016)), ALL);
+
+    expect(after.get("1")!.bend).not.toBe(0);
+  });
+});
