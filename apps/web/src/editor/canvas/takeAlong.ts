@@ -8,7 +8,8 @@ import type { Point } from "../actions.ts";
  * @param moving Where the cards of the drag are, added to here.
  * @param moved Where React Flow says cards are now.
  * @param drag The card to measure by, which React Flow is kept holding, and where each card was when the drag began.
- * @param selected What goes along when the lead is one of them; else the lead goes alone.
+ * @param selected What goes along with the lead. The lead goes whether it is among them or not: React Flow lets go of
+ * a selected card as a drag of it starts with Cmd or Ctrl held, and drags it still.
  */
 export function takeAlong(
   moving: Map<string, Point>,
@@ -20,7 +21,7 @@ export function takeAlong(
   const start = from.get(lead);
   if (!to || !start) return;
   const [dx, dy] = [to.x - start.x, to.y - start.y];
-  for (const id of selected.has(lead) ? selected : [lead]) {
+  for (const id of new Set([...selected, lead])) {
     const was = from.get(id);
     if (was) moving.set(id, { x: was.x + dx, y: was.y + dy });
   }

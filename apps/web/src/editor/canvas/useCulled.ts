@@ -47,8 +47,8 @@ function rememberingLast<A, R>(work: (asked: A) => R): (asked: A) => R {
 
 /**
  * The cards and lines to give React Flow: of a large layer those in view, the card or line with the keyboard, the card
- * being named, the one a drag is measured by, and bare ends for the other cards that those lines join. What is selected is not drawn for being so, as
- * that can be everything.
+ * being named, the one a drag is measured by, and bare ends for the other cards that those lines join. What is selected
+ * is not drawn for being so, as that can be everything.
  */
 export function useCulled(
   nodes: CardNode[],

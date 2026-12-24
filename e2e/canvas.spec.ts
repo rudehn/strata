@@ -424,6 +424,36 @@ test.describe("selecting several", () => {
     expect((await seed.read(id)).revision).toBe(2);
   });
 
+  test("a selected card dragged with Cmd or Ctrl held takes the rest along", async ({ page, seed }) => {
+    const id = await open(page, seed);
+    await node(page, "Web").click();
+    await node(page, "API").click({ modifiers: ["Shift"] });
+
+    const from = await middle(node(page, "Web"));
+    await page.keyboard.down("ControlOrMeta");
+    await drag(page, from, { x: from.x, y: from.y + 80 });
+    await page.keyboard.up("ControlOrMeta");
+
+    await reload(page);
+    const [a, b] = [await at(seed, id, WEB), await at(seed, id, API)];
+    expect(a.y).toBeGreaterThan(0);
+    expect(b.y).toBe(a.y);
+    expect((await seed.read(id)).revision).toBe(2);
+  });
+
+  test("a card that is not selected is dragged alone", async ({ page, seed }) => {
+    const id = await open(page, seed);
+    await node(page, "Web").click();
+    await node(page, "API").click({ modifiers: ["Shift"] });
+
+    const from = await middle(node(page, "Ledger"));
+    await drag(page, from, { x: from.x, y: from.y + 80 });
+
+    await reload(page);
+    expect((await at(seed, id, LEDGER)).y).toBeGreaterThan(240);
+    expect([(await at(seed, id, WEB)).y, (await at(seed, id, API)).y]).toEqual([0, 0]);
+  });
+
   test("Shift-click adds to the selection and takes away from it", async ({ page, seed }) => {
     await open(page, seed);
 

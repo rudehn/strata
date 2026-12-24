@@ -30,10 +30,18 @@ describe("a drag", () => {
     expect(stale).toEqual({ a: { x: 640, y: 0 }, b: { x: 960, y: 8 }, far: { x: 7040, y: 0 } });
   });
 
-  it("is of the lead alone when that is not selected", () => {
+  it("takes the lead and what is selected, though the lead is not among them", () => {
     const moving = new Map<string, { x: number; y: number }>();
 
     takeAlong(moving, [["a", { x: 8, y: 0 }]], drag, new Set(["b"]));
+
+    expect([...moving.keys()].sort()).toEqual(["a", "b"]);
+  });
+
+  it("is of the lead alone when nothing is selected", () => {
+    const moving = new Map<string, { x: number; y: number }>();
+
+    takeAlong(moving, [["a", { x: 8, y: 0 }]], drag, new Set());
 
     expect([...moving.keys()]).toEqual(["a"]);
   });
