@@ -11,11 +11,13 @@ let mouse = false;
 let x = 0;
 let y = 0;
 let lifted = -Infinity;
+let keyed = false;
 const waiting = new Set<() => void>();
 
 const down = () => mouse || pointers.size > 0;
 
 function pointerDown({ pointerId, pointerType, isPrimary, clientX, clientY }: PointerEvent): void {
+  keyed = false;
   // The first of its kind to touch: any other still counted has lifted without saying so.
   if (isPrimary) forget(pointerType);
   pointers.set(pointerId, pointerType);
@@ -64,6 +66,7 @@ const allGone = () =>
 // From the start, ahead of the canvas's own, which keep some of these to themselves. A finger lifts and only then
 // presses the mouse, so both kinds are watched.
 if (typeof window !== "undefined") {
+  window.addEventListener("keydown", () => (keyed = true), true);
   window.addEventListener("pointerdown", pointerDown, true);
   window.addEventListener("mousedown", mouseDown, true);
   window.addEventListener("pointerup", pointerGone, true);
@@ -89,6 +92,9 @@ if (typeof window !== "undefined") {
 }
 
 export const isPressed = () => down();
+
+/** Whether the last thing pressed was a key, so that what comes of it is to take the keyboard. */
+export const byKeyboard = () => keyed;
 
 /** Where the press was that is down now or has only just lifted. */
 export const lastPress = () => (down() || performance.now() - lifted < JUST ? { x, y } : undefined);

@@ -1,7 +1,7 @@
 // What is selected, to read and edit: a node, a connection, a number of things, or the model itself.
 import { Button, SidePanel } from "@rudehn/ui";
-import { connectionsFromInside, modelSchema, operationSchema } from "@strata/core";
-import type { Graph, GraphEdge, GraphNode, LayerId, PropertyPatch } from "@strata/core";
+import { connectionsFromInside, isMore, modelSchema, operationSchema } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, LayerId, MoreId, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { ArrowLeft, ArrowRight, Copy, CornerLeftUp, FolderInput, RefreshCw, SquareArrowOutDownRight, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -26,16 +26,25 @@ import type { PropertyKind } from "./PropertyValueInput.tsx";
 import type { Parsed } from "./useDraft.ts";
 import { reveal, usePanelOpen } from "./usePanelPlacement.ts";
 
-type Subject = { kind: "node" | "edge"; id: string } | { kind: "several" } | { kind: "model" };
+type Subject =
+  | { kind: "node" | "edge"; id: string }
+  | { kind: "several" }
+  | { kind: "model" }
+  | { kind: "more"; id: MoreId }
+  | { kind: "own"; id: "own" };
 
-const TITLES = { node: "Node", edge: "Connection", several: "Selection", model: "Model" };
+const TITLES = { node: "Node", edge: "Connection", several: "Selection", model: "Model", own: "Not shown here" };
 
-/** With nothing selected, asking for details gets those of the open node, or of the model at the top. */
-function subjectOf({ nodes, edges }: Selection, details: boolean, layer: LayerId): Subject | null {
+/**
+ * With nothing selected: what was asked to be listed, or else, if details were asked for, those of the open node, or of
+ * the model at the top.
+ */
+function subjectOf({ nodes, edges }: Selection, listing: MoreId | "own" | null, details: boolean, layer: LayerId): Subject | null {
   const total = nodes.size + edges.size;
   if (total > 1) return { kind: "several" };
   for (const id of nodes) return { kind: "node", id };
   for (const id of edges) return { kind: "edge", id };
+  if (listing) return listing === "own" ? { kind: "own", id: listing } : { kind: "more", id: listing };
   if (!details) return null;
   return layer === null ? { kind: "model" } : { kind: "node", id: layer };
 }
@@ -88,18 +97,21 @@ interface GoProps {
   icon: LucideIcon;
   label: string;
   onClick: () => void;
+  /** The one of a list that was gone to. */
+  current?: boolean;
   children: ReactNode;
 }
 
 /** A row that leads to what it names. */
-function Go({ icon: Icon, label, onClick, children }: GoProps) {
+function Go({ icon: Icon, label, onClick, current, children }: GoProps) {
   return (
     <button
       type="button"
       data-row
       aria-label={label}
+      aria-current={current || undefined}
       onClick={onClick}
-      className="-mx-2 flex min-h-9 scroll-my-1 w-[calc(100%+1rem)] cursor-pointer items-start gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-secondary-hover focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
+      className="aria-current:bg-accent aria-current:text-accent-foreground -mx-2 flex min-h-9 scroll-my-1 w-[calc(100%+1rem)] cursor-pointer items-start gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-secondary-hover focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
     >
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <span className="flex min-w-0 flex-col wrap-anywhere">{children}</span>
@@ -194,16 +206,22 @@ interface ConnectionRowProps {
   icon: LucideIcon;
   /** Where one of the ends is, such as "in Rack", if that is to be said. */
   where?: { id: string; text: string };
+  current?: boolean;
 }
 
 /** A connection, named by both its ends, which choosing goes to. */
-function ConnectionRow({ edge, source, target, icon, where }: ConnectionRowProps) {
+function ConnectionRow({ edge, source, target, icon, where, current }: ConnectionRowProps) {
   const commands = useCommands();
   const end = (node: GraphNode, after = "") =>
     where?.id === node.id ? `${nameOf(node)}, ${where.text}${after}` : nameOf(node);
   const ends = `From ${end(source, ",")} to ${end(target)}`;
   return (
-    <Go icon={icon} label={edge.name ? `${ends}: ${edge.name}` : ends} onClick={() => commands.showEdge(edge.id)}>
+    <Go
+      icon={icon}
+      label={edge.name ? `${ends}: ${edge.name}` : ends}
+      current={current}
+      onClick={() => commands.showEdge(edge.id)}
+    >
       <span>
         {nameOf(source)} to {nameOf(target)}{" "}
       </span>
@@ -213,15 +231,40 @@ function ConnectionRow({ edge, source, target, icon, where }: ConnectionRowProps
   );
 }
 
-/** How many of those from inside are listed before all are asked for. */
+/** How many connections of a long list are shown before all are asked for. */
 const LISTED = 50;
+
+/** A list of connections that may be very long, of which the first are shown until all are asked for. */
+function LongList({ label, rows }: { label: string; rows: readonly { key: string; row: ReactNode }[] }) {
+  const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+
+  function showAll(): void {
+    // The button goes, so the keyboard goes on to the first of what it brought.
+    flushSync(() => setAll(true));
+    list.current?.querySelectorAll("button")[LISTED]?.focus();
+  }
+
+  return (
+    <>
+      <ul ref={list} aria-label={label}>
+        {(all ? rows : rows.slice(0, LISTED)).map(({ key, row }) => (
+          <li key={key}>{row}</li>
+        ))}
+      </ul>
+      {!all && rows.length > LISTED && (
+        <Button variant="outline" className="self-start" data-row onClick={showAll}>
+          Show all {rows.length}
+        </Button>
+      )}
+    </>
+  );
+}
 
 /** The connections drawn on a node's card that are not its own but belong to something inside it. */
 function FromInside({ store, id }: { store: StoreApi<EditorState>; id: string }) {
   const nodes = useStore(store, (state) => state.graph.nodes);
   const edges = useStore(store, (state) => state.graph.edges);
-  const [all, setAll] = useState(false);
-  const list = useRef<HTMLUListElement>(null);
   const found = useMemo(
     () =>
       connectionsFromInside({ nodes, edges }, id)
@@ -243,20 +286,16 @@ function FromInside({ store, id }: { store: StoreApi<EditorState>; id: string })
   if (found.length === 0) return null;
   const way = wayTo({ nodes }, id);
 
-  function showAll(): void {
-    // The button goes, so the keyboard goes on to the first of what it brought.
-    flushSync(() => setAll(true));
-    list.current?.querySelectorAll("button")[LISTED]?.focus();
-  }
-
   return (
     <section className="mt-2 flex flex-col gap-1">
       <Heading>From inside</Heading>
-      <ul ref={list} aria-label="From inside">
-        {(all ? found : found.slice(0, LISTED)).map(({ edge, inside, outside, out }) => {
+      <LongList
+        label="From inside"
+        rows={found.map(({ edge, inside, outside, out }) => {
           const below = way(inside.parentId);
-          return (
-            <li key={edge.id}>
+          return {
+            key: edge.id,
+            row: (
               <ConnectionRow
                 edge={edge}
                 source={out ? inside : outside}
@@ -264,16 +303,79 @@ function FromInside({ store, id }: { store: StoreApi<EditorState>; id: string })
                 icon={out ? ArrowRight : ArrowLeft}
                 where={below ? { id: inside.id, text: `in ${below}` } : undefined}
               />
-            </li>
-          );
+            ),
+          };
         })}
-      </ul>
-      {!all && found.length > LISTED && (
-        <Button variant="outline" className="self-start" data-row onClick={showAll}>
-          Show all {found.length}
-        </Button>
-      )}
+      />
     </section>
+  );
+}
+
+/**
+ * Connections that lead out of or into a set of nodes, as rows: those leading in first, then by the node outside the
+ * set, the other one, and the connection's name.
+ */
+function rowsFrom(graph: Graph, edges: readonly GraphEdge[], of: ReadonlySet<string>) {
+  return edges
+    .map((edge) => {
+      const out = of.has(edge.sourceId);
+      const source = graph.nodes.get(edge.sourceId)!;
+      const target = graph.nodes.get(edge.targetId)!;
+      return { edge, source, target, out, near: out ? source : target, far: out ? target : source };
+    })
+    .sort(
+      (a, b) =>
+        Number(a.out) - Number(b.out) ||
+        compareNames(nameOf(a.near), nameOf(b.near)) ||
+        compareNames(nameOf(a.far), nameOf(b.far)) ||
+        compareNames(a.edge.name, b.edge.name),
+    )
+    .map(({ edge, source, target, out }) => ({
+      key: edge.id,
+      row: <ConnectionRow edge={edge} source={source} target={target} icon={out ? ArrowRight : ArrowLeft} />,
+    }));
+}
+
+/** What a "more" card stands for: the connections drawn to it, each of which can be gone to. */
+function More({ store, id }: { store: StoreApi<EditorState>; id: MoreId }) {
+  const graph = useStore(store, (state) => state.graph);
+  const { layer, hidden } = useEditor();
+  const types = useStore(hidden, (state) => state.types);
+  const view = viewOf(graph, layer, types);
+  const card = view.more.find((each) => each.id === id);
+  if (!card) return null;
+  const behind = new Set(card.nodes.map((node) => node.id));
+  const edges = view.lines.filter((line) => line.sourceId === id || line.targetId === id).flatMap((line) => line.edges);
+  // Which end of each is behind the card: it may be deep inside one of its nodes.
+  const ends = new Set(
+    view.lines.flatMap((line) => {
+      if (line.sourceId === id) return line.edges.map((edge) => edge.sourceId);
+      return line.targetId === id ? line.edges.map((edge) => edge.targetId) : [];
+    }),
+  );
+  return (
+    <>
+      <p className="text-sm">
+        {behind.size} nodes outside this layer, with {count(edges.length, "connection")} to what is in it.
+      </p>
+      <LongList label="Connections" rows={rowsFrom(graph, edges, ends)} />
+    </>
+  );
+}
+
+/** The open node's own connections to what is outside it, which belong to the layer above. */
+function Own({ store }: { store: StoreApi<EditorState> }) {
+  const graph = useStore(store, (state) => state.graph);
+  const { layer, hidden } = useEditor();
+  const types = useStore(hidden, (state) => state.types);
+  const { own } = viewOf(graph, layer, types);
+  const open = layer === null ? undefined : graph.nodes.get(layer);
+  if (!open) return null;
+  return (
+    <>
+      <p className="text-sm wrap-anywhere">Connections of {nameOf(open)} itself, which belong to the layer above.</p>
+      <LongList label="Connections" rows={rowsFrom(graph, own, new Set([open.id]))} />
+    </>
   );
 }
 
@@ -407,24 +509,48 @@ function ModelDetails({ store }: { store: StoreApi<EditorState> }) {
 function Selected({ store }: { store: StoreApi<EditorState> }) {
   const graph = useStore(store, (state) => state.graph);
   const picked = useStore(store, (state) => state.selection.edges);
+  const { ui } = useEditor();
+  const sought = useStore(ui, (state) => (state.sought?.among === picked ? state.sought : null));
+  const list = useRef<HTMLUListElement>(null);
+
+  // In view among however many there are, with the keyboard if that is what led here.
+  useEffect(() => {
+    if (!sought) return;
+    let frame = 0;
+    // Once the panel is in place, and whatever was closing has given the focus back.
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const row = list.current?.querySelector<HTMLElement>("[aria-current]");
+        row?.scrollIntoView({ block: "nearest" });
+        if (sought.focus) row?.focus({ preventScroll: true });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [sought]);
+
   return (
-    <ul aria-label="Selected connections">
+    <ul ref={list} aria-label="Selected connections">
       {[...graph.edges.values()]
         .filter(({ id }) => picked.has(id))
-        .map((edge) => {
-          const source = graph.nodes.get(edge.sourceId)!;
-          const target = graph.nodes.get(edge.targetId)!;
-          return (
-            <li key={edge.id}>
-              <ConnectionRow
-                edge={edge}
-                source={source}
-                target={target}
-                icon={source === target ? RefreshCw : ArrowRight}
-              />
-            </li>
-          );
-        })}
+        .map((edge) => ({ edge, source: graph.nodes.get(edge.sourceId)!, target: graph.nodes.get(edge.targetId)! }))
+        // By their names, as a list of many is read.
+        .sort(
+          (a, b) =>
+            compareNames(nameOf(a.source), nameOf(b.source)) ||
+            compareNames(nameOf(a.target), nameOf(b.target)) ||
+            compareNames(a.edge.name, b.edge.name),
+        )
+        .map(({ edge, source, target }) => (
+          <li key={edge.id}>
+            <ConnectionRow
+              edge={edge}
+              source={source}
+              target={target}
+              icon={source === target ? RefreshCw : ArrowRight}
+              current={sought?.edge === edge.id}
+            />
+          </li>
+        ))}
     </ul>
   );
 }
@@ -436,10 +562,11 @@ function useLineSelected(store: StoreApi<EditorState>) {
   const picked = useStore(store, (state) => state.selection);
   const types = useStore(hidden, (state) => state.types);
   if (picked.nodes.size > 0) return undefined;
-  const line = viewOf(graph, layer, types).lines.find(
+  const view = viewOf(graph, layer, types);
+  const line = view.lines.find(
     ({ edges }) => edges.length === picked.edges.size && edges.every(({ id }) => picked.edges.has(id)),
   );
-  return line && lineWords(graph, line).whole;
+  return line && lineWords(graph, line, view.more).whole;
 }
 
 function Several({ store }: { store: StoreApi<EditorState> }) {
@@ -493,22 +620,33 @@ function Content({ children }: { children: ReactNode }) {
 }
 
 export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
-  const { ui, layer } = useEditor();
+  const { ui, layer, hidden } = useEditor();
   const flow = useReactFlow();
   const selection = useStore(store, (state) => state.selection);
   const details = useStore(ui, (state) => state.details);
-  const subject = subjectOf(selection, details, layer);
+  const listing = useStore(ui, (state) => state.listing);
+  const types = useStore(hidden, (state) => state.types);
+  // How many the "more" card being listed stands for, if there still is one. A number, so that the panel is not drawn
+  // again for every change to the model.
+  const behind = useStore(store, (state) =>
+    listing && isMore(listing) ? viewOf(state.graph, layer, types).more.find(({ id }) => id === listing)?.nodes.length : 0,
+  );
+  const subject = subjectOf(selection, behind === undefined ? null : listing, details, layer);
   const nothingSelected = selection.nodes.size + selection.edges.size === 0;
   const entering = useStore(ui, (state) => state.entering);
   const open = usePanelOpen(subject !== null, entering);
   const kind = subject?.kind;
   const id = subject && "id" in subject ? subject.id : undefined;
   const node = subject?.kind === "node" ? subject.id : undefined;
+  // The card on the canvas that the panel is about.
+  const shownCard = subject?.kind === "more" ? subject.id : node;
 
-  // Asked for with nothing selected, the model's own details do not come back after something else has been.
+  // Asked for with nothing selected, neither the model's own details nor a list comes back after something else has
+  // been, and a list of a card that has gone does not come back with another.
   useEffect(() => {
-    if (details && selection.nodes.size + selection.edges.size > 0) ui.setState({ details: false });
-  }, [ui, details, selection]);
+    if ((details || listing) && selection.nodes.size + selection.edges.size > 0) ui.setState({ details: false, listing: null });
+    else if (behind === undefined) ui.setState({ listing: null });
+  }, [ui, details, listing, behind, selection]);
 
   useEffect(() => {
     if (!open || !entering) return;
@@ -521,22 +659,24 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   }, [ui, open, entering, kind]);
 
   useLayoutEffect(() => {
-    if (!open || node === undefined) return;
+    if (!open || shownCard === undefined) return;
     // Once the canvas has taken its new size.
-    const frame = requestAnimationFrame(() => reveal(flow, node));
+    const frame = requestAnimationFrame(() => reveal(flow, shownCard));
     return () => cancelAnimationFrame(frame);
-  }, [open, node, flow]);
+  }, [open, shownCard, flow]);
 
   /** Leaves the panel for what it is about on the canvas. */
   function back(): void {
     if (subject?.kind === "edge") {
       document.querySelector<HTMLElement>(`.react-flow__edge[data-id="${subject.id}"]`)?.focus({ preventScroll: true });
-    } else focusNode(node ?? selection.nodes.values().next().value);
+    } else if (subject?.kind === "own") {
+      document.querySelector<HTMLElement>("[data-own-note]")?.focus({ preventScroll: true });
+    } else focusNode(shownCard ?? selection.nodes.values().next().value);
   }
 
   function close(): void {
     back();
-    if (nothingSelected) ui.setState({ details: false });
+    if (nothingSelected) ui.setState({ details: false, listing: null });
     else store.getState().select({ nodes: new Set(), edges: new Set() });
   }
 
@@ -555,7 +695,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   return (
     <SidePanel
       open={open}
-      title={TITLES[subject.kind]}
+      title={subject.kind === "more" ? `${behind} more` : TITLES[subject.kind]}
       onClose={close}
       onKeyDown={onKeyDown}
       data-no-letters
@@ -567,6 +707,8 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
         {subject.kind === "edge" && <EdgeDetails store={store} id={subject.id} />}
         {subject.kind === "several" && <Several store={store} />}
         {subject.kind === "model" && <ModelDetails store={store} />}
+        {subject.kind === "more" && <More store={store} id={subject.id} />}
+        {subject.kind === "own" && <Own store={store} />}
       </Content>
     </SidePanel>
   );

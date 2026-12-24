@@ -99,7 +99,7 @@ function expectation({ graph, layer, hidden }: Case) {
 const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
 
 /** A view without the order of anything in it. */
-const unordered = ({ nodes, standIns, lines, inside }: LayerView) => ({
+const unordered = ({ nodes, standIns, lines, inside }: Pick<LayerView, "nodes" | "standIns" | "lines" | "inside">) => ({
   nodes: [...nodes].sort(byId),
   standIns: [...standIns].sort(byId),
   lines: lines.map((line) => ({ ...line, edges: [...line.edges].sort(byId) })).sort(byId),
@@ -170,6 +170,82 @@ describe("layerView, for any nested graph", SLOW, () => {
         expect(unordered(actual(again))).toEqual(unordered(actual(given)));
       }),
       { numRuns: 1000 },
+    );
+  });
+});
+
+// Node 0 is open, with three nodes inside it, and up to 40 others are outside.
+const crowds = fc
+  .record({
+    outside: fc.integer({ min: 0, max: 40 }),
+    ends: fc.array(
+      fc.record({ a: fc.nat(3), b: fc.nat(39), out: fc.boolean(), type: fc.constantFrom(...TYPES) }),
+      { maxLength: 120, size: "max" },
+    ),
+    hidden: fc.subarray(TYPES),
+  })
+  .map(({ outside, ends, hidden }) => {
+    const nodes = [
+      node(0),
+      ...[1, 2, 3].map((n) => node(n, { parentId: id(0) })),
+      ...Array.from({ length: outside }, (_, i) => node(100 + i, { name: `Node ${i % 7}` })),
+    ];
+    const edges = ends.map(({ a, b, out, type }, i) => {
+      // One of those inside, or the open node itself, and one outside, or else the open node.
+      const other = outside === 0 ? 0 : 100 + (b % outside);
+      const [source, target] = out ? [a, other] : [other, a];
+      return edge(1000 + i, source, target, { type });
+    });
+    const graph: Graph = {
+      name: "Shop",
+      description: "",
+      nodes: new Map(nodes.map((each) => [each.id, each])),
+      edges: new Map(edges.map((each) => [each.id, each])),
+    };
+    return { graph, layer: id(0), hidden: new Set(hidden) };
+  });
+
+describe("layerView, for any crowd outside a layer", SLOW, () => {
+  it("draws every connection it drew before folding in exactly one line, and says what it leaves out", async () => {
+    await fc.assert(
+      fc.property(crowds, (given) => {
+        const view = actual(given);
+        const shown = [...given.graph.edges.values()].filter((edge) => !given.hidden.has(edge.type));
+        const ofOpen = (end: string) => end === given.layer;
+        const inside = (end: string) => given.graph.nodes.get(end)!.parentId === given.layer;
+        const drawn = shown.filter(({ sourceId, targetId }) => inside(sourceId) || inside(targetId));
+        const own = shown.filter(
+          ({ sourceId, targetId }) =>
+            ofOpen(sourceId) !== ofOpen(targetId) && !inside(sourceId) && !inside(targetId),
+        );
+
+        expect(view.lines.flatMap((line) => line.edges).sort(byId)).toEqual(drawn.sort(byId));
+        expect([...view.own].sort(byId)).toEqual(own.sort(byId));
+        const cards = [...view.standIns, ...view.more].map((card) => card.id);
+        expect([...view.sideOf.keys()].sort()).toEqual(cards.sort());
+        for (const side of ["left", "right"]) {
+          const there = [...view.sideOf.values()].filter((each) => each === side).length;
+          expect(there).toBeLessThanOrEqual(12);
+          const more = view.more.find((card) => card.id === `more:${side}`);
+          if (!more) continue;
+          expect(there).toBe(12);
+          expect(more.nodes.length).toBeGreaterThan(1);
+          expect(more.nodes.map((each) => each.id)).not.toContain(given.layer);
+        }
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it("folds the same whatever the order of the maps", async () => {
+    const reversed = <T>(map: ReadonlyMap<string, T>) => new Map([...map].reverse());
+    await fc.assert(
+      fc.property(crowds, (given) => {
+        const again = { ...given.graph, nodes: reversed(given.graph.nodes), edges: reversed(given.graph.edges) };
+
+        expect(layerView(again, given.layer, given.hidden).more).toEqual(actual(given).more);
+      }),
+      { numRuns: 500 },
     );
   });
 });

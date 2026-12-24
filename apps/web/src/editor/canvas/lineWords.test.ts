@@ -174,3 +174,39 @@ it("keeps right-to-left names from reordering what is around them", () => {
   const { graph, line } = lineOf([["lone", "deep", "אבג"]], nodes);
   expect(lineWords(graph, line)).toMatchObject({ main: "\u2068אבג\u2069", ends: "to \u2068שלום\u2069" });
 });
+
+describe("a line to the card for what is left out", () => {
+  // "Port 1" is deep in the rack; the card stands for the rack and the lone node.
+  const more = [{ id: "more:left" as const, nodes: [NODES[0]!, NODES[1]!] }];
+  const toOne = (from: string[], type = "") => {
+    const edges = from.map((sourceId, i): GraphEdge => ({
+      id: `${i}`, sourceId, targetId: "one", type, name: "", color: null, pattern: null, properties: {},
+    }));
+    const graph: Graph = {
+      name: "",
+      description: "",
+      nodes: new Map(NODES.map((each) => [each.id, each])),
+      edges: new Map(edges.map((each) => [each.id, each])),
+    };
+    return { graph, line: { id: "more:left>group", sourceId: "more:left", targetId: "group", edges } };
+  };
+
+  it("counts what it stands for as any line does, and calls the card by its number", () => {
+    const { graph, line } = toOne(["lone", "port1"], "a");
+
+    const { words, spoken } = lineText(graph, line, more);
+
+    expect(words.main).toBe("a ×2");
+    expect(words.ends).toBe("to One");
+    expect(spoken).toBe("Connections from 2 more to Group / One: a ×2");
+  });
+
+  it("names the one thing behind the card that all of it starts on, and where that is within what it stands for", () => {
+    const { graph, line } = toOne(["port1", "port1"]);
+
+    const { words } = lineText(graph, line, more);
+
+    expect(words.ends).toBe("Port 1 to One");
+    expect(words.whole.ends).toBe("Rack / Switch / Port 1 to Group / One");
+  });
+});

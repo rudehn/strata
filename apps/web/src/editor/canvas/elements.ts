@@ -1,6 +1,6 @@
 // The model as React Flow draws it.
 import { lineLook } from "@strata/core";
-import type { Graph, GraphEdge, GraphNode, LayerLine, LayerView, Look } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, LayerLine, LayerView, Look, MoreCard, MoreId } from "@strata/core";
 import { Position } from "@xyflow/react";
 import type { Edge, Node } from "@xyflow/react";
 import { nameOf } from "../actions.ts";
@@ -20,8 +20,8 @@ import { STAND_IN } from "./standIns.ts";
 // Far enough out to see all of a model at the size limit.
 export const MIN_ZOOM = 0.02;
 
-/** A node of the layer, or a stand-in for one outside it. */
-export type CardNode = Node<{ inside?: number }, "card" | "standIn" | "away">;
+/** A node of the layer, a stand-in for one outside it, or the card for those left out on one side. */
+export type CardNode = Node<{ inside?: number; count?: number }, "card" | "standIn" | "more" | "away">;
 export type LineData = Pick<LineText, "words" | "from" | "to"> & {
   offset: number;
   look: Look | "double";
@@ -63,10 +63,10 @@ function handlesOf({ width, height }: { width: number; height: number }) {
   });
 }
 
-const cards = new WeakMap<GraphNode, CardNode>();
+const cards = new WeakMap<GraphNode | MoreCard, CardNode>();
 
 interface Drawn {
-  type: "card" | "standIn";
+  type: "card" | "standIn" | "more";
   label: string;
   size: { width: number; height: number };
   position: Point;
@@ -76,12 +76,14 @@ interface Drawn {
   draggable: boolean;
   /** How many nodes are directly inside it, if any. */
   inside?: number;
+  /** How many nodes a "more" card stands for. */
+  count?: number;
 }
 
-/** The same object for a node that is drawn as before, so that React Flow leaves it alone. */
-function card(node: GraphNode, drawn: Drawn): CardNode {
-  const { type, label, size, position, selected, held, draggable, inside } = drawn;
-  const last = cards.get(node);
+/** The same object for a card that is drawn as before, so that React Flow leaves it alone. */
+function card(of: GraphNode | MoreCard, drawn: Drawn): CardNode {
+  const { type, label, size, position, selected, held, draggable, inside, count } = drawn;
+  const last = cards.get(of);
   if (
     last &&
     last.type === type &&
@@ -90,6 +92,7 @@ function card(node: GraphNode, drawn: Drawn): CardNode {
     last.dragging === held &&
     last.draggable === draggable &&
     last.data.inside === inside &&
+    last.data.count === count &&
     last.position.x === position.x &&
     last.position.y === position.y
   ) {
@@ -97,9 +100,9 @@ function card(node: GraphNode, drawn: Drawn): CardNode {
   }
   const { width, height } = size;
   const next: CardNode = {
-    id: node.id,
+    id: of.id,
     type,
-    data: { inside },
+    data: { inside, count },
     position,
     selected,
     dragging: held,
@@ -109,10 +112,10 @@ function card(node: GraphNode, drawn: Drawn): CardNode {
     measured: { width, height },
     handles: handlesOf(size),
     ariaLabel: label,
-    // A stand-in is not part of the selection, and React Flow would otherwise let the pointer through it.
-    ...(type === "standIn" && { selectable: false, style: { pointerEvents: "all" as const } }),
+    // What is outside is not part of the selection, and React Flow would otherwise let the pointer through it.
+    ...(type !== "card" && { selectable: false, style: { pointerEvents: "all" as const } }),
   };
-  cards.set(node, next);
+  cards.set(of, next);
   return next;
 }
 
@@ -123,7 +126,9 @@ const labelOf = (node: GraphNode, more: string | undefined) =>
 export interface CardState {
   selection: Selection;
   places: ReadonlyMap<string, Point>;
-  /** Where the stand-ins are. */
+  /** What the panel lists, if that is what is behind a "more" card. */
+  listing: MoreId | "own" | null;
+  /** Where the stand-ins and "more" cards are. */
   standIns: ReadonlyMap<string, Point>;
   /** The open node, which stand-ins are outside. */
   open: GraphNode | undefined;
@@ -135,18 +140,28 @@ export interface CardState {
 
 /** In reading order, which is the order Tab goes in: down, then across, by where each card is when nothing moves. */
 export function cardsOf(view: LayerView, state: CardState): CardNode[] {
-  const { selection, places, standIns, open, moving, naming, onlySelectedDrag } = state;
+  const { selection, places, standIns, open, moving, naming, onlySelectedDrag, listing } = state;
   const outside = `outside ${open ? nameOf(open) : "this node"}`;
+  const still = { held: false, draggable: false, size: STAND_IN };
+  const at = (id: string) => standIns.get(id) ?? { x: 0, y: 0 };
   return [
-    ...view.nodes.map((node) => ({ node, place: positionOf(node, places), standIn: false })),
-    ...view.standIns.map((node) => ({ node, place: standIns.get(node.id) ?? { x: 0, y: 0 }, standIn: true })),
+    ...view.nodes.map((node) => ({ id: node.id, place: positionOf(node, places), node })),
+    ...view.standIns.map((standIn) => ({ id: standIn.id, place: at(standIn.id), standIn })),
+    ...view.more.map((more) => ({ id: more.id, place: at(more.id), more })),
   ]
-    .sort((a, b) => a.place.y - b.place.y || a.place.x - b.place.x || (a.node.id < b.node.id ? -1 : 1))
-    .map(({ node, place, standIn }) => {
-      if (standIn) {
-        const still = { selected: false, held: false, draggable: false, size: STAND_IN };
-        return card(node, { ...still, type: "standIn", label: labelOf(node, node.id === open?.id ? "the open node" : outside), position: place });
+    .sort((a, b) => a.place.y - b.place.y || a.place.x - b.place.x || (a.id < b.id ? -1 : 1))
+    .map((item) => {
+      const { place: position } = item;
+      if ("standIn" in item) {
+        const said = item.id === open?.id ? "the open node" : outside;
+        return card(item.standIn, { ...still, type: "standIn", selected: false, label: labelOf(item.standIn, said), position });
       }
+      if ("more" in item) {
+        const count = item.more.nodes.length;
+        const selected = listing === item.id;
+        return card(item.more, { ...still, type: "more", count, selected, label: `${count} more, ${outside}`, position });
+      }
+      const { node } = item;
       const selected = selection.nodes.has(node.id);
       const inside = view.inside.get(node.id);
       return card(node, {
@@ -154,7 +169,7 @@ export function cardsOf(view: LayerView, state: CardState): CardNode[] {
         label: labelOf(node, inside ? `${inside} inside` : undefined),
         size: node,
         inside,
-        position: moving.get(node.id) ?? place,
+        position: moving.get(node.id) ?? position,
         selected,
         held: naming === node.id || moving.has(node.id),
         draggable: !onlySelectedDrag || selected,
@@ -203,7 +218,9 @@ function namesOf(kept: Kept, nodes: Graph["nodes"]): object {
 }
 
 // Kept by a line's first edge, as the lines themselves are made anew with every node that comes or goes.
-const texts = new WeakMap<GraphEdge, { names: object; line: LayerLine; text: LineText }>();
+const texts = new WeakMap<GraphEdge, { names: object; line: LayerLine; more: (MoreCard | undefined)[]; text: LineText }>();
+
+const NONE: (MoreCard | undefined)[] = [];
 
 const sameLine = (a: LayerLine, b: LayerLine) =>
   a === b ||
@@ -212,11 +229,14 @@ const sameLine = (a: LayerLine, b: LayerLine) =>
     a.edges.length === b.edges.length &&
     a.edges.every((edge, i) => edge === b.edges[i]));
 
-function textOf(graph: Graph, names: object, line: LayerLine): LineText {
+function textOf(graph: Graph, names: object, line: LayerLine, view: LayerView): LineText {
   const [first] = line.edges as [GraphEdge, ...GraphEdge[]];
+  // What a "more" card stands for is part of what is said of a line that ends at one.
+  const more =
+    view.more.length === 0 ? NONE : [line.sourceId, line.targetId].map((end) => view.more.find(({ id }) => id === end));
   let kept = texts.get(first);
-  if (kept?.names !== names || !sameLine(kept.line, line)) {
-    texts.set(first, (kept = { names, line, text: lineText(graph, line) }));
+  if (kept?.names !== names || !sameLine(kept.line, line) || kept.more.some((card, i) => card !== more[i])) {
+    texts.set(first, (kept = { names, line, more, text: lineText(graph, line, view.more) }));
   }
   return kept.text;
 }
@@ -262,7 +282,7 @@ function makeLines(graph: Graph, names: object, view: LayerView, selection: Sele
   return view.lines.map((line) => {
     const { id, sourceId, targetId, edges } = line;
     const [first] = edges as [GraphEdge, ...GraphEdge[]];
-    const text = textOf(graph, names, line);
+    const text = textOf(graph, names, line, view);
     const offset = offsets.get(id)!;
     const selected = isSelected(line, selection);
     const look = lineLook(edges, ranks);

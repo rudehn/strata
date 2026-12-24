@@ -138,6 +138,14 @@
     background: var(--background);
   }
 
+  /* What is outside cannot be moved, and a "more" card is picked. */
+  .react-flow__node-standIn {
+    cursor: default;
+  }
+  .react-flow__node-more {
+    cursor: pointer;
+  }
+
   /* The dots a connection is dragged from: there when pointed at, in the keyboard's focus or selected. Not for a
      focus the pointer left behind, after a drag from a card that is otherwise done with. */
   .react-flow__handle {
@@ -161,6 +169,11 @@
   .react-flow__handle.connectingfrom,
   .react-flow__handle.connectingto {
     opacity: 1;
+  }
+
+  /* Nothing is connected from a "more" card, so it shows none. */
+  .react-flow__node-more .react-flow__handle {
+    visibility: hidden;
   }
 
   /* A touch screen takes where a finger last was for where a pointer rests. */

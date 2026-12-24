@@ -1,7 +1,7 @@
 // Where the cards for what is outside a layer stand: in a column on each side of what is inside it, which bows out
 // where its lines would be steep.
-import { DEFAULT_NODE_SIZE } from "@strata/core";
-import type { LayerView } from "@strata/core";
+import { DEFAULT_NODE_SIZE, isMore } from "@strata/core";
+import type { LayerView, Side } from "@strata/core";
 import { nameOf } from "../actions.ts";
 import type { Point } from "../actions.ts";
 import { compareNames } from "../../lib/order.ts";
@@ -50,14 +50,15 @@ function stacked(wanted: readonly number[]): { top: number; count: number }[] {
 }
 
 /**
- * A stand-in whose connections all lead into the layer goes on the left, any other on the right. Each column is ordered
- * by the middle height of what its connections reach, and each card is level with that where there is room, those that
- * would overlap being centred together on it. Where lines would be steep, the middle of a run bows further out.
+ * The cards for what is outside stand in a column on the side the view gives each. A column is ordered by the middle
+ * height of what its connections reach, and each card is level with that where there is room, those that would overlap
+ * being centred together on it. The card for what is left out is the last of its column. Where lines would be steep,
+ * the middle of a run bows further out.
  * @param boxes Where the nodes of the layer are.
  */
 export function placeStandIns(view: LayerView, boxes: ReadonlyMap<string, Rect>): ReadonlyMap<string, Point> {
-  const reached = new Map<string, { heights: number; lines: number; leadsIn: boolean; to: Set<string> }>(
-    view.standIns.map(({ id }) => [id, { heights: 0, lines: 0, leadsIn: true, to: new Set<string>() }]),
+  const reached = new Map<string, { heights: number; lines: number; to: Set<string> }>(
+    [...view.sideOf.keys()].map((id) => [id, { heights: 0, lines: 0, to: new Set<string>() }]),
   );
   for (const { sourceId, targetId } of view.lines) {
     for (const [standIn, other] of [[sourceId, targetId], [targetId, sourceId]] as const) {
@@ -66,7 +67,6 @@ export function placeStandIns(view: LayerView, boxes: ReadonlyMap<string, Rect>)
       if (!found || !box) continue;
       found.heights += box.y + box.height / 2;
       found.lines += 1;
-      found.leadsIn &&= standIn === sourceId;
       found.to.add(other);
     }
   }
@@ -78,17 +78,32 @@ export function placeStandIns(view: LayerView, boxes: ReadonlyMap<string, Rect>)
     right = Math.max(right, x + width);
   }
   const snap = (value: number) => Math.round(value / SNAP) * SNAP;
-  const columns = [
-    { leadsIn: true, x: Math.floor((left - BESIDE - STAND_IN.width) / SNAP) * SNAP, out: -1 },
-    { leadsIn: false, x: Math.ceil((right + BESIDE) / SNAP) * SNAP, out: 1 },
+  const columns: { side: Side; x: number; out: number }[] = [
+    { side: "left", x: Math.floor((left - BESIDE - STAND_IN.width) / SNAP) * SNAP, out: -1 },
+    { side: "right", x: Math.ceil((right + BESIDE) / SNAP) * SNAP, out: 1 },
   ];
   const names = new Map(view.standIns.map((node) => [node.id, nameOf(node)]));
   const places = new Map<string, Point>();
-  for (const { leadsIn, x, out } of columns) {
+  for (const { side, x, out } of columns) {
     const column = [...reached]
-      .filter(([, found]) => found.lines > 0 && found.leadsIn === leadsIn)
-      .map(([id, { heights, lines, to }]) => ({ id, name: names.get(id)!, middle: heights / lines, paired: lines > to.size }))
-      .sort((a, b) => a.middle - b.middle || compareNames(a.name, b.name) || (a.id < b.id ? -1 : 1));
+      .filter(([id, found]) => found.lines > 0 && view.sideOf.get(id) === side)
+      .map(([id, { heights, lines, to }]) => ({
+        id,
+        name: names.get(id) ?? "",
+        last: isMore(id),
+        middle: heights / lines,
+        paired: lines > to.size,
+      }))
+      .sort(
+        (a, b) =>
+          Number(a.last) - Number(b.last) ||
+          a.middle - b.middle ||
+          compareNames(a.name, b.name) ||
+          (a.id < b.id ? -1 : 1),
+      );
+    // Stacking wants them in ascending order, which the last one need not be by what it reaches.
+    const [before, final] = [column.at(-2), column.at(-1)];
+    if (final?.last && before) final.middle = Math.max(final.middle, before.middle);
     let next = 0;
     for (const { top, count } of stacked(column.map(({ middle }) => middle - STAND_IN.height / 2))) {
       const run = column.slice(next, (next += count));

@@ -1,5 +1,5 @@
 // What the canvas is in the middle of, which is no part of the model.
-import type { LayerId } from "@strata/core";
+import type { LayerId, MoreId } from "@strata/core";
 import { createContext, useContext } from "react";
 import { createStore } from "zustand/vanilla";
 import type { Point } from "../actions.ts";
@@ -22,6 +22,13 @@ export interface CanvasUi {
   moving: ReadonlyMap<string, Point>;
   /** While the pointer is moving nodes: the card the drag is measured by, and where each card was when it began. */
   drag: { lead: string; from: ReadonlyMap<string, Point> } | null;
+  /** What the panel lists that is not selected: what is behind a "more" card, or what the layer does not draw. */
+  listing: MoreId | "own" | null;
+  /**
+   * The connection that was gone to and is one of those of a line, now selected. It is marked in the panel's list for
+   * as long as `among` is what is selected, and takes the keyboard if the keyboard led there.
+   */
+  sought: { edge: string; among: ReadonlySet<string>; focus: boolean } | null;
   /** Whether the model's name and description were asked for, which shows them while nothing is selected. */
   details: boolean;
   /** Set to have the panel take the keyboard, as soon as it is there. */
@@ -41,6 +48,8 @@ export const resting = (): CanvasUi => ({
   searching: null,
   moving: new Map(),
   drag: null,
+  listing: null,
+  sought: null,
   details: false,
   entering: false,
   focusedEdge: null,

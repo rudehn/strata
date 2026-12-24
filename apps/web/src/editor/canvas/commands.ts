@@ -1,7 +1,7 @@
 // What can be done on the canvas, from the keyboard, the toolbar or a menu.
 import { useToast } from "@rudehn/ui";
-import { DEFAULT_NODE_SIZE } from "@strata/core";
-import type { LayerId } from "@strata/core";
+import { DEFAULT_NODE_SIZE, isMore } from "@strata/core";
+import type { LayerId, MoreId } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
 import { useNavigate } from "react-router";
@@ -11,11 +11,13 @@ import { changeElsewhere } from "../elsewhere.ts";
 import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
 import type { Target } from "../layer.ts";
 import { useRefuse } from "../notices.ts";
+import { byKeyboard } from "../press.ts";
 import { coveredTop, fitAll } from "../panel/usePanelPlacement.ts";
 import { cardOf, everyCard } from "./everyCard.ts";
-import { focusAfter, focusDrawn, focusNode, show } from "./focus.ts";
+import { focusAfter, focusDrawn, focusNode, revealEnds, show } from "./focus.ts";
 import { freeSpot } from "./freeSpot.ts";
 import { snap } from "./places.ts";
+import { isSelected } from "./elements.ts";
 import { useEditor } from "./ui.ts";
 
 const BLOCKED = {
@@ -295,8 +297,41 @@ export function useCommands() {
       focusNode(first);
     }
 
+    /** Has the panel list what a "more" card stands for, or what the layer does not draw. */
+    function list(what: MoreId | "own"): void {
+      if (ui.getState().drag) return;
+      leave();
+      store.getState().select({ nodes: new Set(), edges: new Set() });
+      ui.setState({ listing: what, details: false });
+    }
+
+    /**
+     * Shows a connection: where it is drawn on its own, or here, if it is one of those behind a "more" card. There its
+     * line is selected, and it is marked among what the panel lists; from that list it is gone on to where it is alone.
+     */
+    function showEdge(id: string): void {
+      const { graph, selection, select } = store.getState();
+      const type = graph.edges.get(id)?.type;
+      if (type !== undefined) hidden.getState().show(type);
+      const line = viewAt(here()).lines.find(({ edges }) => edges.some((edge) => edge.id === id));
+      const folded = line !== undefined && line.edges.length > 1 && (isMore(line.sourceId) || isMore(line.targetId));
+      if (!folded || isSelected(line, selection)) return goTo(layerOfEdge(graph, id, here(), unseen()), { edge: id });
+      if (ui.getState().drag) return;
+      leave();
+      const among = new Set(line.edges.map((edge) => edge.id));
+      select({ nodes: new Set(), edges: among });
+      const focus = byKeyboard();
+      ui.setState({ sought: { edge: id, among, focus } });
+      // The keyboard goes to the row, or else stays with the line.
+      if (!focus) focusDrawn(store.getState().graph, here(), unseen(), { edge: id });
+      // Once the panel shows it, which settles how much room there is.
+      requestAnimationFrame(() => revealEnds(flow, line));
+    }
+
     /** Opens a node of this layer. A stand-in opens where its node is, with it selected. */
     function openNode(id: string): void {
+      // What stands for several cannot be opened.
+      if (isMore(id)) return list(id);
       const { graph } = store.getState();
       const at = layerOf(graph, id);
       if (at === here()) goTo(id);
@@ -336,7 +371,8 @@ export function useCommands() {
       openNode,
       /** Selects a node, in the layer it is in. */
       showNode: (id: string) => goTo(layerOf(store.getState().graph, id), { node: id }),
-      showEdge: (id: string) => goTo(layerOfEdge(store.getState().graph, id, here(), unseen()), { edge: id }),
+      showEdge,
+      list,
       /** Opens the layer above this one. */
       up: () => {
         const layer = here();
@@ -424,7 +460,7 @@ export function useCommands() {
       editDetails() {
         settle();
         const { nodes, edges } = store.getState().selection;
-        ui.setState({ entering: true, ...(nodes.size + edges.size === 0 && { details: true }) });
+        ui.setState({ entering: true, listing: null, ...(nodes.size + edges.size === 0 && { details: true }) });
       },
       undo,
       redo: () => reverse("redo"),

@@ -114,7 +114,8 @@ function crossings(at: ReadonlyMap<string, Rect>, edges: GraphEdge[]): string[] 
   const standIns = new Map(
     [...placeStandIns(view, at)].map(([id, place]) => [id, { ...place, ...STAND_IN }] as const),
   );
-  expect(standIns.size).toBe(outside.length);
+  // With more than 12 on a side, one card stands for the last of them, and its lines are to stay clear too.
+  expect(standIns.size).toBe(Math.min(outside.length, 12));
   const boxOf = (id: string) => at.get(id) ?? standIns.get(id)!;
   const offsets = fanOut(view.lines);
   const found: string[] = [];
@@ -194,6 +195,31 @@ describe("a few stand-ins", () => {
     );
 
     expect(new Set([...placeStandIns(view, boxes).values()].map(({ x }) => x))).toEqual(new Set([-344]));
+  });
+});
+
+describe("the card for what is left out", () => {
+  const outside = names(20);
+  // The one that would be left out is level with "a" at the top, those shown with "b" far below.
+  const edges = [
+    ...outside.slice(0, 11).flatMap((id) => [edge(id, "b"), edge(id, "b")]),
+    ...outside.slice(11).map((id) => edge(id, "a")),
+  ];
+
+  it("is the last of its column, whatever it reaches", () => {
+    const places = place(outside, edges);
+
+    const lowest = [...places].sort(([, one], [, other]) => other.y - one.y)[0]!;
+    expect(lowest[0]).toBe("more:left");
+    expect(places.size).toBe(12);
+  });
+
+  it("overlaps no other card", () => {
+    const all = [...place(outside, edges).values()].map(({ x, y }) => ({ x, y, ...STAND_IN }));
+
+    for (const [index, one] of all.entries()) {
+      for (const other of all.slice(index + 1)) expect(overlaps(one, other)).toBe(false);
+    }
   });
 });
 

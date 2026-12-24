@@ -189,7 +189,10 @@ sideOf: ReadonlyMap<string, "left" | "right">;
 **How:**
 - The side: left when more of its connections lead into the layer than out of it, else right. Hidden types do not count, as today.
 - Folding happens in `layerView`, so that lines, names, the panel and "From inside" agree. Ids of real nodes are UUIDs, so `more:` clashes with none.
-- What leads to a folded node (a search result, a row in the panel) selects the line that stands for it. If what has the focus is folded away, the focus goes to the "more" card.
+- A folded node behaves as a shown stand-in does: a search result or a row for the node goes to the node's own layer, where it is never folded.
+- A connection that the open layer draws into a "more" card is shown there, by selecting that line, and its row in the panel's list is brought into view, marked, and focused where the keyboard led there.
+  From the list of that line, a row goes on to where the connection is drawn alone.
+  If what has the focus is folded away, the focus goes to the "more" card.
 - `LayerNotes` is at the top left of the canvas, over it but never over the breadcrumbs, and opening a layer leaves room for it. It holds "3 connections of Tray itself are not shown here", which lists them in the panel, and "wi-fi hidden" or "a, b and 12 more hidden" with "Show all".
 
 - [ ] **Step 1: Write failing core tests.** One line back does not move a card across; 12 on a side are all shown and 13 give 11 and "2 more"; ties go by name; the open node is never folded; every connection drawn before folding is in exactly one line after it; `own` leaves out hidden types and connections to what is inside.

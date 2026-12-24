@@ -1,3 +1,4 @@
+import { isMore } from "@strata/core";
 import { useLayoutEffect, useRef } from "react";
 import { positionOf } from "./places.ts";
 import type { Commands } from "./commands.ts";
@@ -78,11 +79,14 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       return over !== null || target.closest(TYPED_IN) !== null;
     }
 
-    const isStandIn = (id: string) => layerOf(store.getState().graph, id) !== layer;
+    /** Whether the card is for what is outside the layer, a "more" card included. */
+    const isStandIn = (id: string) => isMore(id) || layerOf(store.getState().graph, id) !== layer;
 
     /** The stand-in with the keyboard's focus, or else the one node selected: what a letter is about. */
     function chosen(target: Element): string | undefined {
       const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+      // There is no one node to do anything with there.
+      if (focused && isMore(focused)) return undefined;
       if (focused && isStandIn(focused)) return focused;
       const { nodes } = store.getState().selection;
       return nodes.size === 1 ? [...nodes][0] : undefined;
@@ -93,8 +97,13 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       const { selection, select } = store.getState();
       const node = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
       const edge = target.closest<HTMLElement>(".react-flow__edge")?.dataset.id;
+      // What a "more" card stands for is listed. Pressed again with Enter, goes into the list.
+      if (node && isMore(node)) {
+        if (ui.getState().listing !== node) commands.list(node);
+        else if (key === "Enter") ui.setState({ entering: true });
+      }
       // A stand-in cannot be selected: Enter goes to where its node is.
-      if (node && isStandIn(node)) {
+      else if (node && isStandIn(node)) {
         if (key !== "Enter") return false;
         commands.openNode(node);
       } else if (node && !selection.nodes.has(node)) select({ nodes: new Set([node]), edges: new Set() });
@@ -168,7 +177,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
       else if (key === "Escape" && ui.getState().drag) ui.setState({ drag: null, moving: new Map() });
       else if (key === "Escape") {
-        ui.setState({ details: false });
+        ui.setState({ details: false, listing: null });
         store.getState().select({ nodes: new Set(), edges: new Set() });
       }
       else if (onCanvas && ARROWS[key]) done = nudge(ARROWS[key], event.shiftKey ? BIG_STEP : STEP);

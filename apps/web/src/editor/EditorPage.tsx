@@ -15,6 +15,7 @@ import { Canvas } from "./canvas/Canvas.tsx";
 import { useCommands } from "./canvas/commands.ts";
 import { ConnectDialog } from "./canvas/ConnectDialog.tsx";
 import { DeleteDialog } from "./canvas/DeleteDialog.tsx";
+import { LayerNotes } from "./canvas/LayerNotes.tsx";
 import { MoveDialog } from "./canvas/MoveDialog.tsx";
 import { loadLabelFont } from "./canvas/labels.ts";
 import { createUi, EditorContext, resting, useEditor } from "./canvas/ui.ts";
@@ -180,8 +181,14 @@ function Workspace({ store }: { store: EditorStore }) {
       <EditorToolbar commands={commands} />
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1">
-          {/* Before the canvas, for the Tab key to come to it first. */}
-          <LostAlert modelId={modelId.toLowerCase()} />
+          {/*
+            What lies over the top of the canvas rather than pushing it down, one under the other. Before the canvas,
+            for the Tab key to come to it first. What is in view is kept clear of it: see coveredTop.
+          */}
+          <div data-over-canvas className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-start">
+            <LostAlert modelId={modelId.toLowerCase()} />
+            <LayerNotes />
+          </div>
           {/* Each layer has a canvas of its own. */}
           <Canvas key={layer ?? ""} />
         </div>

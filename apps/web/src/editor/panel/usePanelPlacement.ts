@@ -53,8 +53,11 @@ export function usePanelOpen(wanted: boolean, now: boolean): boolean {
   return open && wanted;
 }
 
-/** How much of the top of the canvas the alert about lost changes lies over. */
-export const coveredTop = () => document.querySelector<HTMLElement>("[data-lost]")?.offsetHeight ?? 0;
+/**
+ * How much of the top of the canvas is lain over: by the alert about lost changes and the notes of what the layer does
+ * not show, which stand one under the other.
+ */
+export const coveredTop = () => document.querySelector<HTMLElement>("[data-over-canvas]")?.offsetHeight ?? 0;
 
 /** Shows all of the model, below what lies over the top of the canvas. */
 export function fitAll(flow: ReactFlowInstance): void {
@@ -69,7 +72,7 @@ export function fitAll(flow: ReactFlowInstance): void {
 
 /**
  * The canvas, and what of it can be seen from top to bottom: on a phone the panel lies over the bottom of it, and the
- * alert about lost changes over the top.
+ * alert about lost changes and the layer's notes over the top.
  */
 function inSight(): { box: DOMRect; top: number; bottom: number } | undefined {
   const box = canvas()?.getBoundingClientRect();

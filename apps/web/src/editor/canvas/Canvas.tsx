@@ -1,9 +1,10 @@
 import { ContextMenu, MenuItem, MenuSeparator } from "@rudehn/ui";
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow/react";
-import { Copy, CornerLeftUp, FolderInput, Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
+import { Copy, CornerLeftUp, FolderInput, List, Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FocusEvent, MouseEvent, TouchEvent } from "react";
+import { isMore } from "@strata/core";
 import type { LayerView } from "@strata/core";
 import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
@@ -23,6 +24,8 @@ import { openingViewport } from "./opening.ts";
 import type { Size } from "./opening.ts";
 import { coveredTop, reveal } from "../panel/usePanelPlacement.ts";
 import { StandIn } from "./StandIn.tsx";
+import { MoreCard } from "./MoreCard.tsx";
+import { useKeptCard } from "./useKeptCard.ts";
 import { placeStandIns, STAND_IN } from "./standIns.ts";
 import { isPlacing, revealEnds, show } from "./focus.ts";
 import { useEditor } from "./ui.ts";
@@ -42,7 +45,7 @@ const ARIA_LABELS = {
   "edge.a11yDescription.default":
     "Press enter or space to select a connection. You can then press delete to remove it or escape to cancel.",
 };
-const NODE_TYPES = { card: NodeCard, standIn: StandIn, away: AwayEnd };
+const NODE_TYPES = { card: NodeCard, standIn: StandIn, more: MoreCard, away: AwayEnd };
 const EDGE_TYPES = { line: EdgeLine };
 const MULTI_SELECT = ["Shift", "Meta", "Control"];
 const GRID: [number, number] = [SNAP, SNAP];
@@ -112,9 +115,10 @@ export function Canvas() {
   const open = layer === null ? undefined : graph.nodes.get(layer);
   const naming = useStore(ui, (state) => state.naming);
   const onlySelectedDrag = useCoarsePointer();
+  const listing = useStore(ui, (state) => state.listing);
   const nodes = useMemo(
-    () => cardsOf(view, { selection, places, standIns, open, moving, naming, onlySelectedDrag }),
-    [view, selection, places, standIns, open, moving, naming, onlySelectedDrag],
+    () => cardsOf(view, { selection, places, standIns, open, moving, naming, onlySelectedDrag, listing }),
+    [view, selection, places, standIns, open, moving, naming, onlySelectedDrag, listing],
   );
   const lines = useMemo(() => linesOf(graph, view, selection, memory), [graph, view, selection, memory]);
   // The room there is, which how the model is first shown depends on.
@@ -157,6 +161,7 @@ export function Canvas() {
   const drawnNow = useCulled(nodes, lines, boxes, routes, { focusedNode, focusedEdge, naming, lead, moving }, opening);
   const edges = useMemo(() => place(drawnNow.edges, routes, labels), [drawnNow.edges, routes, labels]);
   useShortcuts(commands, places);
+  const keepCard = useKeptCard(view);
 
   // Another tab may move what is selected out of the layer, where it could be deleted without being seen.
   useEffect(() => {
@@ -253,12 +258,17 @@ export function Canvas() {
 
   /** A click on nothing lets everything go, also what React Flow does not know to be selected. */
   function onPaneClick() {
+    ui.setState({ listing: null });
     store.getState().select({ nodes: new Set(), edges: new Set() });
   }
 
-  /** A stand-in cannot be selected, so a click on one is a click away from what is. */
+  /**
+   * A stand-in cannot be selected, so a click on one is a click away from what is. A "more" card has what it stands for
+   * listed.
+   */
   function onNodeClick(_: MouseEvent, node: CardNode) {
     if (node.type === "standIn") onPaneClick();
+    else if (isMore(node.id)) commands.list(node.id);
   }
 
   /** A connection dropped anywhere on a node goes to that node. */
@@ -279,6 +289,7 @@ export function Canvas() {
    */
   function onFocus(event: FocusEvent) {
     const element = event.target;
+    keepCard(element);
     const back = element === leftWithWindow.current;
     leftWithWindow.current = null;
     // Drawn for as long as it has the keyboard, wherever the view goes.
@@ -336,13 +347,18 @@ export function Canvas() {
     }
   }
 
-  const isStandIn = (id: string) => view.standIns.some((node) => node.id === id);
+  /** Whether the card is for what is outside the layer, a "more" card included. */
+  const isStandIn = (id: string) => isMore(id) || view.standIns.some((node) => node.id === id);
   const several = selection.nodes.size + selection.edges.size > 1;
   // Whether what the menu is about has nodes in it, which a connection opened on its own does not.
   const onEdge = "edge" in target && !view.lines.find(({ id }) => id === target.edge)?.edges.every(({ id }) => selection.edges.has(id));
   const ofNodes = !onEdge && ("node" in target ? !isStandIn(target.node) : selection.nodes.size > 0);
   const items =
-    "at" in target && !several ? (
+    "node" in target && isMore(target.node) ? (
+      <MenuItem icon={List} onClick={() => commands.openNode(target.node)}>
+        List connections
+      </MenuItem>
+    ) : "at" in target && !several ? (
       <>
         <MenuItem icon={Plus} onClick={() => commands.addAt(target.at)}>
           Add node here

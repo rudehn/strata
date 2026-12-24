@@ -1,3 +1,4 @@
+import { isMore } from "@strata/core";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import type { ConnectionLineComponentProps } from "@xyflow/react";
 import { useLayoutEffect } from "react";
@@ -33,8 +34,9 @@ export function ConnectionPreview({ fromNode, fromHandle, toX, toY, pointer }: C
     under?.id === fromNode.id &&
     fromHandle !== null &&
     Math.hypot(toX - (fromHandle.x + fromNode.internals.positionAbsolute.x), toY - (fromHandle.y + fromNode.internals.positionAbsolute.y)) <= 16;
-  const target =
-    covered || back || (under && bothOutside(graph, layer, unseen, fromNode.id, under.id)) ? undefined : onto;
+  // Nothing is connected to what stands for several.
+  const refused = under && (isMore(under.id) || bothOutside(graph, layer, unseen, fromNode.id, under.id));
+  const target = covered || back || refused ? undefined : onto;
 
   useLayoutEffect(() => {
     ui.setState({ target: target?.id ?? null });

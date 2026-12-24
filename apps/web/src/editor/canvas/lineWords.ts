@@ -1,6 +1,6 @@
 // What a line says: its name or type, or how many connections of each type it stands for, and which things deeper than
 // its two cards it really joins.
-import type { Graph, GraphEdge, GraphNode, LayerLine } from "@strata/core";
+import type { Graph, GraphEdge, GraphNode, LayerLine, MoreCard } from "@strata/core";
 import { compareNames } from "../../lib/order.ts";
 import { nameOf } from "../actions.ts";
 import { typeName } from "../typeName.ts";
@@ -63,18 +63,29 @@ function severalOf(edges: readonly GraphEdge[]): Pick<LineWords, "main" | "named
 
 const NOWHERE = { name: "", path: "" };
 
+// Worked out once for each, as many lines can end at one.
+const behind = new WeakMap<MoreCard, ReadonlySet<string>>();
+
+function standsFor(card: MoreCard): ReadonlySet<string> {
+  let ids = behind.get(card);
+  if (!ids) behind.set(card, (ids = new Set(card.nodes.map(({ id }) => id))));
+  return ids;
+}
+
 /**
  * The one thing deeper than a card that every connection of the line ends on, and where it is within that card, or
  * nothing if they end on different things, on the card itself, or on something without a name.
+ * @param more What the card stands for, if it is a "more" card: each of those is deeper than it.
  */
-function deepEnd(graph: Graph, card: string, ends: readonly string[]): typeof NOWHERE {
+function deepEnd(graph: Graph, card: string, ends: readonly string[], more: MoreCard | undefined): typeof NOWHERE {
   const [first] = ends as [string, ...string[]];
   if (first === card || ends.some((end) => end !== first)) return NOWHERE;
   let node = graph.nodes.get(first)!;
   if (!node.name.trim()) return NOWHERE;
   const name = said(node);
   const path = [name];
-  while (node.id !== card && node.parentId !== null) {
+  const top = more && standsFor(more);
+  while (node.id !== card && !top?.has(node.id) && node.parentId !== null) {
     node = graph.nodes.get(node.parentId)!;
     path.unshift(said(node));
   }
@@ -87,11 +98,14 @@ function bothEnds(from: string, to: string): string {
   return from ? `from ${from}` : "";
 }
 
-export function lineText(graph: Graph, { sourceId, targetId, edges }: LayerLine): LineText {
+/** @param more The layer's "more" cards, at which a line may end. */
+export function lineText(graph: Graph, { sourceId, targetId, edges }: LayerLine, more: readonly MoreCard[] = []): LineText {
   const several = edges.length > 1 ? severalOf(edges) : undefined;
   const { main, named, whole } = several ?? oneOf(edges[0]!);
-  const from = deepEnd(graph, sourceId, edges.map((edge) => edge.sourceId));
-  const to = deepEnd(graph, targetId, edges.map((edge) => edge.targetId));
+  const source = more.find(({ id }) => id === sourceId);
+  const target = more.find(({ id }) => id === targetId);
+  const from = deepEnd(graph, sourceId, edges.map((edge) => edge.sourceId), source);
+  const to = deepEnd(graph, targetId, edges.map((edge) => edge.targetId), target);
   const words = {
     main,
     named,
@@ -99,8 +113,9 @@ export function lineText(graph: Graph, { sourceId, targetId, edges }: LayerLine)
     whole: { main: whole, ends: bothEnds(from.path, to.path) },
   };
   // Where a deeper end is takes the place of its card's name, so that nothing is heard twice.
-  const at = (card: string, end: typeof NOWHERE) => end.path || said(graph.nodes.get(card)!);
-  const between = `from ${at(sourceId, from)} to ${at(targetId, to)}`;
+  const at = (card: string, standing: MoreCard | undefined, end: typeof NOWHERE) =>
+    end.path || (standing ? `${standing.nodes.length} more` : said(graph.nodes.get(card)!));
+  const between = `from ${at(sourceId, source, from)} to ${at(targetId, target, to)}`;
   const spoken =
     several && !several.typed
       ? `${whole} ${between}`
@@ -108,4 +123,5 @@ export function lineText(graph: Graph, { sourceId, targetId, edges }: LayerLine)
   return { words, from: from.name, to: to.name, spoken };
 }
 
-export const lineWords = (graph: Graph, line: LayerLine): LineWords => lineText(graph, line).words;
+export const lineWords = (graph: Graph, line: LayerLine, more?: readonly MoreCard[]): LineWords =>
+  lineText(graph, line, more).words;
