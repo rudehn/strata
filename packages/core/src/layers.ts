@@ -80,33 +80,43 @@ export interface FromInside {
  * outside. In the model's order.
  */
 export function connectionsFromInside(graph: Pick<Graph, "nodes" | "edges">, id: string): FromInside[] {
-  // Whether each node is inside, worked out once, climbing in a loop as cards() does.
-  const known = new Map([[id, false]]);
-  const isInside = (start: string): boolean => {
-    const below: string[] = [];
+  return connectionsFromInsideEach(graph, [id]).get(id)!;
+}
+
+/** The same for several nodes at once, in one walk through the connections. */
+export function connectionsFromInsideEach(
+  graph: Pick<Graph, "nodes" | "edges">,
+  ids: readonly string[],
+): Map<string, FromInside[]> {
+  const found = new Map<string, FromInside[]>(ids.map((id) => [id, []]));
+  // For each node, which of those asked for it is inside, worked out once, climbing in a loop as cards() does.
+  const known = new Map<string, readonly string[]>();
+  const containing = (start: string): readonly string[] => {
+    const below: GraphNode[] = [];
     let node = graph.nodes.get(start)!;
-    while (!known.has(node.id) && node.parentId !== id && node.parentId !== null) {
-      below.push(node.id);
+    while (!known.has(node.id) && node.parentId !== null) {
+      below.push(node);
       node = graph.nodes.get(node.parentId)!;
     }
-    const inside = known.get(node.id) ?? node.parentId === id;
-    known.set(node.id, inside);
-    for (const each of below) known.set(each, inside);
-    return inside;
+    let over = known.get(node.id) ?? [];
+    known.set(node.id, over);
+    for (const child of below.reverse()) {
+      if (found.has(child.parentId!)) over = [...over, child.parentId!];
+      known.set(child.id, over);
+    }
+    return over;
   };
 
-  const found: FromInside[] = [];
-  if (!graph.nodes.has(id)) return found;
   for (const edge of graph.edges.values()) {
     const { sourceId, targetId } = edge;
-    if (sourceId === id || targetId === id) continue;
-    const fromInside = isInside(sourceId);
-    if (fromInside === isInside(targetId)) continue;
-    found.push({
-      edge,
-      insideId: fromInside ? sourceId : targetId,
-      outsideId: fromInside ? targetId : sourceId,
-    });
+    const ofSource = containing(sourceId);
+    const ofTarget = containing(targetId);
+    for (const id of ofSource) {
+      if (id !== targetId && !ofTarget.includes(id)) found.get(id)!.push({ edge, insideId: sourceId, outsideId: targetId });
+    }
+    for (const id of ofTarget) {
+      if (id !== sourceId && !ofSource.includes(id)) found.get(id)!.push({ edge, insideId: targetId, outsideId: sourceId });
+    }
   }
   return found;
 }

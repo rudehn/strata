@@ -41,6 +41,8 @@ export interface ChangeRequest {
   summary: string;
   operations: Operation[];
   expectedRevision?: number;
+  /** Who the change is recorded as, "You" when absent. An accepted proposal is the Assistant's. */
+  author?: "You" | "Assistant";
 }
 
 export interface ChangeResponse {

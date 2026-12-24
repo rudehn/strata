@@ -23,6 +23,7 @@ const changeSchema: z.ZodType<ChangeRequest> = z.strictObject({
     .refine((value) => !value.includes("\0") && value.isWellFormed(), "Remove the unreadable characters."),
   operations: batchSchema,
   expectedRevision: z.int().nonnegative().optional(),
+  author: z.enum(["You", "Assistant"]).optional(),
 });
 
 const noSuchModel = () => new HttpError(404, "not-found", "There is no such model.");

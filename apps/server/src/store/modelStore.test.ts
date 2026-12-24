@@ -229,6 +229,62 @@ describe("change", () => {
   );
 });
 
+describe("read", () => {
+  it("gives the graph and revision, from memory while the model is as it was", async () => {
+    const model = await create();
+    await change(model, [addNode(1)]);
+
+    const first = await store.read(model);
+
+    expect(first).toEqual({ graph: await graphOf(model), revision: 1 });
+    expect((await store.read(model))?.graph).toBe(first?.graph);
+  });
+
+  it("sees a change made through another store", async () => {
+    const model = await create();
+    await change(model, [addNode(1)]);
+    await store.read(model);
+
+    await new ModelStore(db).change(model, request([addNode(2)]));
+
+    const read = await store.read(model);
+    expect(read?.revision).toBe(2);
+    expect([...read!.graph.nodes.keys()]).toEqual([id(1), id(2)]);
+  });
+
+  it("sees a restored backup that has the same revision, and so does a change", async () => {
+    const model = await create();
+    await change(model, [addNode(1)]);
+    await store.read(model);
+
+    // What restoring a backup leaves behind: the same revision, other contents, and another time.
+    await db.deleteFrom("nodes").where("model_id", "=", model).execute();
+    await db.updateTable("models").set({ updated_at: new Date("2026-01-01") }).where("id", "=", model).execute();
+
+    expect((await store.read(model))?.graph.nodes.size).toBe(0);
+    await db.updateTable("models").set({ updated_at: new Date("2026-01-02") }).where("id", "=", model).execute();
+    expect(await change(model, [addNode(1)])).toMatchObject({ status: "applied", revision: 2 });
+  });
+
+  it("finds no model that is in the trash, or never was", async () => {
+    const model = await create();
+    await store.read(model);
+    await store.trash(model);
+
+    expect(await store.read(model)).toBeNull();
+    expect(await store.read(id(999))).toBeNull();
+    expect(await store.read("nonsense")).toBeNull();
+  });
+
+  it("records who made a change, which is You unless it says otherwise", async () => {
+    const model = await create();
+    await change(model, [addNode(1)], { author: "Assistant" });
+    await change(model, [addNode(2)]);
+
+    expect((await history(model)).map((entry) => entry.author)).toEqual(["Assistant", "You"]);
+  });
+});
+
 describe("models", () => {
   it("are listed with the newest change first", async () => {
     const first = await create("First");

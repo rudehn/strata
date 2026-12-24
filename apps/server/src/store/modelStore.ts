@@ -28,7 +28,6 @@ export type ChangeResult =
   | { status: "stale"; revision: number }
   | { status: "not-found" };
 
-const AUTHOR = "You";
 // The container's health check allows 5 seconds.
 const PING_WITHIN = 3000;
 const CACHED_GRAPHS = 8;
@@ -37,8 +36,10 @@ const PLAN_ONCE_FROM = 1000;
 
 type ModelRow = Selectable<ModelTable>;
 
+/** A graph as kept, and what tells it from the model's other states, as the ETag does. */
 interface Versioned {
   revision: number;
+  updatedAt: Date;
   graph: Graph;
 }
 
@@ -242,13 +243,27 @@ export class ModelStore {
     });
   }
 
+  /** The model's graph and revision, kept in memory and read again only when the model has changed. */
+  async read(id: string): Promise<{ graph: Graph; revision: number } | null> {
+    if (!isId(id)) return null;
+    const version = await this.#snapshot(async (trx): Promise<Versioned | null> => {
+      const model = await liveModel(trx, id).executeTakeFirst();
+      if (!model) return null;
+      const graph = this.#kept(model) ?? (await readGraph(trx, model));
+      return { revision: model.revision, updatedAt: model.updated_at, graph };
+    });
+    if (!version) return null;
+    this.#remember(id, version);
+    return { graph: version.graph, revision: version.revision };
+  }
+
   /**
    * Applies a batch and records it. The operations must already have been parsed by batchSchema:
    * applyBatch checks how they fit the graph, not their field values, and neither does the store.
    */
   async change(id: string, request: ChangeRequest): Promise<ChangeResult> {
     if (!isId(id)) return { status: "not-found" };
-    const { batchId, sessionId, summary, operations, expectedRevision } = request;
+    const { batchId, sessionId, summary, operations, expectedRevision, author = "You" } = request;
     // The graph as the database holds it once the transaction has committed.
     let committed: Versioned | undefined;
 
@@ -269,37 +284,37 @@ export class ModelStore {
         return { status: "stale", revision: model.revision };
       }
 
-      const cached = this.#graphs.get(id);
-      const current = cached?.revision === model.revision ? cached.graph : await readGraph(trx, model);
+      const current = this.#kept(model) ?? (await readGraph(trx, model));
       const applied = applyBatch(current, operations);
       if (!applied.ok) {
-        committed = { revision: model.revision, graph: current };
+        committed = { revision: model.revision, updatedAt: model.updated_at, graph: current };
         return { status: "invalid", error: applied.error };
       }
       const { graph, effects } = applied;
 
       const revision = model.revision + 1;
       await writeEffects(trx, id, graph, effects);
-      await trx
+      const { updated_at: updatedAt } = await trx
         .updateTable("models")
         // The time of writing, not of the transaction's start, which may have been spent waiting for the lock.
         .set({ name: graph.name, description: graph.description, revision, updated_at: sql<Date>`clock_timestamp()` })
         .where("id", "=", id)
-        .execute();
+        .returning("updated_at")
+        .executeTakeFirstOrThrow();
       await trx
         .insertInto("changes")
         .values({
           model_id: id,
           revision,
           batch_id: batchId,
-          author: AUTHOR,
+          author,
           session_id: sessionId,
           summary,
           operations: JSON.stringify(operations),
           effects: JSON.stringify(effects),
         })
         .execute();
-      committed = { revision, graph };
+      committed = { revision, updatedAt, graph };
       return { status: "applied", revision, effects };
     });
 
@@ -370,6 +385,12 @@ export class ModelStore {
   /** Runs reads that must agree with each other, however the model changes meanwhile. */
   #snapshot<T>(run: (trx: Kysely<Database>) => Promise<T>): Promise<T> {
     return this.#db.transaction().setIsolationLevel("repeatable read").execute(run);
+  }
+
+  /** The kept graph, if it is still the model's. */
+  #kept({ id, revision, updated_at }: ModelRow): Graph | undefined {
+    const kept = this.#graphs.get(id);
+    return kept?.revision === revision && kept.updatedAt.getTime() === updated_at.getTime() ? kept.graph : undefined;
   }
 
   #remember(id: string, version: Versioned): void {
