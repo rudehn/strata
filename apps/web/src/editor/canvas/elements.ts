@@ -12,14 +12,14 @@ import { lineText } from "./lineWords.ts";
 import type { LineText } from "./lineWords.ts";
 import { positionOf } from "./places.ts";
 import { STRAIGHT } from "./routes.ts";
-import type { Route } from "./routes.ts";
+import type { Route, Routes } from "./routes.ts";
 import { STAND_IN } from "./standIns.ts";
 
 // Far enough out to see all of a model at the size limit.
 export const MIN_ZOOM = 0.02;
 
 /** A node of the layer, or a stand-in for one outside it. */
-export type CardNode = Node<{ inside?: number }, "card" | "standIn">;
+export type CardNode = Node<{ inside?: number }, "card" | "standIn" | "away">;
 export type LineData = Pick<LineText, "words" | "from" | "to"> & {
   offset: number;
   /** Absent for a line that is straight and whole. */
@@ -229,7 +229,7 @@ const placed = new WeakMap<LineEdge, LineEdge>();
 /** The edges with how each line gets past cards, and where its name goes. */
 export function place(
   edges: LineEdge[],
-  routes: ReadonlyMap<string, Route>,
+  routes: Pick<Routes, "get">,
   labels: ReadonlyMap<string, Label>,
 ): LineEdge[] {
   return edges.map((edge) => {

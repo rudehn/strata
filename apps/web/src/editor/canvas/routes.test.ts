@@ -82,18 +82,27 @@ function tidyTree(branches: number, depth: number): Layer {
 const covers = (box: Rect, { x, y }: Point, by: number) =>
   x > box.x - by && x < box.x + box.width + by && y > box.y - by && y < box.y + box.height + by;
 
-/** The points of the drawn parts of every line, with the card it may not be near to there. */
+/**
+ * Where a drawn part of a line is within 8 px of a card it does not touch. The one exception: a line always touches its
+ * own two cards, so its first and last 8 px are drawn whatever is near.
+ */
 function drawnOverCards({ cards, lines }: Layer, routes: ReadonlyMap<string, Route>): string[] {
   const offsets = fanOut(lines);
   const found: string[] = [];
   for (const { id, sourceId, targetId } of lines) {
     const route = routes.get(id)!;
-    const path = edgePath(cards.get(sourceId)!, cards.get(targetId)!, offsets.get(id)!, false, route.bend);
-    for (let step = 0; step <= 400; step++) {
-      const t = step / 400;
-      if (route.gaps.some(([a, b]: Span) => t >= a && t <= b)) continue;
-      for (const [other, box] of cards) {
-        if (other !== sourceId && other !== targetId && covers(box, path.at(t), 8)) found.push(`${id} over ${other}`);
+    const self = sourceId === targetId;
+    const path = edgePath(cards.get(sourceId)!, cards.get(targetId)!, offsets.get(id)!, self, route.bend);
+    // How far along the line each of these points is.
+    const points = Array.from({ length: 401 }, (_, i) => path.at(i / 400));
+    const along = [0];
+    for (let i = 1; i <= 400; i++) along.push(along[i - 1]! + Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y));
+    for (const { from, to } of path.pieces(route.gaps)) {
+      for (let i = Math.ceil(from * 400); i <= to * 400; i++) {
+        if (along[i]! <= 8.5 || along[400]! - along[i]! <= 8.5) continue;
+        for (const [other, box] of cards) {
+          if (other !== sourceId && other !== targetId && covers(box, points[i]!, 8)) found.push(`${id} over ${other}`);
+        }
       }
     }
   }
@@ -122,13 +131,15 @@ const anyLayer = fc
   })
   .map(({ places, ends }): Layer => {
     const cards = new Map(places.map(([x, y], i) => [`c${i}`, card(x, y)]));
-    const lines = ends.flatMap(([a, b], i) =>
-      a % places.length === b % places.length ? [] : [line(`l${i}`, `c${a % places.length}`, `c${b % places.length}`)],
-    );
+    // Some from a card to itself.
+    const lines = ends.map(([a, b], i) => line(`l${i}`, `c${a % places.length}`, `c${b % places.length}`));
     return { cards, lines };
   });
 
-describe("routes of lines", () => {
+// Thousands of made-up cases, which a busy machine can take longer over than a test is given by default.
+const SLOW = { timeout: 30_000 };
+
+describe("routes of lines", SLOW, () => {
   it("bend a line round a card in its way, when a gentle bend is enough", () => {
     const cards = new Map([["a", card(0, 0)], ["b", card(640, 0)], ["in", card(320, 16)]]);
 
@@ -177,6 +188,28 @@ describe("routes of lines", () => {
     expect(drawnOverCards({ cards, lines }, routes)).toEqual([]);
   });
 
+  it("leave gaps in a loop where it passes under another card, and keep its shape", () => {
+    // The loop stands 30 px above its card, and the card over it ends 20 px above.
+    const cards = new Map([["a", card(0, 100)], ["over", card(0, 16)]]);
+    const lines = [line("1", "a", "a")];
+
+    const route = routeLines(lines, cards).get("1")!;
+
+    expect(route.bend).toBe(0);
+    expect(route.gaps.length).toBeGreaterThan(0);
+    expect(drawnOverCards({ cards, lines }, new Map([["1", route]]))).toEqual([]);
+    expect(routeLines(lines, new Map([["a", card(0, 100)]])).get("1")).toEqual({ bend: 0, gaps: [] });
+  });
+
+  it("draw any layer's lines, loops and cards over one another too, clear of the cards they do not join", async () => {
+    await fc.assert(
+      fc.property(anyLayer, (layer) => {
+        expect(drawnOverCards(layer, routeLines(layer.lines, layer.cards))).toEqual([]);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
   it("work out only the lines asked for", () => {
     const { cards, lines } = randomLayer(1, LOOSE);
 
@@ -215,9 +248,9 @@ describe("routes of lines", () => {
       fc.property(anyLayer, ({ cards, lines }) => {
         for (const [id, { bend, gaps }] of routeLines(lines, cards)) {
           const { sourceId, targetId } = lines.find((each) => each.id === id)!;
-          const { chord } = edgePath(cards.get(sourceId)!, cards.get(targetId)!, 0);
+          const { chord } = edgePath(cards.get(sourceId)!, cards.get(targetId)!, 0, sourceId === targetId);
           expect(Math.abs(bend)).toBeLessThanOrEqual(Math.min(240, Math.hypot(chord.x, chord.y) / 3) + 1e-9);
-          if (gaps.length > 0) expect(bend).toBe(0);
+          if (gaps.length > 0 || sourceId === targetId) expect(bend).toBe(0);
           gaps.forEach(([from, to], i) => {
             expect(from).toBeGreaterThanOrEqual(i === 0 ? 0 : gaps[i - 1]![1]);
             expect(to).toBeGreaterThan(from);
@@ -261,7 +294,7 @@ describe("routes of lines", () => {
   });
 });
 
-describe("the router", () => {
+describe("the router", SLOW, () => {
   const cards = () => new Map([["a", card(0, 0)], ["b", card(640, 0)], ["c", card(0, 1000)], ["d", card(640, 1000)], ["in", card(320, 16)]]);
   const lines = [line("1", "a", "b"), line("2", "c", "d")];
 
@@ -295,6 +328,40 @@ describe("the router", () => {
       }),
       { numRuns: 500 },
     );
+  });
+
+  it("gives, however it is panned about, the routes of working all out at once", async () => {
+    const view = fc.record({
+      x: fc.integer({ min: -600, max: 1600 }),
+      y: fc.integer({ min: -600, max: 1200 }),
+      width: fc.integer({ min: 1, max: 1200 }),
+      height: fc.integer({ min: 1, max: 900 }),
+    });
+    await fc.assert(
+      fc.property(anyLayer, fc.array(view, { maxLength: 8 }), ({ lines, cards }, views) => {
+        const whole = routeLines(lines, cards);
+        const router = new Router();
+        for (const each of views) {
+          for (const [id, route] of router.update(lines, cards, each)) expect(route).toEqual(whole.get(id));
+        }
+        expect([...router.update(lines, cards, ALL)].sort()).toEqual([...whole].sort());
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it("says whether there is anything left to work out in view", () => {
+    const router = new Router();
+    const near = { x: 0, y: -100, width: 100, height: 100 };
+    const far = { x: 0, y: 1000, width: 100, height: 100 };
+    router.update(lines, cards(), near);
+
+    expect([router.wants(near), router.wants(far)]).toEqual([false, true]);
+    router.update(lines, cards(), far);
+    expect([router.wants(near), router.wants(far), router.wants(ALL)]).toEqual([false, false, false]);
+    // A card that comes near a line leaves it to be worked out again.
+    router.update(lines, cards().set("in", card(320, 1016)), near);
+    expect([router.wants(near), router.wants(far)]).toEqual([false, true]);
   });
 
   it("works out only the lines in view, and keeps those worked out before", () => {

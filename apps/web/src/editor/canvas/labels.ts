@@ -3,7 +3,7 @@ import { edgePath, loopBox, loopHeight, loopMiddle } from "./edgePaths.ts";
 import type { EdgePath, Point, Rect } from "./edgePaths.ts";
 import { Grid, overlaps } from "./grid.ts";
 import { STRAIGHT } from "./routes.ts";
-import type { Route } from "./routes.ts";
+import type { Route, Routes } from "./routes.ts";
 
 export interface Named {
   id: string;
@@ -334,7 +334,7 @@ function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
 }
 
 const NONE: ReadonlyMap<string, Label> = new Map();
-const UNROUTED: ReadonlyMap<string, Route> = new Map();
+const UNROUTED: Pick<Routes, "get"> = new Map<string, Route>();
 
 /**
  * Places names, and keeps what it has worked out, so that a change costs no more than what is near it. A name is given
@@ -366,7 +366,7 @@ export class Labeller {
   /**
    * @param edges The same array as last time where no edge has changed, which saves looking at each of them.
    * @param view What is to be read, in the model's coordinates: names are placed for the lines that come into it. Null
-   * where the model is too small on screen for any name to be read.
+   * where no name can be read, or it is not yet known what can: then nothing is looked at.
    * @param routes How lines get past cards. One that is not in it is straight and whole.
    * @returns where each name goes, the same map as last time if none has moved.
    */
@@ -374,8 +374,9 @@ export class Labeller {
     nodes: ReadonlyMap<string, Rect>,
     edges: readonly Named[],
     view: Rect | null,
-    routes = UNROUTED,
+    routes: Pick<Routes, "get"> = UNROUTED,
   ): ReadonlyMap<string, Label> {
+    if (!view) return NONE;
     const rerouted = routes !== this.#routes;
     this.#routes = routes;
     const moved = this.#takeNodes(nodes);
@@ -386,10 +387,16 @@ export class Labeller {
     } else this.#takeEdges(edges);
     this.#edges = edges;
     this.#disturb();
-    if (!view) return NONE;
     this.#place(view);
     this.#given = true;
     return this.#placed;
+  }
+
+  /** Whether there are names in the view that have yet to be placed, or the lines have not been looked at at all. */
+  wants(view: Rect): boolean {
+    if (!this.#edges) return true;
+    for (const line of this.#pending) if (overlaps(line.bounds, view)) return true;
+    return false;
   }
 
   /** The names placed, ready to be changed. */

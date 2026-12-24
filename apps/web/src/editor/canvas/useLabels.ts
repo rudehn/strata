@@ -4,7 +4,7 @@ import type { Rect } from "./edgePaths.ts";
 import type { LineEdge } from "./elements.ts";
 import { hasLabelFont, Labeller, loadLabelFont } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
-import type { Route } from "./routes.ts";
+import type { Routes } from "./routes.ts";
 import { rectOfSteps, useViewSteps } from "./useViewSteps.ts";
 import type { Opening } from "./useViewSteps.ts";
 
@@ -42,7 +42,7 @@ export function useLabels(
   settled: ReadonlyMap<string, Rect>,
   moving: ReadonlyMap<string, Point>,
   opening: Opening,
-  routes: ReadonlyMap<string, Route>,
+  routes: Routes,
 ): ReadonlyMap<string, Label> {
   // Names measured before their font came were measured in another, so are all placed again.
   const [font, setFont] = useState(hasLabelFont);
@@ -51,7 +51,13 @@ export function useLabels(
   }, [font]);
   const labeller = useMemo(() => ({ font, of: new Labeller() }), [font]);
 
-  const { steps, readable } = useViewSteps(opening);
+  const { steps, readable } = useViewSteps(
+    opening,
+    (next, was) =>
+      next.readable !== was.readable || (next.readable && next.steps !== null && labeller.of.wants(rectOfSteps(next.steps))),
+  );
+  // The same all the while no name can be read, however the view goes.
+  const view = readable ? steps : null;
 
   const boxes = useMemo(() => {
     if (moving.size === 0) return settled;
@@ -69,7 +75,7 @@ export function useLabels(
 
   // Asked again with the same, the labeller gives the same, so this holds however often it is worked out.
   return useMemo(
-    () => labeller.of.update(boxes, named.edges, readable ? rectOfSteps(steps) : null, routes),
-    [labeller, boxes, named, steps, readable, routes],
+    () => labeller.of.update(boxes, named.edges, view === null ? null : rectOfSteps(view), routes),
+    [labeller, boxes, named, view, routes],
   );
 }

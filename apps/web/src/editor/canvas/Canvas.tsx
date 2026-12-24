@@ -26,6 +26,8 @@ import { placeStandIns, STAND_IN } from "./standIns.ts";
 import { isPlacing, revealEnds, show } from "./focus.ts";
 import { useEditor } from "./ui.ts";
 import { useCoarsePointer } from "./useCoarsePointer.ts";
+import { AwayEnd } from "./AwayEnd.tsx";
+import { useCulled } from "./useCulled.ts";
 import { useDrag } from "./useDrag.ts";
 import { useLabels } from "./useLabels.ts";
 import { useRoutes } from "./useRoutes.ts";
@@ -37,12 +39,10 @@ const ARIA_LABELS = {
   "edge.a11yDescription.default":
     "Press enter or space to select a connection. You can then press delete to remove it or escape to cancel.",
 };
-const NODE_TYPES = { card: NodeCard, standIn: StandIn };
+const NODE_TYPES = { card: NodeCard, standIn: StandIn, away: AwayEnd };
 const EDGE_TYPES = { line: EdgeLine };
 const MULTI_SELECT = ["Shift", "Meta", "Control"];
 const GRID: [number, number] = [SNAP, SNAP];
-// Up to this many nodes, all are drawn and a pan only moves them. Beyond it, only those in view are.
-const ALL_DRAWN = 600;
 
 /** What a menu was opened on. */
 type Target = { node: string } | { edge: string } | { at: Point };
@@ -133,6 +133,9 @@ export function Canvas() {
   const routes = useRoutes(view.lines, boxes, moving, opening);
   const labels = useLabels(lines, boxes, moving, opening, routes);
   const edges = useMemo(() => place(lines, routes, labels), [lines, routes, labels]);
+  const [focusedNode, setFocusedNode] = useState<string | null>(null);
+  const focusedEdge = useStore(ui, (state) => state.focusedEdge);
+  const drawnNow = useCulled(nodes, edges, boxes, { focusedNode, focusedEdge, moving }, opening);
   useShortcuts(commands, places);
 
   // Another tab may move what is selected out of the layer, where it could be deleted without being seen.
@@ -231,6 +234,8 @@ export function Canvas() {
     const element = event.target;
     const back = element === leftWithWindow.current;
     leftWithWindow.current = null;
+    // Drawn for as long as it has the keyboard, wherever the view goes.
+    setFocusedNode(element.matches(".react-flow__node") ? element.getAttribute("data-id") : null);
     if (!element.matches(".react-flow__node:focus-visible, .react-flow__edge:focus-visible")) return;
     const id = element.getAttribute("data-id")!;
     const line = element.matches(".react-flow__edge");
@@ -245,6 +250,7 @@ export function Canvas() {
   function onBlur(event: FocusEvent) {
     // It is still the active element when it is the window that has lost the keyboard.
     leftWithWindow.current = event.target === document.activeElement ? event.target : null;
+    if (!leftWithWindow.current) setFocusedNode(null);
     ui.setState({ focusedEdge: null });
   }
 
@@ -382,8 +388,8 @@ export function Canvas() {
           {size && opening.size === size && <ReactFlow<CardNode, LineEdge>
             aria-label="Canvas"
             ariaLabelConfig={ARIA_LABELS}
-            nodes={nodes}
-            edges={edges}
+            nodes={drawnNow.nodes}
+            edges={drawnNow.edges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             onNodesChange={onNodesChange}
@@ -406,7 +412,6 @@ export function Canvas() {
             onInit={onInit}
             minZoom={MIN_ZOOM}
             maxZoom={2}
-            onlyRenderVisibleElements={nodes.length > ALL_DRAWN}
             zoomOnDoubleClick={false}
             // The keyboard is handled in useShortcuts, where Enter names and a held arrow is one change.
             disableKeyboardA11y

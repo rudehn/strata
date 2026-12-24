@@ -20,8 +20,8 @@ export interface EdgePath {
   /** Between the two ends, as the crow flies. */
   chord: Point;
   /**
-   * The line without the parts to leave out, each from 0 to 1 along it. A piece that ends where the line does is
-   * always among them, for the arrowhead to sit on.
+   * The line without the parts to leave out, each from 0 to 1 along it. A line always touches its own two cards, so its
+   * first and last 8 px are kept whatever is to be left out.
    */
   pieces: (gaps: readonly Span[]) => Piece[];
 }
@@ -32,8 +32,11 @@ export type Span = readonly [number, number];
 /** A part of a line that is drawn. */
 export interface Piece {
   path: string;
-  /** How far along the line it starts, so that a pattern of dashes goes on evenly past a gap. */
+  /** How far along the line it starts, in px, so that a pattern of dashes goes on evenly past a gap. */
   offset: number;
+  /** The stretch of the line it is. */
+  from: number;
+  to: number;
 }
 
 export interface Point {
@@ -45,6 +48,8 @@ export interface Point {
 export const FAN = 36;
 // Left between an arrowhead and the border it points at.
 const GAP = 2;
+// Always drawn at each end of a line, so that it is seen to touch its own cards: room for an arrowhead.
+const ENDS = 8;
 const LOOP = 40;
 const LOOP_HALF = 16;
 const LOOP_STEP = 24;
@@ -87,40 +92,70 @@ export function curveOf(source: Rect, target: Rect, push: number): { start: Poin
 
 const between = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 
-// Enough straight steps to measure any curve a layer has to within a small part of a dash.
-const STEPS = 32;
+/** The point of the Bezier curve through these control points at which each step goes as far as its `t` says. */
+function blossom(points: readonly Point[], ts: readonly number[]): Point {
+  let left = points;
+  for (const t of ts) left = left.slice(1).map((point, i) => between(left[i]!, point, t));
+  return left[0]!;
+}
 
-/** The parts of the curve that are kept, as path data and with how far along each begins. */
-function piecesOf(start: Point, control: Point, end: Point, straight: boolean, gaps: readonly Span[]): Piece[] {
-  const at = (t: number) => between(between(start, control, t), between(control, end, t), t);
-  const kept: Span[] = [];
+const pointAt = (points: readonly Point[], t: number) => blossom(points, Array<number>(points.length - 1).fill(t));
+
+// What a command of path data is called, by how many points follow it.
+const COMMANDS = ["", "L", "Q", "C"];
+
+/** Path data for a curve, or for a straight line when two points are given. */
+const written = ([first, ...rest]: readonly Point[]) =>
+  `M ${write(first!)} ${COMMANDS[rest.length]} ${rest.map(write).join(" ")}`;
+
+// Enough straight steps to measure any curve a layer has to within a small part of a dash.
+const STEPS = 64;
+
+/**
+ * The parts of a line that are kept.
+ * @param points The control points of its curve: two where it is straight.
+ */
+function piecesOf(points: readonly Point[], gaps: readonly Span[]): Piece[] {
+  const whole = [{ path: written(points), offset: 0, from: 0, to: 1 }];
+  if (gaps.length === 0) return whole;
+  // How far along the line each step of it is.
+  const along = [0];
+  let last = points[0]!;
+  for (let step = 1; step <= STEPS; step++) {
+    const point = pointAt(points, step / STEPS);
+    along.push(along[step - 1]! + Math.hypot(point.x - last.x, point.y - last.y));
+    last = point;
+  }
+  const length = along[STEPS]!;
+  if (length <= ENDS * 2) return whole;
+  const lengthAt = (t: number) => {
+    const step = Math.floor(t * STEPS);
+    const [a, b] = [pointAt(points, step / STEPS), pointAt(points, t)];
+    return along[step]! + Math.hypot(b.x - a.x, b.y - a.y);
+  };
+  const tAt = (far: number) => {
+    const step = along.findIndex((value) => value >= far) - 1;
+    return (step + (far - along[step]!) / (along[step + 1]! - along[step]!)) / STEPS;
+  };
+  const [first, final] = [tAt(ENDS), tAt(length - ENDS)];
+
+  const kept: [number, number][] = [];
   let from = 0;
   for (const [a, b] of gaps) {
-    if (a > from) kept.push([from, a]);
-    from = Math.max(from, b);
+    const [start, end] = [Math.max(a, first), Math.min(b, final)];
+    if (end <= start) continue;
+    if (start > from) kept.push([from, start]);
+    from = end;
   }
-  // Where the last gap reaches the end, a speck is kept for the arrowhead.
-  kept.push([Math.min(from, 1 - 1e-4), 1]);
-  let measured = 0;
-  let length = 0;
-  let last = start;
-  const lengthAt = (t: number) => {
-    // Asked in order, so measured once.
-    for (let step = Math.floor(measured * STEPS) + 1; step / STEPS <= t; step++) {
-      const point = at(step / STEPS);
-      length += Math.hypot(point.x - last.x, point.y - last.y);
-      last = point;
-      measured = step / STEPS;
-    }
-    const point = at(t);
-    return length + Math.hypot(point.x - last.x, point.y - last.y);
-  };
-  return kept.map(([a, b]) => {
-    // The control point of the stretch from a to b.
-    const middle = between(between(start, control, a), between(control, end, a), b);
-    const to = straight ? `L ${write(at(b))}` : `Q ${write(middle)} ${write(at(b))}`;
-    return { path: `M ${write(at(a))} ${to}`, offset: a === 0 ? 0 : round(lengthAt(a)) };
-  });
+  kept.push([from, 1]);
+  const degree = points.length - 1;
+  return kept.map(([a, b]) => ({
+    // The control points of the stretch from a to b.
+    path: written(points.map((_, i) => blossom(points, [...Array<number>(degree - i).fill(a), ...Array<number>(i).fill(b)]))),
+    offset: a === 0 ? 0 : round(lengthAt(a)),
+    from: a,
+    to: b,
+  }));
 }
 
 const reachOf = (index: number) => LOOP + index * LOOP_STEP;
@@ -150,16 +185,15 @@ function loop(box: Rect, index: number): EdgePath {
   const end = { x: middle - half, y: y - GAP };
   const up = y - reachOf(index);
   const top = y - loopHeight(index);
-  const path = `M ${write(start)} C ${write({ x: middle + half * 2, y: up })} ${write({ x: middle - half * 2, y: up })} ${write(end)}`;
+  const points = [start, { x: middle + half * 2, y: up }, { x: middle - half * 2, y: up }, end];
   return {
-    path,
+    path: written(points),
     labelX: middle,
     labelY: top,
-    at: () => ({ x: middle, y: top }),
+    at: (t) => pointAt(points, t),
     end,
     chord: { x: end.x - start.x, y: end.y - start.y },
-    // A loop passes under nothing.
-    pieces: () => [{ path, offset: 0 }],
+    pieces: (gaps) => piecesOf(points, gaps),
   };
 }
 
@@ -172,19 +206,17 @@ export function edgePath(source: Rect, target: Rect, offset: number, self = fals
   if (self) return loop(source, offset);
   const push = offset * FAN + bend;
   const { start, control, end } = curveOf(source, target, push);
-  const straight = push === 0;
-  const line = straight ? `L ${write(end)}` : `Q ${write(control)} ${write(end)}`;
+  const points = push === 0 ? [start, end] : [start, control, end];
   const at = (t: number) => between(between(start, control, t), between(control, end, t), t);
   const { x: labelX, y: labelY } = at(0.5);
-  const path = `M ${write(start)} ${line}`;
   return {
-    path,
+    path: written(points),
     labelX,
     labelY,
     at,
     end,
     chord: { x: end.x - start.x, y: end.y - start.y },
-    pieces: (gaps) => (gaps.length === 0 ? [{ path, offset: 0 }] : piecesOf(start, control, end, straight, gaps)),
+    pieces: (gaps) => piecesOf(points, gaps),
   };
 }
 

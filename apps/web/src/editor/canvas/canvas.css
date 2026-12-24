@@ -134,6 +134,11 @@
     cursor: grab;
     border-radius: var(--radius-lg);
   }
+  /* The end of a line that is in view, on a card that is not: see culling.ts. */
+  .react-flow__node-away {
+    visibility: hidden;
+    pointer-events: none !important;
+  }
   .react-flow__node.dragging {
     cursor: grabbing;
   }

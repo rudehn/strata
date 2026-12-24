@@ -183,3 +183,77 @@ test("a layer is drawn the same after a reload", async ({ page, seed }) => {
   await expect(name(page)).toHaveCount(2);
   await expect.poll(() => picture(page)).toEqual(before);
 });
+
+/** 700 cards in rows of 28, and in the first row a line bent past the card in its middle. */
+function many(): { operations: Operation[]; from: string; to: string } {
+  const ids = Array.from({ length: 700 }, () => randomUUID());
+  const operations = ids.map((id, i) => {
+    const [column, row] = [i % 28, Math.floor(i / 28)];
+    // The middle one of the first three stands a little low, so the line past it bends up.
+    return node(id, `Card ${i + 1}`, column * 320, row * 256 + (i === 1 ? 16 : 0));
+  });
+  return { operations: [...operations, edge(ids[0]!, ids[2]!, "")], from: ids[0]!, to: ids[2]! };
+}
+
+test("in a large layer, a bent line is drawn while only its bend is in view", async ({ page, seed }) => {
+  const { operations } = many();
+  await open(page, seed, operations);
+  const line = page.getByRole("group", { name: "Connection from Card 1 to Card 3" });
+  // All is in view as it opens, and the line passes above the cards of its row.
+  await expect(line).toHaveCount(1);
+  const bend = await line.locator(".react-flow__edge-path").evaluate((path: SVGPathElement) => {
+    const box = path.getBBox();
+    return box.y;
+  });
+  expect(bend).toBeLessThan(0);
+
+  // In close, and then along until the bottom of the view is just above the cards of the first row.
+  const canvas = (await page.locator(".react-flow").boundingBox())!;
+  const view = () =>
+    page.locator(".react-flow__viewport").evaluate((element) => {
+      const { a, e, f } = new DOMMatrix(getComputedStyle(element).transform);
+      return { zoom: a, x: e, y: f };
+    });
+  await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+  while ((await view()).zoom < 1) await page.mouse.wheel(0, -100);
+  const panTo = async (x: number, y: number) => {
+    // A drag by little enough to stay on screen, over and over.
+    for (let i = 0; i < 40; i++) {
+      const now = await view();
+      const [dx, dy] = [x - now.x, y - now.y];
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      const from = { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height / 2 };
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + Math.max(-300, Math.min(300, dx)), from.y + Math.max(-200, Math.min(200, dy)), { steps: 4 });
+      await page.mouse.up();
+    }
+  };
+  const { zoom } = await view();
+  // The middle of the line across the canvas, and its bottom edge between the top of the bend and the cards' tops.
+  await panTo(canvas.width / 2 - 412 * zoom, canvas.height - (bend / 2) * zoom);
+
+  await expect(line).toHaveCount(1);
+  expect((await line.locator(".react-flow__edge-path").boundingBox())!.y).toBeLessThan(canvas.y + canvas.height);
+  // Cards out of view are left out.
+  await expect(card(page, "Card 700")).toHaveCount(0);
+
+  // Further, so that the bend is out of view too.
+  await panTo(canvas.width / 2 - 412 * zoom, canvas.height + 4000);
+  await expect(line).toHaveCount(0);
+});
+
+test("a selected line stays in front while its card is dragged", async ({ page, seed }) => {
+  await open(page, seed, UNDER);
+  // All, so that the line stays selected as a card of its own is dragged.
+  await page.keyboard.press("ControlOrMeta+a");
+  await expect(over(page)).toHaveCount(1);
+  const from = await middle(card(page, "Ledger"));
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 8, from.y + 40, { steps: 5 });
+  await expect(pieces(page)).toHaveCount(1);
+  await expect(over(page)).toHaveCount(1);
+  await page.mouse.up();
+});

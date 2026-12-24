@@ -570,3 +570,29 @@ describe("a name on a routed line", () => {
     expect(labeller.update(nodes, edges, ALL, new Map(routes))).toBe(bent);
   });
 });
+
+describe("while no name can be read", () => {
+  const nodes = new Map([["a", rect(0, 0)], ["b", rect(640, 0)]]);
+  const edges = [named("1", "a", "b", "reads")];
+
+  it("no line is looked at", () => {
+    const untouchable = new Proxy(edges, {
+      get() {
+        throw new Error("The edges were taken.");
+      },
+    });
+
+    expect(new Labeller().update(nodes, untouchable, null).size).toBe(0);
+  });
+
+  it("and the labeller says whether there are names to place in a view", () => {
+    const labeller = new Labeller();
+    expect(labeller.wants(ALL)).toBe(true);
+
+    labeller.update(nodes, edges, { x: 5000, y: 5000, width: 100, height: 100 });
+    expect([labeller.wants({ x: 5000, y: 5000, width: 100, height: 100 }), labeller.wants(ALL)]).toEqual([false, true]);
+
+    labeller.update(nodes, edges, ALL);
+    expect(labeller.wants(ALL)).toBe(false);
+  });
+});

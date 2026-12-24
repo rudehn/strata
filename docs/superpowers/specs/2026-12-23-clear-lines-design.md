@@ -68,6 +68,7 @@ For a line with a card in its way:
 
 - A line that would pass under a card it does not touch bends around it, if a gentle bend is enough: at most a third of its length, and 240 px.
 - Otherwise it passes under the card as today, but stops a little short of it on both sides, as a road does on a map where it goes under another. A line that belongs to a card touches it, and one that does not never does.
+- A line always touches its own two cards: its first and last 8 px are drawn even where another card is within 8 px of them.
 - Pointing at such a line, focusing it or selecting it shows it whole, in front of the cards.
 - Lines between the same two cards stay side by side, far enough apart for their text.
 - While a card is dragged, its own lines are straight and the rest stay. They settle when it is let go.

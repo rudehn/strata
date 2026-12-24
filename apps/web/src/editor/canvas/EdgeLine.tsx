@@ -95,7 +95,8 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
         {/* For when the view is too far out for any label. */}
         {said && !label && <title>{[words.whole.main, words.whole.ends].filter(Boolean).join(", ")}</title>}
       </path>
-      {whole && route.gaps.length > 0 && (
+      {/* Also while its card is dragged, when it is whole but would else go back behind the cards. */}
+      {whole && (route.gaps.length > 0 || from.dragging || to.dragging) && (
         // Among the names, which lie over the cards. It takes no pointer, so the card under it can still be clicked.
         <EdgeLabelRenderer>
           <svg aria-hidden="true" data-edge={id} className={cn("strata-edge-over", (selected || focused) && "selected")}>
