@@ -18,6 +18,7 @@ const size = { scrollHeight: 1000, clientHeight: 400 };
 
 beforeEach(() => {
   size.clientHeight = 400;
+  size.scrollHeight = 1000;
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
     disconnect() {}
@@ -27,7 +28,10 @@ beforeEach(() => {
 function shown() {
   render(<List />);
   const list = screen.getByTestId("list");
+  // Stopped at the end, as a browser stops it.
+  let top = 0;
   Object.defineProperties(list, {
+    scrollTop: { get: () => top, set: (to: number) => void (top = Math.min(to, size.scrollHeight - size.clientHeight)) },
     scrollHeight: { get: () => size.scrollHeight },
     clientHeight: { get: () => size.clientHeight },
   });
@@ -59,6 +63,17 @@ describe("following the conversation", () => {
     size.clientHeight = 320;
     fireEvent.scroll(list);
     expect(screen.getByText("at the end")).toBeDefined();
+  });
+
+  it("takes a way up that comes before it has told of being sent further down", () => {
+    const { list, scrollTo } = shown();
+    scrollTo(600);
+    // More has arrived and it is sent to the new end. The wheel goes up before either scroll is told of.
+    size.scrollHeight = 1100;
+    fireEvent.click(screen.getByRole("button", { name: "Newest" }));
+    list.scrollTop = 692;
+    fireEvent.scroll(list);
+    expect(screen.getByText("away")).toBeDefined();
   });
 
   it("does not take up again on a way down that ends far from the end", () => {

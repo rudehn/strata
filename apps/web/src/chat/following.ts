@@ -15,7 +15,10 @@ export function useFollowing(messages: readonly Said[], extra: unknown) {
 
   const toEnd = () => {
     const element = list.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (!element) return;
+    element.scrollTop = element.scrollHeight;
+    // Noted at once, so that a way up which comes before this scroll is told of is still seen to be one.
+    scrolled.current = element.scrollTop;
   };
   useLayoutEffect(() => {
     if (following.current) toEnd();
