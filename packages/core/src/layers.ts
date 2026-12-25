@@ -58,7 +58,7 @@ export function layerView(graph: Graph, layer: LayerId, hiddenTypes?: ReadonlySe
     }
   }
 
-  const cardOf = cards(graph, layer);
+  const cardOf = cardsIn(graph, layer);
   // What the layer draws, found in one walk over the model: the connection and the cards at its ends. What stands in
   // for something outside is only folded away once all of them have been counted.
   const drawn: GraphEdge[] = [];
@@ -223,13 +223,16 @@ export function pathTo(graph: Graph, id: LayerId): GraphNode[] {
 }
 
 /** Where a connection to a node is drawn: a node of the layer, or a stand-in for something outside it. */
-interface Card {
+export interface Card {
   node: GraphNode;
   inLayer: boolean;
 }
 
-// Each node's card is worked out once, so a whole model takes one walk however deep it is.
-function cards(graph: Graph, layer: LayerId): (id: string) => Card {
+/**
+ * The card that a connection to a node is drawn at in a layer, by the node's id. Each node's card is worked out once, so
+ * a whole model takes one walk however deep it is.
+ */
+export function cardsIn(graph: Graph, layer: LayerId): (id: string) => Card {
   // The open node and what contains it stand in for themselves.
   const path = new Set<string>();
   const known = new Map<string, Card>();
