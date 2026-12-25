@@ -39,6 +39,13 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
     else commands.editDetails();
   }
 
+  /** Goes to the chat, or closes it if it shows, and the panel with it. */
+  function toggleChat() {
+    if (ui.getState().tab !== "chat") return void commands.ask();
+    ui.setState({ tab: "details", details: false, listing: null });
+    store.getState().select({ nodes: new Set(), edges: new Set() });
+  }
+
   // A phone has no room for the name beside the buttons, so they go on a row of their own.
   return (
     <div className="flex flex-wrap items-center gap-x-4 border-b border-border bg-card px-4 py-2 max-sm:gap-x-2 max-sm:gap-y-0 max-sm:px-3 max-sm:pt-0.5 max-sm:pb-px sm:px-6">
@@ -102,7 +109,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
           </Tooltip>
           {chat && (
             <Tooltip content="Chat" shortcut={shortcut("ask")} side="bottom">
-              <Button variant="ghost" size="icon" aria-label="Chat" onClick={commands.ask}>
+              <Button variant="ghost" size="icon" aria-label="Chat" onClick={toggleChat}>
                 <MessageSquare aria-hidden="true" />
               </Button>
             </Tooltip>

@@ -9,18 +9,21 @@ export const chatSettings = createStore<{ chat: Settings["chat"] }>()(() => ({ c
 
 let asking: Promise<void> | undefined;
 
-function load(): void {
+/** Asks until it is answered, less and less often: without the answer the chat's button stays away. */
+function load(wait = 1000): void {
   asking ??= api.settings().then(
     ({ chat }) => chatSettings.setState({ chat }),
-    // Asked again the next time something wants to know.
     () => {
-      asking = undefined;
+      setTimeout(() => {
+        asking = undefined;
+        load(Math.min(wait * 2, 30_000));
+      }, wait);
     },
   );
 }
 
 /** null until it is known that there is a chat. */
 export function useChatSettings(): Settings["chat"] {
-  useEffect(load, []);
+  useEffect(() => load(), []);
   return useStore(chatSettings, (state) => state.chat);
 }

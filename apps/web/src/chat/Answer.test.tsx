@@ -54,6 +54,29 @@ describe("a hostile answer", () => {
   });
 });
 
+// U+202E writes what follows it from right to left, which could make an address read as another one.
+describe("an address that leaves", () => {
+  const BACKWARDS = "\u202e";
+
+  it("cannot be turned round by the words before it", () => {
+    show(`[the provider${BACKWARDS}](https://evil.example/elsewhere) and [again&#x202E;](https://evil.example/b)`);
+
+    for (const link of screen.getAllByRole("link")) {
+      const [words, address] = [...link.querySelectorAll("bdi")];
+      expect(words).toHaveTextContent(/the provider|again/);
+      expect(address).toHaveAttribute("dir", "ltr");
+      expect(address!.textContent).toMatch(/^https:\/\/evil\.example\//);
+    }
+  });
+});
+
+it("names the boxes of a list of tasks", () => {
+  show("- [x] done it\n- [ ] not yet");
+
+  expect(screen.getByRole("checkbox", { name: "Done" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Not done" })).not.toBeChecked();
+});
+
 describe("a link in an answer", () => {
   it("that leaves says where to", () => {
     show("See [the manual](https://example.com/manual), <https://example.com/a> or [mail](mailto:someone@example.com).");

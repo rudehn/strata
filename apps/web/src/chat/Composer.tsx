@@ -55,11 +55,13 @@ export function Composer(props: ComposerProps) {
         value={draft}
         onChange={(event) => onDraft(event.target.value)}
         onKeyDown={onKeyDown}
+        enterKeyHint="send"
       />
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">{aside}</div>
+        {/* One button in two guises. The second click of a double click on "Send" is not a wish to stop. */}
         {busy ? (
-          <Button variant="outline" size="sm" onClick={onStop}>
+          <Button variant="outline" size="sm" onClick={(event) => event.detail < 2 && onStop()}>
             <Square aria-hidden="true" />
             Stop
           </Button>

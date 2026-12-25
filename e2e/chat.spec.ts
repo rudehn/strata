@@ -1,4 +1,5 @@
 // The chat in the editor, with a scripted language model: asking, following the work and reading the answer.
+import type { Page } from "@playwright/test";
 import { expect, expectAccessible, test } from "./fixtures.ts";
 import { gate } from "./language.ts";
 import type { Piece } from "./language.ts";
@@ -194,6 +195,7 @@ test("offers a new conversation when this one is too long", async ({ page, seed,
   await ask(page, "Hello?");
   await expect(conversation(page)).toContainText("This conversation is too long for the language model.");
   await expect(conversation(page).getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(panel(page).getByRole("button", { name: "New conversation" })).toHaveCount(1);
   await expectAccessible(page, RULES);
 
   await conversation(page).getByRole("button", { name: "New conversation" }).click();
@@ -274,4 +276,137 @@ test("is usable in the dark theme", async ({ page, seed, language }) => {
   held.open();
   await expect(conversation(page).getByRole("button", { name: /^Worked/ })).toBeVisible();
   await expectAccessible(page, RULES);
+});
+
+const lines = (from: number, count: number) => Array.from({ length: count }, (_, i) => `Line ${from + i}.`).join("\n\n");
+const at = (page: Page, id: string) => card(page, id).getAttribute("style");
+
+test("keeps the keyboard in the chat when a pressed button goes", async ({ page, seed, language }) => {
+  await open(page, seed);
+  await card(page, ROUTER).click();
+  const before = await at(page, ROUTER);
+  language.says(
+    [{ text: lines(1, 40) }],
+    refused(400, "nonsense"),
+    [{ text: "Here." }],
+    ...Array.from({ length: 25 }, () => [{ call: "describe_model", input: {} }]),
+    [{ text: "Finished." }],
+  );
+  await page.keyboard.press("a");
+  await ask(page, "Count.");
+  await expect(conversation(page).getByText("Line 40.")).toBeInViewport();
+  await conversation(page).evaluate((element) => element.scrollTo(0, 0));
+
+  await panel(page).getByRole("button", { name: "Newest" }).click();
+  await expect(conversation(page)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  expect(await at(page, ROUTER)).toBe(before);
+
+  await ask(page, "Fail.");
+  await conversation(page).getByRole("button", { name: "Try again" }).click();
+  await expect(field(page)).toBeFocused();
+  await expect(conversation(page)).toContainText("Here.");
+
+  await ask(page, "Loop.");
+  await conversation(page).getByRole("button", { name: "Go on" }).click();
+  await expect(field(page)).toBeFocused();
+  await expect(conversation(page)).toContainText("Finished.");
+
+  await panel(page).getByRole("button", { name: "New conversation" }).click();
+  await expect(field(page)).toBeFocused();
+});
+
+test("keeps the keyboard in the field after its buttons, and a double click on Send only sends", async ({ page, seed, language }) => {
+  await open(page, seed);
+  const held = gate();
+  language.says([{ text: "Half. " }, { wait: held.wait }]);
+  await card(page, ROUTER).click();
+  await page.keyboard.press("a");
+
+  await panel(page).getByRole("button", { name: "Leave the selection out" }).click();
+  await expect(field(page)).toBeFocused();
+  await field(page).fill("Tell me.");
+  await panel(page).getByRole("button", { name: "Send" }).dblclick();
+  await expect(conversation(page)).toContainText("Half.");
+  await expect(panel(page).getByRole("button", { name: "Stop" })).toBeVisible();
+  await expect(conversation(page)).not.toContainText("Stopped.");
+  // One button in two guises, which keeps the keyboard.
+  await expect(panel(page).getByRole("button", { name: "Stop" })).toBeFocused();
+
+  await panel(page).getByRole("button", { name: "Stop" }).click();
+  await expect(conversation(page)).toContainText("Stopped.");
+  await expect(panel(page).getByRole("button", { name: "Send" })).toBeFocused();
+});
+
+test("stays where it was scrolled to, however little, and follows its own size", async ({ page, seed, language }) => {
+  await open(page, seed);
+  const held = gate();
+  language.says([{ text: `${lines(1, 30)}\n\n` }, { wait: held.wait }, { text: lines(31, 5) }]);
+  await page.keyboard.press("a");
+  await ask(page, "Count.");
+  const last = conversation(page).getByText("Line 30.");
+  await expect(last).toBeInViewport();
+
+  const top = () => conversation(page).evaluate((element) => element.scrollTop);
+  await conversation(page).hover();
+  await page.mouse.wheel(0, -8);
+  await expect(panel(page).getByRole("button", { name: "Newest" })).toBeVisible();
+  const where = await top();
+  held.open();
+  await expect(conversation(page).getByText("Line 35.")).toBeAttached();
+  // Not pulled to the new end. The wheel may still have been on its way up.
+  expect(await top()).toBeLessThanOrEqual(where);
+
+  await panel(page).getByRole("button", { name: "Newest" }).click();
+  await expect(panel(page).getByRole("button", { name: "Stop" })).toHaveCount(0);
+  // The field grows, and takes its room from the list, as a phone's keyboard would.
+  const below = () => conversation(page).evaluate((element) => Math.round(element.scrollHeight - element.scrollTop - element.clientHeight));
+  const tall = await conversation(page).evaluate((element) => element.clientHeight);
+  await field(page).fill("one\ntwo\nthree\nfour\nfive\nsix");
+  await expect.poll(() => conversation(page).evaluate((element) => element.clientHeight)).toBeLessThan(tall - 40);
+  await expect.poll(below).toBe(0);
+  await field(page).fill("");
+
+});
+
+test("asks again for the settings, when they cannot be had at first", async ({ page, seed, problems }) => {
+  problems.allow(/Failed to load resource/);
+  let asked = 0;
+  await page.route("**/api/settings", (route) => (asked++ === 0 ? route.abort("connectionreset") : route.continue()));
+
+  await open(page, seed);
+
+  await expect(chatButton(page)).toBeVisible();
+});
+
+test("says again what goes to whom, when that is someone else", async ({ page, seed }) => {
+  await page.addInitScript(() => localStorage.setItem("strata.chat.privacy-seen", "another.example"));
+  await open(page, seed);
+
+  await chatButton(page).click();
+
+  await expect(conversation(page)).toContainText("goes to 127.0.0.1");
+});
+
+test("closes by the button that opened it", async ({ page, seed }) => {
+  await open(page, seed);
+  await card(page, ROUTER).click();
+  await chatButton(page).click();
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveAttribute("enterkeyhint", "send");
+
+  await chatButton(page).click();
+
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test("keeps the keyboard in the panel when the chat is tried for again", async ({ page, seed, problems }) => {
+  problems.allow(/Failed to load resource|dynamically imported module/);
+  await page.route("**/assets/ChatPanel-*.js", (route) => route.abort("connectionreset"));
+  await open(page, seed);
+  await chatButton(page).click();
+
+  await panel(page).getByRole("button", { name: "Try again" }).click();
+
+  await expect.poll(() => page.evaluate(() => document.activeElement!.closest("[data-no-letters]") !== null)).toBe(true);
 });

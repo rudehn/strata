@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { nameOf } from "../editor/actions.ts";
 import { useCommands } from "../editor/canvas/commands.ts";
+import { isCoarse } from "../editor/canvas/useCoarsePointer.ts";
 import { useEditor } from "../editor/canvas/ui.ts";
 import { useChatSettings } from "../editor/chatSettings.ts";
 import type { Selection } from "../editor/store.ts";
@@ -14,6 +15,7 @@ import { openChat } from "./chatStore.ts";
 import type { ChatState, NotDone, Said } from "./chatStore.ts";
 import { Composer } from "./Composer.tsx";
 import { brokenText, LIMIT_REACHED, Messages, standing, turnsOf } from "./Messages.tsx";
+import { toldBefore } from "./privacy.ts";
 import { resolverOf } from "./resolve.ts";
 import "./chat.css";
 
@@ -100,6 +102,8 @@ function useFollowing(messages: readonly Said[], extra: unknown) {
   const list = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [atEnd, setAtEnd] = useState(true);
+  // Where it stood when last seen to scroll.
+  const scrolled = useRef(0);
 
   const toEnd = () => {
     const element = list.current;
@@ -108,13 +112,25 @@ function useFollowing(messages: readonly Said[], extra: unknown) {
   useLayoutEffect(() => {
     if (following.current) toEnd();
   }, [messages, extra]);
+  // The list itself changes too: the field under it grows, or a phone's keyboard opens.
+  useEffect(() => {
+    const observer = new ResizeObserver(() => {
+      if (following.current) toEnd();
+    });
+    observer.observe(list.current!);
+    return () => observer.disconnect();
+  }, []);
 
   return {
     list,
     atEnd,
     onScroll: () => {
       const { scrollHeight, scrollTop, clientHeight } = list.current!;
-      following.current = scrollHeight - scrollTop - clientHeight < AT_END;
+      const below = scrollHeight - scrollTop - clientHeight;
+      // Any way up is the person's, unless it is the end that has come up, as when a section folds.
+      const up = scrollTop < scrolled.current;
+      scrolled.current = scrollTop;
+      following.current = below < 1.5 || (!up && below < AT_END);
       setAtEnd(following.current);
     },
     /** Goes to the end, and stays there again. */
@@ -131,9 +147,9 @@ export function ChatPanel() {
   const [chat] = useState(() => openChat(modelId, store));
   const state = useStore(chat);
   const { messages, status, draft, notDone, notKept, proposal } = state;
-  // Read once: it has been said, from the next time on.
-  const [firstTime] = useState(() => !state.seenPrivacy);
   const settings = useChatSettings();
+  // Said the first time, and again when it would go to someone else.
+  const tell = settings && !toldBefore(settings.sentTo);
   const commands = useCommands();
   const graph = useStore(store, (all) => all.graph);
   const selection = useStore(store, (all) => all.selection);
@@ -166,6 +182,14 @@ export function ChatPanel() {
     void chat.getState().send(draft, note());
   }
 
+  /**
+   * For a button that goes when pressed, which would leave the keyboard with the canvas. On touch the conversation, so
+   * that no keyboard comes up.
+   */
+  function keepHere(): void {
+    (isCoarse() ? list : field).current?.focus({ preventScroll: true });
+  }
+
   function startAnew(): void {
     folded.delete(chat);
     setFolds(new Map());
@@ -175,6 +199,9 @@ export function ChatPanel() {
   }
 
   const tokens = tokensOf(messages);
+  const last = messages.at(-1)?.broken;
+  // The conversation then offers a new one itself.
+  const tooLong = typeof last === "object" && last.kind === "too-long";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm">
@@ -187,7 +214,7 @@ export function ChatPanel() {
           tabIndex={0}
           className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         >
-          {firstTime && settings && (
+          {tell && (
             <p className="rounded-md border border-border p-3 text-muted-foreground wrap-anywhere">
               What the assistant reads of this model, and what you write, goes to {settings.sentTo}. Asking uses the
               key&apos;s credit.
@@ -211,8 +238,12 @@ export function ChatPanel() {
               folded.set(chat, next);
               setFolds(next);
             }}
-            onRetry={() => void chat.getState().retry()}
+            onRetry={() => {
+              keepHere();
+              void chat.getState().retry();
+            }}
             onGoOn={() => {
+              keepHere();
               follow();
               void chat.getState().goOn();
             }}
@@ -221,7 +252,11 @@ export function ChatPanel() {
           {tokens && <p className="text-xs text-muted-foreground">{tokens}</p>}
         </div>
         {!atEnd && (
-          <Button variant="outline" size="sm" className="absolute bottom-2 left-1/2 -translate-x-1/2 shadow-md" onClick={follow}>
+          <Button variant="outline" size="sm" className="absolute bottom-2 left-1/2 -translate-x-1/2 shadow-md" onClick={() => {
+            follow();
+            // The button goes, and the arrows are to scroll what it showed.
+            list.current?.focus({ preventScroll: true });
+          }}>
             <ArrowDown aria-hidden="true" />
             Newest
           </Button>
@@ -251,7 +286,7 @@ export function ChatPanel() {
         }}
         aside={
           // Its words stand under the field's edge.
-          status === "idle" && messages.length > 0 ? (
+          status === "idle" && messages.length > 0 && !tooLong ? (
             <Button variant="ghost" size="sm" className="-ml-3" onClick={startAnew}>
               New conversation
             </Button>

@@ -55,3 +55,36 @@ test("lets the canvas be seen when a link is tapped", async ({ page, seed, langu
   }).toBe(true);
   await expect(field(page)).not.toBeFocused();
 });
+
+test("stands on the keyboard also with the view panned a little, with nothing under it", async ({ page, seed }) => {
+  await open(page, seed);
+  await chatButton(page).tap();
+  await expect(field(page)).toBeVisible();
+
+  // Panned to within 40 px of the page's end: the keyboard is still there.
+  await page.evaluate(() => {
+    const view = window.visualViewport!;
+    Object.defineProperty(view, "height", { configurable: true, get: () => 500 });
+    Object.defineProperty(view, "offsetTop", { configurable: true, get: () => 300 });
+    view.dispatchEvent(new Event("resize"));
+  });
+
+  await expect.poll(async () => {
+    const box = (await panel(page).boundingBox())!;
+    return box.y + box.height;
+  }).toBe(800);
+  // No room is kept for what the keyboard covers.
+  expect(await panel(page).evaluate((element) => element.style.paddingBottom)).toBe("0px");
+});
+
+test("leaves the on-screen keyboard down after Try again", async ({ page, seed, language }) => {
+  await open(page, seed);
+  language.says([{ status: 400, body: { error: { message: "No." } } }], [{ text: "Here." }]);
+  await chatButton(page).tap();
+  await ask(page, "Fail.");
+
+  await conversation(page).getByRole("button", { name: "Try again" }).tap();
+
+  await expect(conversation(page)).toBeFocused();
+  await expect(conversation(page)).toContainText("Here.");
+});

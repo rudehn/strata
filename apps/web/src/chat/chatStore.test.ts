@@ -371,11 +371,6 @@ describe("what is kept", () => {
     expect((await openTab()).said().filter((line) => line.startsWith("user"))).toEqual(["user: One", "user: Two", "user: Three"]);
   });
 
-  it("says once in a browser that the privacy notice is new", async () => {
-    expect((await openTab()).state.seenPrivacy).toBe(false);
-    expect((await openTab()).state.seenPrivacy).toBe(true);
-  });
-
   it("forgets the conversations of models that are gone for good", async () => {
     const gone = modelId.replace(/^2/, "3");
     const trashed = modelId.replace(/^2/, "4");

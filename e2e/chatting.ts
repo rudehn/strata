@@ -24,10 +24,9 @@ const MODEL: Operation[] = [
   },
 ];
 
-export async function open(page: Page, seed: Seeding, { privacy = true } = {}): Promise<string> {
+export async function open(page: Page, seed: Seeding): Promise<string> {
   const { id } = await seed.model("Workshop");
   await seed.change(id, MODEL);
-  if (!privacy) await page.addInitScript(() => localStorage.setItem("strata.chat.privacy-seen", "yes"));
   await page.goto(`/models/${id}`);
   await expect(card(page, ROUTER)).toBeVisible();
   await page.evaluate(() => document.fonts.ready);

@@ -15,6 +15,11 @@
 .chat-answer ol {
   list-style: decimal;
 }
+/* A task's box stands where the bullet would. */
+.chat-answer ul > .task-list-item {
+  list-style: none;
+  margin-left: -1.25rem;
+}
 .chat-answer li + li {
   margin-top: 0.125rem;
 }

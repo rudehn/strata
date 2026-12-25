@@ -41,8 +41,14 @@ function A({ href = "", children, node }: ComponentProps<"a"> & ExtraProps) {
   const words = node ? textOf(node) : "";
   return (
     <TextLink href={href} target="_blank" rel="noopener noreferrer" className="wrap-anywhere">
-      {children}
-      {words !== href && `mailto:${words}` !== href && ` (${href})`}
+      {/* Each on its own, so that no mark in the words, or before the link, can turn the address round. */}
+      <bdi>{children}</bdi>
+      {words !== href && `mailto:${words}` !== href && (
+        <>
+          {" ("}
+          <bdi dir="ltr">{href}</bdi>)
+        </>
+      )}
     </TextLink>
   );
 }
@@ -60,6 +66,10 @@ const COMPONENTS: Components = {
   h6: Heading,
   // An image would tell whoever serves it that it was seen, and what its address carries.
   img: ({ alt }) => <>{alt}</>,
+  // The box of a task list, which the words beside it do not name.
+  input: ({ checked }) => (
+    <input type="checkbox" checked={checked ?? false} disabled readOnly aria-label={checked ? "Done" : "Not done"} />
+  ),
   // What is wider than the panel scrolls, also by the keyboard.
   pre: ({ children }) => <pre tabIndex={0}>{children}</pre>,
   table: ({ children }) => (

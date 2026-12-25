@@ -14,11 +14,14 @@ export function useKeyboardRoom(wanted: boolean): CSSProperties | undefined {
     const view = window.visualViewport;
     if (!wanted || !view) return;
     function measure(): void {
-      const covered = Math.round(window.innerHeight - view!.height - view!.offsetTop);
+      // With the view panned towards the page's end, less of the keyboard is below it, and it is there all the same.
+      const keyboard = window.innerHeight - view!.height;
+      const covered = Math.max(0, Math.round(keyboard - view!.offsetTop));
       // Zoomed in, less is seen too, and nothing is in the way.
-      const typing = window.matchMedia(PHONE).matches && view!.scale <= 1.01 && covered > 80;
+      const typing = window.matchMedia(PHONE).matches && view!.scale <= 1.01 && keyboard > 80;
       const most = Math.round(view!.height - ABOVE);
-      setRoom(typing ? { bottom: covered, maxHeight: most, height: most } : undefined);
+      // The keyboard covers the part of the screen that room is otherwise kept for.
+      setRoom(typing ? { bottom: covered, maxHeight: most, height: most, paddingBottom: 0 } : undefined);
     }
     measure();
     view.addEventListener("resize", measure);

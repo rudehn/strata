@@ -43,8 +43,6 @@ export interface ChatState {
   draft: string;
   /** The conversation will not survive a reload. */
   notKept: boolean;
-  /** Whether the chat had been opened in this browser before, and so has said what goes to whom. */
-  seenPrivacy: boolean;
   send(text: string, note: Omit<ChatNote, "news">): Promise<void>;
   stop(): void;
   retry(): Promise<void>;
@@ -57,19 +55,6 @@ export interface ChatState {
 // How often at most an answer is written to storage while it arrives, in milliseconds.
 const WRITE_EVERY = 500;
 const CHANNEL = "strata.chat";
-const PRIVACY_SEEN = "strata.chat.privacy-seen";
-
-function seenPrivacy(): boolean {
-  try {
-    const seen = localStorage.getItem(PRIVACY_SEEN) !== null;
-    localStorage.setItem(PRIVACY_SEEN, "yes");
-    return seen;
-  } catch {
-    // Better said again than never.
-    return false;
-  }
-}
-
 const messages = new WeakMap<object, Message>();
 
 function said({ raw, ...entry }: Kept): Said {
@@ -459,7 +444,6 @@ export function createChat(modelId: string, editor: EditorStore) {
     draft: "",
     notDone: null,
     notKept: false,
-    seenPrivacy: seenPrivacy(),
 
     send: (text, note) => send(text, note, true),
 
