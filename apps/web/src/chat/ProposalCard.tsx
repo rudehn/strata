@@ -89,13 +89,14 @@ function clipped(text: string): string {
 }
 
 /** What one value of one thing would become. Its texts are from outside, and each is kept to itself. */
-function Value({ name, lead, value }: Omit<ValueLine, "key">) {
+function Value({ name, property, lead, value }: Omit<ValueLine, "key">) {
   const [whole, setWhole] = useState(false);
-  const long = isLong(name) || (value !== undefined && isLong(value));
+  const long = [name, property, value].some((text) => text !== undefined && isLong(text));
   const shown = (text: string) => <bdi>{whole ? text : clipped(text)}</bdi>;
   return (
     <li className="py-0.5 text-muted-foreground wrap-anywhere whitespace-pre-wrap">
-      {shown(name)}: {lead}
+      {shown(name)}: {property !== undefined && <>{shown(property)} </>}
+      {lead}
       {value !== undefined && <> “{shown(value)}”</>}
       {long && (
         <>

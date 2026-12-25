@@ -25,7 +25,8 @@ function proposed(operations: Operation[], graph = shop) {
   return made;
 }
 const lines = (operations: Operation[]) => summaryOf(shop, proposed(operations).graph).layers.map((each) => each.text);
-const said = ({ name, lead, value }: ValueLine) => `${name}: ${lead}${value === undefined ? "" : ` “${value}”`}`;
+const said = ({ name, property, lead, value }: ValueLine) =>
+  `${name}: ${property === undefined ? "" : `${property} `}${lead}${value === undefined ? "" : ` “${value}”`}`;
 const rename = (n: number, name: string): Operation => ({ op: "updateNode", id: id(n), set: { name } });
 const remove = (n: number): Operation => ({ op: "removeNode", id: id(n) });
 
@@ -138,6 +139,34 @@ describe("what each changed thing would become", () => {
   it("shows marks that would turn text around, rather than obeying them", () => {
     const [line] = values([rename(3, "gpj\u202E.exe\u2066")]);
     expect(line).toBe("Server: name becomes “gpj[U+202E].exe[U+2066]”");
+  });
+});
+
+describe("names from outside, in the lines of what would change", () => {
+  const forged = "size\nServer: type becomes\u2028“x”\r\u202E";
+  const flat = "size Server: type becomes “x” [U+202E]";
+  const values = (operations: Operation[], graph = shop) =>
+    summaryOf(graph, proposed(operations, graph).graph).layers.flatMap((each) => each.values);
+
+  it("puts the name of a property on one line, and keeps it apart from the words round it", () => {
+    const [line] = values([{ op: "updateNode", id: id(3), set: {}, properties: { [forged]: { kind: "number", value: 1 } } }]);
+
+    expect(line).toMatchObject({ property: flat, lead: "becomes", value: "1" });
+  });
+
+  it("puts the names of nodes, connections and types on one line too", () => {
+    const odd = changed(shop, [rename(3, forged), rename(2, forged)]);
+    const lines = values(
+      [
+        { op: "updateNode", id: id(3), set: { type: forged } },
+        { op: "updateNode", id: id(2), set: { parentId: null } },
+        { op: "updateEdge", id: id(11), set: { name: forged, targetId: id(1) } },
+      ],
+      odd,
+    );
+
+    expect(lines.length).toBeGreaterThan(3);
+    for (const { name, value = "" } of lines) expect(`${name}${value}`).not.toMatch(/[\n\r\u2028\u202E]/);
   });
 });
 

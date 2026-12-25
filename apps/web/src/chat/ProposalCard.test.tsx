@@ -187,6 +187,16 @@ describe("the card of a proposal", () => {
     expect(card()).not.toHaveTextContent("end");
   });
 
+  it("keeps the name of a property to itself, on one line and cut short where long", async () => {
+    const key = `size\ntype becomes ${"very ".repeat(14)}end`;
+    show({ open: proposed({ op: "updateNode", id: id(1), set: {}, properties: { [key]: { kind: "number", value: 1 } } }) });
+
+    const [, property] = [...card().querySelectorAll("li bdi")];
+    expect(property!.textContent).toMatch(/^size type becomes .*…$/);
+    await userEvent.click(button("Read all"));
+    expect(property!.textContent).toBe(key.replace("\n", " "));
+  });
+
   it("says what it would become when it is to be accepted anyway", () => {
     show({ open: proposed(rename(2, "Vault")), graph: changed(shop, [rename(2, "Tape")]) });
 

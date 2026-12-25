@@ -9,6 +9,8 @@ export interface ValueLine {
   key: string;
   /** The thing, as the canvas names it now. */
   name: string;
+  /** The name of the property that would change, which is as much from outside as the thing's own. */
+  property?: string;
   lead: string;
   /** What it would be, or nothing where the lead says it all, as of a value taken away. */
   value?: string;
@@ -38,7 +40,10 @@ export interface Summary {
 const plain = (text: string) =>
   text.replace(/[\u202A-\u202E\u2066-\u2069]/g, (mark) => `[U+${mark.charCodeAt(0).toString(16).toUpperCase()}]`);
 
-const named = (node: GraphNode | undefined) => plain(nameOf(node));
+/** A name from outside, which is also kept from starting a line that would read as one of the card's own. */
+const oneLine = (text: string) => plain(text).replace(/[\s\u0085]+/g, " ");
+
+const named = (node: GraphNode | undefined) => oneLine(nameOf(node));
 
 const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
@@ -99,12 +104,25 @@ const FIELDS: Record<string, string> = {
   pattern: "line pattern",
 };
 const fieldWord = (field: string) =>
-  plain(field.startsWith(PROPERTY) ? field.slice(PROPERTY.length) : (FIELDS[field] ?? field));
+  oneLine(field.startsWith(PROPERTY) ? field.slice(PROPERTY.length) : (FIELDS[field] ?? field));
 
-/** What a field or a property would hold, or that it would hold nothing. */
+/** What a field would hold, or that it would hold nothing. Only a description has lines of its own to keep. */
 function becomes(key: string, name: string, word: string, value: string | number | boolean | null): ValueLine {
   if (value === null || value === "") return { key, name, lead: `${word} is taken away` };
-  return { key, name, lead: `${word} becomes`, value: plain(String(value)) };
+  const text = String(value);
+  return { key, name, lead: `${word} becomes`, value: word === "description" ? plain(text) : oneLine(text) };
+}
+
+/** As becomes, for a property, whose name is apart from the words round it. */
+function propertyBecomes(key: string, name: string, property: string, value: PropertyValue | null): ValueLine {
+  const gone = value === null || value.value === "";
+  return {
+    key,
+    name,
+    property: oneLine(property),
+    lead: gone ? "is taken away" : "becomes",
+    ...(!gone && { value: plain(String(value.value)) }),
+  };
 }
 
 // The order that the values of one thing are said in.
@@ -127,7 +145,7 @@ function valuesOf<T extends GraphNode | GraphEdge>(
       : [becomes(`${id}:${field}`, name, fieldWord(field), value as string | null)];
   });
   const properties = Object.entries(changes.properties ?? {}).map(([property, value]: [string, PropertyValue | null]) =>
-    becomes(`${id}:${PROPERTY}${property}`, name, plain(property), value === null ? null : value.value),
+    propertyBecomes(`${id}:${PROPERTY}${property}`, name, property, value),
   );
   return [...fields, ...properties];
 }
@@ -153,7 +171,7 @@ function nodeValues(graph: Graph, proposed: Graph, was: GraphNode, node: GraphNo
 function edgeValues(graph: Graph, proposed: Graph, was: GraphEdge, edge: GraphEdge): ValueLine[] {
   const changes = changesTo(was, edge);
   if (!changes) return [];
-  const name = plain(connectionName(graph, edge.id));
+  const name = oneLine(connectionName(graph, edge.id));
   let ended = false;
   return valuesOf(edge.id, name, changes, (field) => {
     if (FIELDS[field] !== "ends" || ended) return undefined;
@@ -245,7 +263,7 @@ export function changedOf(graph: Graph, changes: readonly Change[]): ChangeLine[
   }
   return [...byThing.values()].map(({ kind, id, words, removed }) => {
     if (kind === "model") return { kind, id, text: `The model: ${listed([...words])}` };
-    const name = kind === "node" ? named(graph.nodes.get(id)) : plain(connectionName(graph, id));
+    const name = kind === "node" ? named(graph.nodes.get(id)) : oneLine(connectionName(graph, id));
     if (!removed) return { kind, id, text: `${name}: ${listed([...words])}` };
     const what = kind === "node" ? "it or something in it" : "it";
     return { kind, id, text: `${name}, which would be removed: ${what} has changed` };
