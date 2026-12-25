@@ -2,6 +2,31 @@ import { themeScript } from "@rudehn/ui/theme-script";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import type { Plugin } from "vite";
+
+// The chat's own code and what only it uses: nothing of it is to be downloaded before the chat is opened.
+const CHAT_ONLY = /[\\/]src[\\/]chat[\\/]|node_modules[\\/](ai|@ai-sdk|react-markdown|remark-[a-z-]+|micromark[a-z-]*|mdast-[a-z-]+)[\\/]/;
+
+/** Fails the build if the chat's code would be downloaded with the page. */
+function chatApart(): Plugin {
+  return {
+    name: "chat-apart",
+    apply: "build",
+    generateBundle(_, bundle) {
+      const chunks = new Map(Object.values(bundle).flatMap((each) => (each.type === "chunk" ? [[each.fileName, each]] : [])));
+      // What the page itself fetches: the entry, and all that is imported from it without being asked for.
+      const fetched = [...chunks.values()].filter(({ isEntry }) => isEntry);
+      for (const chunk of fetched) {
+        for (const name of chunk.imports) {
+          const next = chunks.get(name);
+          if (next && !fetched.includes(next)) fetched.push(next);
+        }
+      }
+      const found = fetched.flatMap(({ moduleIds }) => moduleIds.filter((id) => CHAT_ONLY.test(id)));
+      if (found.length > 0) this.error(`The chat's code would be downloaded with the page:\n${found.join("\n")}`);
+    },
+  };
+}
 
 export default defineConfig({
   plugins: [
@@ -12,6 +37,7 @@ export default defineConfig({
     },
     react(),
     tailwindcss(),
+    chatApart(),
   ],
   // The content security policy allows no data: URLs for fonts or scripts, so nothing is inlined as one.
   build: {
@@ -30,7 +56,8 @@ export default defineConfig({
             { name: "react", test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/, priority: 1 },
             // Needed by the editor alone, and large.
             { name: "canvas", test: /node_modules[\\/](@xyflow|d3-[a-z]+)[\\/]/, priority: 1 },
-            { name: "vendor", test: /node_modules[\\/].*\.m?js$/ },
+            // Only what the page starts with: what is fetched later, as the chat is, brings its own.
+            { name: "vendor", test: /node_modules[\\/].*\.m?js$/, tags: ["$initial"] },
           ],
         },
       },

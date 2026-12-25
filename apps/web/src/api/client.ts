@@ -8,6 +8,7 @@ import type {
   ErrorResponse,
   ModelDocument,
   ModelSummary,
+  Settings,
 } from "@strata/core";
 
 /** A request that did not succeed. A status of 0 means that no answer came. */
@@ -83,6 +84,7 @@ async function request<T>(
 const model = (id: string) => `/models/${encodeURIComponent(id)}`;
 
 export const api = {
+  settings: () => request<Settings>("GET", "/settings"),
   listModels: () => request<ModelSummary[]>("GET", "/models"),
   listTrash: () => request<ModelSummary[]>("GET", "/trash"),
   createModel: (body: CreateModelRequest) => request<ModelSummary>("POST", "/models", body),

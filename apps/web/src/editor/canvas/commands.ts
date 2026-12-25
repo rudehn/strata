@@ -7,6 +7,7 @@ import { useMemo } from "react";
 import { useNavigate } from "react-router";
 import { addNode, connect, deletionOf, duplicate, moveInto, moveNodes, nameOf, swapEnds } from "../actions.ts";
 import type { Deletion } from "../actions.ts";
+import { chatSettings } from "../chatSettings.ts";
 import { changeElsewhere } from "../elsewhere.ts";
 import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
 import type { Target } from "../layer.ts";
@@ -310,7 +311,7 @@ export function useCommands() {
       if (ui.getState().drag) return;
       leave();
       store.getState().select({ nodes: new Set(), edges: new Set() });
-      ui.setState({ listing: what, details: false });
+      ui.setState({ listing: what, details: false, tab: "details" });
     }
 
     /** Goes to where a connection is drawn on its own, if it is anywhere, and selects it there. */
@@ -349,7 +350,21 @@ export function useCommands() {
       leave();
       store.getState().select({ nodes: new Set(), edges: new Set([id]) });
       // A finger has not asked for the keyboard, which would lie over half of what was just drawn.
-      ui.setState({ made: id, listing: null, details: false, entering: !isCoarse() });
+      // With the chat showing it stays so, and there is no field of the connection's to go to.
+      ui.setState({ made: id, listing: null, details: false, entering: !isCoarse() && ui.getState().tab !== "chat" });
+    }
+
+    /**
+     * Shows the chat and puts the keyboard in its field.
+     * @returns whether there is a chat to show.
+     */
+    function ask(): boolean {
+      if (!chatSettings.getState().chat || ui.getState().drag) return false;
+      settle();
+      // Until the field is there, what is typed is meant for it, and means nothing to the canvas.
+      document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
+      ui.setState({ tab: "chat", chatFocus: true });
+      return true;
     }
 
     /** Opens a node of this layer. A stand-in opens where its node is, with it selected. */
@@ -366,7 +381,7 @@ export function useCommands() {
     function nameConnection(id: string): void {
       settle();
       store.getState().select({ nodes: new Set(), edges: new Set([id]) });
-      ui.setState({ entering: true });
+      ui.setState({ entering: true, tab: "details" });
     }
 
     /** As nameConnection, for a line on screen, which may stand for several: they are then all selected, to be read. */
@@ -376,7 +391,7 @@ export function useCommands() {
       if (line.edges.length === 1) return nameConnection(line.edges[0]!.id);
       settle();
       store.getState().select({ nodes: new Set(), edges: new Set(line.edges.map((edge) => edge.id)) });
-      ui.setState({ entering: true });
+      ui.setState({ entering: true, tab: "details" });
     }
 
     /** Selects a line's connections. Pressed again with Enter, goes into the panel for them. */
@@ -396,6 +411,12 @@ export function useCommands() {
       /** Selects a node, in the layer it is in. */
       showNode: (id: string) => goTo(layerOf(store.getState().graph, id), { node: id }),
       showEdge,
+      /** Goes to a node or a connection that a link names. */
+      goToThing: (kind: "node" | "connection", id: string) => {
+        if (kind === "connection") showEdge(id);
+        else goTo(layerOf(store.getState().graph, id), { node: id });
+      },
+      ask,
       goToEdge,
       list,
       /** Opens the layer above this one. */
@@ -492,7 +513,7 @@ export function useCommands() {
       editDetails() {
         settle();
         const { nodes, edges } = store.getState().selection;
-        ui.setState({ entering: true, listing: null, ...(nodes.size + edges.size === 0 && { details: true }) });
+        ui.setState({ entering: true, listing: null, tab: "details", ...(nodes.size + edges.size === 0 && { details: true }) });
       },
       undo,
       redo: () => reverse("redo"),

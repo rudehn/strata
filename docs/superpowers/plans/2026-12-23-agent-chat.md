@@ -259,7 +259,7 @@ export function openChat(modelId: string, editor: EditorStore): StoreApi<ChatSta
 - Produces: `CanvasUi.tab: "details" | "chat"`; the slot in `ChatPanel` between messages and field where Task 8 puts the proposal's card; `goTo(kind, id)`, which opens the layer of a node or connection, selects it and brings it into view, also a proposed one.
 
 **How:**
-- The side panel gets the tabs "Details" and "Chat" when there is a chat. A toolbar button and the key C open Chat with the field in focus. With Chat showing, selecting changes nothing in the panel but the "About" line. Closing the panel leaves the conversation as it is. Without a chat the panel is as it was, tabs and all.
+- The side panel gets the tabs "Details" and "Chat" when there is a chat. A toolbar button and the key A, for "Ask", open Chat with the field in focus: C connects the selected node. With Chat showing, selecting changes nothing in the panel but the "About" line. Closing the panel leaves the conversation as it is. Without a chat the panel is as it was, tabs and all.
 - `Work.tsx` is "Following the work" of the design, word for word: "Working, 12 s", "Worked for 31 s, 3 steps", "Thinking...". A running step says what it does, such as "Searching for "disk"".
 - `Answer.tsx` renders Markdown with `react-markdown` and `remark-gfm`: no HTML, no images, no headings larger than the panel's own. `node:` and `connection:` links go there; one to something that is gone is plain text. Only http, https and mailto links leave, with their address shown.
 - Enter sends, Shift+Enter makes a line, and Enter that ends a composition (Japanese, Chinese) does not send. The list follows new text unless it was scrolled up, and then offers "Newest".

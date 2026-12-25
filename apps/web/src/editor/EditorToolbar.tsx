@@ -1,5 +1,5 @@
 import { Button, cn, Toolbar, Tooltip, TooltipProvider } from "@rudehn/ui";
-import { Check, CloudAlert, CloudOff, LoaderCircle, Maximize, PanelRight, Plus, Redo2, Search, Undo2 } from "lucide-react";
+import { Check, CloudAlert, CloudOff, LoaderCircle, Maximize, MessageSquare, PanelRight, Plus, Redo2, Search, Undo2 } from "lucide-react";
 import { Link } from "react-router";
 import { useStore } from "zustand";
 import { Mark } from "../shell/Mark.tsx";
@@ -7,6 +7,7 @@ import { Breadcrumbs } from "./Breadcrumbs.tsx";
 import type { Commands } from "./canvas/commands.ts";
 import { ConnectionTypes } from "./ConnectionTypes.tsx";
 import { useEditor } from "./canvas/ui.ts";
+import { useChatSettings } from "./chatSettings.ts";
 import { shortcut } from "./keys.ts";
 import type { SaveState } from "./store.ts";
 
@@ -25,6 +26,7 @@ const SAVE_STATES: Record<SaveState, { text: string; rest?: string; icon: typeof
 export function EditorToolbar({ commands }: { commands: Commands }) {
   const { store, ui } = useEditor();
   const details = useStore(ui, (state) => state.details);
+  const chat = useChatSettings();
   const saveState = useStore(store, (state) => state.saveState);
   const canUndo = useStore(store, (state) => state.canUndo);
   const canRedo = useStore(store, (state) => state.canRedo);
@@ -33,7 +35,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
   /** Goes into the panel, or puts away the model's details if they are all it shows. */
   function toggleDetails() {
     const { nodes, edges } = store.getState().selection;
-    if (details && nodes.size + edges.size === 0) ui.setState({ details: false });
+    if (ui.getState().tab !== "chat" && details && nodes.size + edges.size === 0) ui.setState({ details: false });
     else commands.editDetails();
   }
 
@@ -68,11 +70,13 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
       </div>
       <TooltipProvider>
         {/* On a phone the bar's border is right under the buttons, so their focus ring is drawn inside them. */}
-        <Toolbar label="Editing" className="shrink-0 gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-sm:*:focus-visible:-outline-offset-2">
+        {/* One row on a phone, however narrow: with a chat there is one button more, and they give way to each other. */}
+        <Toolbar label="Editing" className="shrink-0 gap-1 max-sm:w-full max-sm:flex-nowrap max-sm:justify-between max-sm:gap-0 max-sm:*:min-w-0 max-sm:*:focus-visible:-outline-offset-2">
           <Tooltip content="Add node" shortcut={shortcut("addNode")} side="bottom">
-            <Button variant="outline" size="sm" onClick={commands.addAtCentre} className="max-sm:aspect-square max-sm:px-0">
+            {/* With the chat's button beside it, a narrow window has no room for the words. */}
+            <Button variant="outline" size="sm" onClick={commands.addAtCentre} className={cn("max-sm:aspect-square max-sm:px-0", chat && "max-md:aspect-square max-md:px-0")}>
               <Plus aria-hidden="true" />
-              <span className="max-sm:sr-only">Add node</span>
+              <span className={cn("max-sm:sr-only", chat && "max-md:sr-only")}>Add node</span>
             </Button>
           </Tooltip>
           <Tooltip content="Search" shortcut={shortcut("search")} side="bottom">
@@ -96,6 +100,13 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
               <Maximize aria-hidden="true" />
             </Button>
           </Tooltip>
+          {chat && (
+            <Tooltip content="Chat" shortcut={shortcut("ask")} side="bottom">
+              <Button variant="ghost" size="icon" aria-label="Chat" onClick={commands.ask}>
+                <MessageSquare aria-hidden="true" />
+              </Button>
+            </Tooltip>
+          )}
           <Tooltip content="Edit details" shortcut={shortcut("details")} side="bottom">
             <Button variant="ghost" size="icon" aria-label="Details" onClick={toggleDetails}>
               <PanelRight aria-hidden="true" />

@@ -168,7 +168,9 @@ function useArrival(): void {
     } else if (!typing && (from === null || graph.nodes.has(from))) {
       document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
     }
-    ui.setState({ ...resting(), arrived: target !== undefined });
+    // The chat stays with the person from layer to layer.
+    const { tab, chatFocus, aboutLeftOut } = ui.getState();
+    ui.setState({ ...resting(), tab, chatFocus, aboutLeftOut, arrived: target !== undefined });
     store.getState().select(selectionOf(target));
   }, [store, ui, layer, memory]);
 }

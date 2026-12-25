@@ -1,0 +1,264 @@
+// The chat about the model that is open: the conversation, and the field that messages are written in.
+import { Button } from "@rudehn/ui";
+import { ArrowDown } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useStore } from "zustand";
+import { nameOf } from "../editor/actions.ts";
+import { useCommands } from "../editor/canvas/commands.ts";
+import { useEditor } from "../editor/canvas/ui.ts";
+import { useChatSettings } from "../editor/chatSettings.ts";
+import type { Selection } from "../editor/store.ts";
+import type { Graph } from "@strata/core";
+import { unitsOf } from "./announce.ts";
+import { openChat } from "./chatStore.ts";
+import type { ChatState, NotDone, Said } from "./chatStore.ts";
+import { Composer } from "./Composer.tsx";
+import { brokenText, LIMIT_REACHED, Messages, standing, turnsOf } from "./Messages.tsx";
+import { resolverOf } from "./resolve.ts";
+import "./chat.css";
+
+const NOT_DONE: Record<NotDone, string> = {
+  held: "Your message was not sent, because your edits could not be saved yet.",
+  lost: "Your message was not sent, because an edit was lost.",
+  elsewhere: "That was not kept or sent, because another tab went on with the conversation.",
+  unreachable: "The proposal was not accepted, because the server could not be reached.",
+  changed: "The proposal was not accepted, because the model had changed what it sets.",
+  broken: "The proposal was not accepted, because it no longer fitted the model.",
+  replaced: "Nothing was done, because another tab had changed the conversation.",
+  gone: "The proposal was not accepted, because the model had been deleted.",
+};
+
+// Nearer the end than this counts as at it.
+const AT_END = 24;
+
+// What was opened or folded by hand stays so for as long as the chat lives, whether or not it is on screen.
+const folded = new WeakMap<object, ReadonlyMap<string, boolean>>();
+
+const connectionName = (graph: Graph, id: string) => {
+  const edge = graph.edges.get(id)!;
+  return edge.name.trim() || `${nameOf(graph.nodes.get(edge.sourceId))} to ${nameOf(graph.nodes.get(edge.targetId))}`;
+};
+
+/** What is selected, as a message is told it. */
+function chosenOf(graph: Graph, { nodes, edges }: Selection) {
+  return [
+    ...[...nodes].flatMap((id) => {
+      const node = graph.nodes.get(id);
+      return node ? [{ kind: "node" as const, id, name: nameOf(node) }] : [];
+    }),
+    ...[...edges].flatMap((id) =>
+      graph.edges.has(id) ? [{ kind: "connection" as const, id, name: connectionName(graph, id) }] : [],
+    ),
+  ];
+}
+
+const listed = (chosen: { name: string }[]) =>
+  chosen.length > 3
+    ? `${chosen.slice(0, 2).map(({ name }) => name).join(", ")} and ${chosen.length - 2} more`
+    : chosen.map(({ name }) => name).join(", ");
+
+function tokensOf(messages: readonly Said[]) {
+  let [read, written] = [0, 0];
+  for (const { message } of messages) {
+    read += message.tokens?.in ?? 0;
+    written += message.tokens?.out ?? 0;
+  }
+  return read + written > 0 ? `Tokens used: ${read.toLocaleString("en")} in, ${written.toLocaleString("en")} out` : null;
+}
+
+/**
+ * Says each new sentence and step of the answer under way, once. What was there when the chat was shown is not said
+ * again.
+ */
+function Announcer({ messages, status, notDone }: Pick<ChatState, "messages" | "status" | "notDone">) {
+  const turn = turnsOf(messages).at(-1);
+  const units: string[] = [];
+  let key = "";
+  if (turn) {
+    const { working, broken, startedAt } = standing(turn, status);
+    key = `${turn.asked.message.id} ${startedAt}`;
+    units.push(...unitsOf(turn.answer?.message.parts ?? [], !working));
+    if (broken) units.push(brokenText(broken));
+    if (turn.answer?.message.atLimit) units.push(LIMIT_REACHED);
+  }
+  // Where the new begins: all that is there at first, and all of another answer.
+  const [from, setFrom] = useState({ key, count: units.length });
+  if (from.key !== key) setFrom({ key, count: 0 });
+  const said = from.key === key ? units.slice(from.count) : [];
+  return (
+    <div role="log" aria-live="polite" className="sr-only">
+      {said.map((unit, at) => (
+        <p key={`${key} ${at}`}>{unit}</p>
+      ))}
+      {notDone && <p>{NOT_DONE[notDone]}</p>}
+    </div>
+  );
+}
+
+/** Keeps the end in view as more arrives, unless the person has scrolled up to read. */
+function useFollowing(messages: readonly Said[], extra: unknown) {
+  const list = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const [atEnd, setAtEnd] = useState(true);
+
+  const toEnd = () => {
+    const element = list.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  };
+  useLayoutEffect(() => {
+    if (following.current) toEnd();
+  }, [messages, extra]);
+
+  return {
+    list,
+    atEnd,
+    onScroll: () => {
+      const { scrollHeight, scrollTop, clientHeight } = list.current!;
+      following.current = scrollHeight - scrollTop - clientHeight < AT_END;
+      setAtEnd(following.current);
+    },
+    /** Goes to the end, and stays there again. */
+    follow: () => {
+      following.current = true;
+      setAtEnd(true);
+      toEnd();
+    },
+  };
+}
+
+export function ChatPanel() {
+  const { store, ui, modelId, layer } = useEditor();
+  const [chat] = useState(() => openChat(modelId, store));
+  const state = useStore(chat);
+  const { messages, status, draft, notDone, notKept, proposal } = state;
+  // Read once: it has been said, from the next time on.
+  const [firstTime] = useState(() => !state.seenPrivacy);
+  const settings = useChatSettings();
+  const commands = useCommands();
+  const graph = useStore(store, (all) => all.graph);
+  const selection = useStore(store, (all) => all.selection);
+  const leftOut = useStore(ui, (all) => all.aboutLeftOut === selection);
+  const focus = useStore(ui, (all) => all.chatFocus);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const resolve = useMemo(() => resolverOf(graph, proposal?.proposal ?? null), [graph, proposal]);
+  const [folds, setFolds] = useState(() => folded.get(chat) ?? new Map<string, boolean>());
+  const { list, atEnd, onScroll, follow } = useFollowing(messages, notDone);
+
+  // The editor may have been made anew since the chat was.
+  useEffect(() => void openChat(modelId, store), [modelId, store]);
+
+  useEffect(() => {
+    if (!focus) return;
+    field.current?.focus({ preventScroll: true });
+    ui.setState({ chatFocus: false });
+  }, [focus, ui]);
+
+  const chosen = leftOut ? [] : chosenOf(graph, selection);
+  const busy = status === "sending" || status === "answering";
+
+  function note() {
+    const open = layer === null ? undefined : graph.nodes.get(layer);
+    return { layer: open ? { id: open.id, name: nameOf(open) } : null, selected: chosen, more: 0 };
+  }
+
+  function send(): void {
+    follow();
+    void chat.getState().send(draft, note());
+  }
+
+  function startAnew(): void {
+    folded.delete(chat);
+    setFolds(new Map());
+    chat.getState().startAnew();
+    follow();
+    field.current?.focus();
+  }
+
+  const tokens = tokensOf(messages);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col text-sm">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={list}
+          onScroll={onScroll}
+          role="region"
+          aria-label="Conversation"
+          tabIndex={0}
+          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        >
+          {firstTime && settings && (
+            <p className="rounded-md border border-border p-3 text-muted-foreground wrap-anywhere">
+              What the assistant reads of this model, and what you write, goes to {settings.sentTo}. Asking uses the
+              key&apos;s credit.
+            </p>
+          )}
+          {messages.length === 0 && (
+            <p className="text-muted-foreground">Ask about this model, or tell the assistant what to change.</p>
+          )}
+          <Messages
+            messages={messages}
+            status={status}
+            resolve={resolve}
+            onGo={commands.goToThing}
+            nameOf={(ref) => {
+              const id = resolve("node", ref);
+              return id === null ? undefined : nameOf(graph.nodes.get(id));
+            }}
+            folds={folds}
+            onFold={(id, open) => {
+              const next = new Map(folds).set(id, open);
+              folded.set(chat, next);
+              setFolds(next);
+            }}
+            onRetry={() => void chat.getState().retry()}
+            onGoOn={() => {
+              follow();
+              void chat.getState().goOn();
+            }}
+            onStartAnew={startAnew}
+          />
+          {tokens && <p className="text-xs text-muted-foreground">{tokens}</p>}
+        </div>
+        {!atEnd && (
+          <Button variant="outline" size="sm" className="absolute bottom-2 left-1/2 -translate-x-1/2 shadow-md" onClick={follow}>
+            <ArrowDown aria-hidden="true" />
+            Newest
+          </Button>
+        )}
+      </div>
+      {/* Where the open proposal's card goes. */}
+      <div data-slot="proposal" className="shrink-0 px-4 empty:hidden" />
+      {(notDone || notKept || status === "elsewhere") && (
+        <div className="flex shrink-0 flex-col gap-1 border-t border-border px-4 pt-2 text-warning-text">
+          {notDone && <p>{NOT_DONE[notDone]}</p>}
+          {status === "elsewhere" && <p>Another tab is busy with this conversation.</p>}
+          {notKept && <p>This conversation could not be kept in this browser, and will not survive a reload.</p>}
+        </div>
+      )}
+      <Composer
+        fieldRef={field}
+        draft={draft}
+        busy={busy}
+        blocked={status !== "idle"}
+        onDraft={(text) => chat.setState({ draft: text })}
+        onSend={send}
+        onStop={() => chat.getState().stop()}
+        about={chosen.length > 0 ? listed(chosen) : undefined}
+        onLeaveOut={() => {
+          ui.setState({ aboutLeftOut: selection });
+          field.current?.focus();
+        }}
+        aside={
+          // Its words stand under the field's edge.
+          status === "idle" && messages.length > 0 ? (
+            <Button variant="ghost" size="sm" className="-ml-3" onClick={startAnew}>
+              New conversation
+            </Button>
+          ) : null
+        }
+      />
+      <Announcer messages={messages} status={status} notDone={notDone} />
+    </div>
+  );
+}

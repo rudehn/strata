@@ -111,9 +111,13 @@ const TAKEN_SINCE = ".react-flow input, [role=dialog] input";
 
 /** Once it has been drawn, and whatever was closing has given the focus back. */
 export function focusNode(id: string | undefined): void {
+  const before = document.activeElement;
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
-      if (!document.activeElement?.matches(TAKEN_SINCE)) focusTarget(id)?.focus({ preventScroll: true });
+      const now = document.activeElement;
+      // The chat's field may have been asked for meanwhile. One that had the keyboard already is being left.
+      const asked = now !== before && now?.matches("[data-chat-field]");
+      if (!asked && !now?.matches(TAKEN_SINCE)) focusTarget(id)?.focus({ preventScroll: true });
     }),
   );
 }

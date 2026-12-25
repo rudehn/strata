@@ -168,6 +168,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       else if (aboutSelection && focused && isStandIn(focused)) done = true;
       else if (event.shiftKey && event.code === "Digit1") commands.fit();
       else if (key.toLowerCase() === "n" && !event.repeat) commands.addAtCentre();
+      else if (key.toLowerCase() === "a" && !event.repeat) done = commands.ask();
       else if (key.toLowerCase() === "e" && !event.repeat) commands.editDetails();
       else if (key.toLowerCase() === "m" && !event.repeat) commands.startMoving();
       else if ((key.toLowerCase() === "c" || key.toLowerCase() === "o") && !event.repeat) {
