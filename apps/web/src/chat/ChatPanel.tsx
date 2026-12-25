@@ -1,5 +1,5 @@
 // The chat about the model that is open: the conversation, and the field that messages are written in.
-import { Button, Dialog, DialogClose } from "@rudehn/ui";
+import { Button, cn, Dialog, DialogClose } from "@rudehn/ui";
 import { ArrowDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
@@ -31,6 +31,7 @@ const NOT_DONE: Record<NotDone, string> = {
   elsewhere: "That was not done, because another tab had gone on with the conversation.",
   unreachable: "The proposal was not accepted, because the server could not be reached.",
   changed: "The proposal was not accepted, because the model had changed what it sets.",
+  again: "The proposal was not accepted, because the model had changed again since.",
   broken: "The proposal was not accepted, because it no longer fitted the model.",
   replaced: "Nothing was done, because another tab had changed the conversation.",
   gone: "The proposal was not accepted, because the model had been deleted.",
@@ -132,7 +133,7 @@ export function ChatPanel() {
 
   const chosen = leftOut ? [] : chosenOf(graph, selection);
   const busy = status === "sending" || status === "answering";
-  const saidByCard = notDone === "changed" && proposal !== null;
+  const saidByCard = (notDone === "changed" || notDone === "again") && proposal !== null;
 
   function note() {
     // The layer may be one that only the proposal has.
@@ -142,6 +143,9 @@ export function ChatPanel() {
 
   function send(): void {
     follow();
+    // On touch the on-screen keyboard goes away, to show what comes. The conversation takes the focus, as the page
+    // would else, which the editor takes for the canvas.
+    if (isCoarse()) list.current?.focus({ preventScroll: true });
     void chat.getState().send(draft, note());
   }
 
@@ -175,29 +179,51 @@ export function ChatPanel() {
   }
 
   const tokens = tokensOf(messages);
+  // Something is said above the field, and the card has no need to say it too.
+  const quiet = saidByCard && !notKept && status !== "elsewhere";
+  const warned = (!!notDone && !quiet) || notKept || status === "elsewhere";
   const last = messages.at(-1)?.broken;
   // The conversation then offers a new one itself.
   const tooLong = typeof last === "object" && last.kind === "too-long";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm">
-      <div className="relative flex min-h-10 flex-1 flex-col">
+      {/*
+        On a phone with a proposal, room is kept for a few lines of the answer. On the smallest screens the card comes
+        first: there it is one line, and none while something else has to be said.
+      */}
+      <div
+        className={cn(
+          "relative flex min-h-10 flex-1 flex-col",
+          proposal && "max-sm:min-h-8 max-sm:[@media(min-height:601px)]:min-h-20",
+          proposal && warned && "max-sm:[@media(max-height:600px)]:min-h-0",
+          proposal && "[@media(max-height:32rem)]:min-h-0",
+        )}
+      >
         <div
           ref={list}
           onScroll={onScroll}
           role="region"
           aria-label="Conversation"
           tabIndex={0}
-          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          className={cn(
+            "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+            proposal ? "max-sm:py-1" : "max-sm:py-2",
+          )}
         >
+          {/* Before the conversation, so that what shows at its end is the end of the answer. */}
+          {tokens && <p className="text-xs text-muted-foreground">{tokens}</p>}
           {tell && (
             <p className="rounded-md border border-border p-3 text-muted-foreground wrap-anywhere">
-              What the assistant reads of this model, and what you write, goes to {settings.sentTo}. Asking uses the
-              key&apos;s credit.
+              What the assistant reads of this model, and what you write, goes to {settings.sentTo}.
+              {settings.keyed && " Asking uses the key's credit."}
             </p>
           )}
           {messages.length === 0 && (
-            <p className="text-muted-foreground">Ask about this model, or tell the assistant what to change.</p>
+            <p className="text-muted-foreground">
+              Ask about this model, or tell the assistant what to change. It shows you what it would do, and nothing
+              changes until you accept.
+            </p>
           )}
           <Messages
             messages={messages}
@@ -225,7 +251,6 @@ export function ChatPanel() {
             }}
             onStartAnew={wantAnew}
           />
-          {tokens && <p className="text-xs text-muted-foreground">{tokens}</p>}
         </div>
         {!atEnd && (
           <Button variant="outline" size="sm" className="absolute bottom-2 left-1/2 -translate-x-1/2 shadow-md" onClick={() => {
@@ -245,6 +270,7 @@ export function ChatPanel() {
             open={proposal}
             graph={graph}
             status={status}
+            again={notDone === "again"}
             layer={layer}
             onAccept={(anyway) => void chat.getState().accept(anyway)}
             onDiscard={() => chat.getState().discard()}
@@ -266,10 +292,11 @@ export function ChatPanel() {
       </div>
       {(notDone || notKept || status === "elsewhere") && (
         <div
-          className={`flex shrink-0 flex-col gap-1 border-t border-border px-4 pt-2 text-warning-text ${
+          className={cn(
+            "flex shrink-0 flex-col gap-1 border-t border-border px-4 pt-2 text-warning-text max-sm:pt-1 max-sm:text-xs",
             // The card says it, and a phone's sheet has no room to say it twice.
-            saidByCard && !notKept && status !== "elsewhere" ? "max-sm:sr-only" : ""
-          }`}
+            quiet && "max-sm:sr-only",
+          )}
         >
           {notDone && <p>{NOT_DONE[notDone]}</p>}
           {status === "elsewhere" && <p>Another tab is busy with this conversation.</p>}
@@ -292,7 +319,12 @@ export function ChatPanel() {
         aside={
           // Its words stand under the field's edge.
           status === "idle" && messages.length > 0 && !tooLong ? (
-            <Button variant="ghost" size="sm" className="-ml-3" onClick={wantAnew}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={chosen.length > 0 ? "-ml-3 max-sm:ml-0 max-sm:px-1.5" : "-ml-3"}
+              onClick={wantAnew}
+            >
               New conversation
             </Button>
           ) : null

@@ -1,23 +1,44 @@
 // The words of a proposal's card: what it would do in each layer it touches, and what has changed since it was made.
-import { changesTo, proposalSummary } from "@strata/core";
-import type { Counts, Graph, GraphEdge, LayerId, LayerSummary, Standing } from "@strata/core";
+import { changesTo, MODEL_FIELDS, proposalSummary } from "@strata/core";
+import type { Counts, Graph, GraphEdge, GraphNode, LayerId, LayerSummary, PropertyValue, RecordChanges, Standing } from "@strata/core";
 import { nameOf } from "../editor/actions.ts";
 import { pathThrough } from "../editor/layer.ts";
+
+/** One value of one thing, as it would be. */
+export interface ValueLine {
+  key: string;
+  /** The thing, as the canvas names it now. */
+  name: string;
+  lead: string;
+  /** What it would be, or nothing where the lead says it all, as of a value taken away. */
+  value?: string;
+}
 
 export interface LayerLineOf {
   layer: LayerId;
   text: string;
   /** The nodes to bring into view there. */
   ids: string[];
+  /** What the changed things there would become. */
+  values: ValueLine[];
 }
 
 export interface Summary {
   layers: LayerLineOf[];
-  /** Set where the model's own name or description would change, which are in no layer. */
-  model?: string;
+  /** What the model's own name and description would become, which are in no layer. */
+  model: ValueLine[];
   /** All that would go, where the lines have it in more than one place, or where it is asked for. */
   goes?: string;
 }
+
+/**
+ * A text from outside, with the marks that would turn the order of what stands round it, or within it, shown instead
+ * of obeyed.
+ */
+const plain = (text: string) =>
+  text.replace(/[\u202A-\u202E\u2066-\u2069]/g, (mark) => `[U+${mark.charCodeAt(0).toString(16).toUpperCase()}]`);
+
+const named = (node: GraphNode | undefined) => plain(nameOf(node));
 
 const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
@@ -39,7 +60,7 @@ const whatIsDone = ({ nodes, edges }: LayerSummary) =>
  * the line would else be mostly the way there.
  */
 function wayOf(graph: Graph, proposed: Graph, layer: LayerId): string {
-  const names = pathThrough(graph, proposed, layer).map(nameOf);
+  const names = pathThrough(graph, proposed, layer).map(named);
   return (names.length > 2 ? ["…", ...names.slice(-2)] : names).join(" / ");
 }
 
@@ -66,17 +87,113 @@ function touchedIn(graph: Graph, proposed: Graph): Map<LayerId, Set<string>> {
   return layers;
 }
 
-function ofTheModel(graph: Graph, proposed: Graph): string | undefined {
-  const renamed = proposed.name !== graph.name;
-  const described = proposed.description !== graph.description;
-  if (renamed) return `The model: renamed to “${proposed.name}”${described ? ", and its description changed" : ""}`;
-  return described ? "The model: description changed" : undefined;
+const PROPERTY = "properties.";
+const FIELDS: Record<string, string> = {
+  parentId: "container",
+  x: "place",
+  y: "place",
+  width: "size on the canvas",
+  height: "size on the canvas",
+  sourceId: "ends",
+  targetId: "ends",
+  pattern: "line pattern",
+};
+const fieldWord = (field: string) =>
+  plain(field.startsWith(PROPERTY) ? field.slice(PROPERTY.length) : (FIELDS[field] ?? field));
+
+/** What a field or a property would hold, or that it would hold nothing. */
+function becomes(key: string, name: string, word: string, value: string | number | boolean | null): ValueLine {
+  if (value === null || value === "") return { key, name, lead: `${word} is taken away` };
+  return { key, name, lead: `${word} becomes`, value: plain(String(value)) };
+}
+
+// The order that the values of one thing are said in.
+const SAID = ["name", "type", "description", "parentId", "width", "height", "color", "pattern", "sourceId", "targetId"];
+
+/** The values of one node or connection that would change. A new place on the same layer is shown on the canvas. */
+function valuesOf<T extends GraphNode | GraphEdge>(
+  id: string,
+  name: string,
+  changes: RecordChanges<T>,
+  also: (field: string) => ValueLine | undefined,
+): ValueLine[] {
+  const set = Object.entries(changes.set ?? {}).sort(([a], [b]) => SAID.indexOf(a) - SAID.indexOf(b));
+  const fields = set.flatMap(([field, value]): ValueLine[] => {
+    if (field === "x" || field === "y") return [];
+    const other = also(field);
+    if (other) return [other];
+    return FIELDS[field] === "ends" || field === "width" || field === "height"
+      ? []
+      : [becomes(`${id}:${field}`, name, fieldWord(field), value as string | null)];
+  });
+  const properties = Object.entries(changes.properties ?? {}).map(([property, value]: [string, PropertyValue | null]) =>
+    becomes(`${id}:${PROPERTY}${property}`, name, plain(property), value === null ? null : value.value),
+  );
+  return [...fields, ...properties];
+}
+
+function nodeValues(graph: Graph, proposed: Graph, was: GraphNode, node: GraphNode): ValueLine[] {
+  const changes = changesTo(was, node);
+  if (!changes) return [];
+  const name = named(was);
+  let sized = false;
+  return valuesOf(node.id, name, changes, (field) => {
+    if (field === "parentId") {
+      const into = node.parentId;
+      return into === null
+        ? { key: `${node.id}:${field}`, name, lead: "moves to the top" }
+        : { key: `${node.id}:${field}`, name, lead: "moves into", value: named(proposed.nodes.get(into) ?? graph.nodes.get(into)) };
+    }
+    if ((field !== "width" && field !== "height") || sized) return undefined;
+    sized = true;
+    return { key: `${node.id}:size`, name, lead: "size on the canvas becomes", value: `${node.width} by ${node.height}` };
+  });
+}
+
+function edgeValues(graph: Graph, proposed: Graph, was: GraphEdge, edge: GraphEdge): ValueLine[] {
+  const changes = changesTo(was, edge);
+  if (!changes) return [];
+  const name = plain(connectionName(graph, edge.id));
+  let ended = false;
+  return valuesOf(edge.id, name, changes, (field) => {
+    if (FIELDS[field] !== "ends" || ended) return undefined;
+    ended = true;
+    const [from, to] = [edge.sourceId, edge.targetId].map((end) => named(proposed.nodes.get(end)));
+    return { key: `${edge.id}:ends`, name, lead: "ends become", value: `${from} to ${to}` };
+  });
+}
+
+/** By the layer each is counted in. */
+function valuesIn(graph: Graph, proposed: Graph): Map<LayerId, ValueLine[]> {
+  const layers = new Map<LayerId, ValueLine[]>();
+  const put = (layer: LayerId, lines: ValueLine[]) => {
+    if (lines.length === 0) return;
+    const there = layers.get(layer);
+    if (there) there.push(...lines);
+    else layers.set(layer, lines);
+  };
+  for (const node of proposed.nodes.values()) {
+    const was = graph.nodes.get(node.id);
+    if (was) put(node.parentId, nodeValues(graph, proposed, was, node));
+  }
+  for (const edge of proposed.edges.values()) {
+    const was = graph.edges.get(edge.id);
+    if (was) put(proposed.nodes.get(edge.sourceId)!.parentId, edgeValues(graph, proposed, was, edge));
+  }
+  return layers;
+}
+
+function ofTheModel(graph: Graph, proposed: Graph): ValueLine[] {
+  return MODEL_FIELDS.filter((field) => proposed[field] !== graph[field]).map((field) =>
+    becomes(`model:${field}`, "The model", field, proposed[field]),
+  );
 }
 
 /** @param total Whether to say all that would go even where one line has it. */
 export function summaryOf(graph: Graph, proposed: Graph, total = false): Summary {
   const summary = proposalSummary(graph, proposed);
   const touched = touchedIn(graph, proposed);
+  const values = valuesIn(graph, proposed);
   // The top first, and then by name, so that the lines keep their places while the proposal is added to.
   const layers = summary
     .map((each) => ({ each, path: pathThrough(graph, proposed, each.layer).map(nameOf).join("\n") }))
@@ -85,6 +202,7 @@ export function summaryOf(graph: Graph, proposed: Graph, total = false): Summary
       layer: each.layer,
       text: `${each.layer === null ? "At the top" : `In ${wayOf(graph, proposed, each.layer)}`}: ${whatIsDone(each)}`,
       ids: [...(touched.get(each.layer) ?? [])],
+      values: values.get(each.layer) ?? [],
     }));
   const gone = summary.filter(({ nodes, edges }) => nodes.removed + edges.removed > 0);
   const all = (of: "nodes" | "edges") => gone.reduce((sum, each) => sum + each[of].removed, 0);
@@ -105,20 +223,6 @@ export interface ChangeLine {
   id: string;
   text: string;
 }
-
-const PROPERTY = "properties.";
-const FIELDS: Record<string, string> = {
-  parentId: "container",
-  x: "place",
-  y: "place",
-  width: "size on the canvas",
-  height: "size on the canvas",
-  sourceId: "ends",
-  targetId: "ends",
-  pattern: "line pattern",
-};
-const fieldWord = (field: string) =>
-  field.startsWith(PROPERTY) ? field.slice(PROPERTY.length) : (FIELDS[field] ?? field);
 
 const listed = (words: string[]) =>
   words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
@@ -141,7 +245,7 @@ export function changedOf(graph: Graph, changes: readonly Change[]): ChangeLine[
   }
   return [...byThing.values()].map(({ kind, id, words, removed }) => {
     if (kind === "model") return { kind, id, text: `The model: ${listed([...words])}` };
-    const name = kind === "node" ? nameOf(graph.nodes.get(id)) : connectionName(graph, id);
+    const name = kind === "node" ? named(graph.nodes.get(id)) : plain(connectionName(graph, id));
     if (!removed) return { kind, id, text: `${name}: ${listed([...words])}` };
     const what = kind === "node" ? "it or something in it" : "it";
     return { kind, id, text: `${name}, which would be removed: ${what} has changed` };

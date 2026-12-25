@@ -13,6 +13,7 @@ import { showProposal } from "../editor/proposals.ts";
 import type { EditorStore } from "../editor/store.ts";
 import { randomId } from "../lib/randomId.ts";
 import * as conversations from "./conversations.ts";
+import * as drafts from "./drafts.ts";
 import type { Broken, Conversation, Hold, Kept, OpenProposal } from "./conversations.ts";
 import { addNews, noteFor } from "./news.ts";
 import * as turn from "./turn.ts";
@@ -27,11 +28,21 @@ export interface Said extends Omit<Kept, "raw"> {
 /**
  * Why what was last asked for was not done. A message held back: edits cannot be saved for now ("held"), or one was lost
  * ("lost"), or another tab is busy ("elsewhere", also for accepting and starting anew). A proposal not accepted: the
- * model could not be read ("unreachable"), has changed what it sets ("changed") or no longer takes it ("broken"), or
+ * model could not be read ("unreachable"), has changed what it sets ("changed"), has changed once more what was to be
+ * accepted anyway ("again") or no longer takes it ("broken"), or
  * another tab has meanwhile put another in its place or settled it ("replaced", also for discarding and trying again),
  * or the model has been deleted ("gone").
  */
-export type NotDone = "held" | "lost" | "elsewhere" | "unreachable" | "changed" | "broken" | "replaced" | "gone";
+export type NotDone =
+  | "held"
+  | "lost"
+  | "elsewhere"
+  | "unreachable"
+  | "changed"
+  | "again"
+  | "broken"
+  | "replaced"
+  | "gone";
 
 export interface ChatState {
   /** Cleared by the next action. A server's refusal of an accepted change is in the messages' events. */
@@ -62,6 +73,9 @@ export interface ChatState {
 
 // How often at most an answer is written to storage while it arrives, in milliseconds.
 const WRITE_EVERY = 500;
+// What something between says when Strata does not answer it.
+const GATEWAY = [502, 503, 504];
+class NoServer extends Error {}
 const CHANNEL = "strata.chat";
 const messages = new WeakMap<object, Message>();
 
@@ -81,10 +95,16 @@ async function forgetGone(current: string): Promise<void> {
     const there = new Set([...models, ...trash].map(({ id }) => id));
     return ids.filter((id) => !there.has(id));
   };
-  const others = (await conversations.modelIds()).filter((id) => id !== current);
+  const kept = new Set([...(await conversations.modelIds()), ...drafts.modelIds()]);
+  const others = [...kept].filter((id) => id !== current);
   // A second look, as one that is moved to the trash or out of it between the two lists is in neither.
   const gone = await missing(await missing(others));
-  await Promise.all(gone.map((id) => conversations.remove(id)));
+  await Promise.all(
+    gone.map((id) => {
+      drafts.write(id, "");
+      return conversations.remove(id);
+    }),
+  );
 }
 
 /** A chat of its own for a model. openChat gives the tab's. */
@@ -116,6 +136,13 @@ export function createChat(modelId: string, editor: EditorStore) {
   let loaded = false;
   /** The turn whose answer this tab is asking for or reading. */
   let answering: { conversation: string; message: string; turn: string; stop: AbortController } | undefined;
+  /** A message from the field that is on its way, and not yet part of the conversation. */
+  let leaving: string | null = null;
+
+  /** Keeps what is typed and has not gone, so that a reload does not lose it. */
+  function keepDraft(): void {
+    drafts.write(modelId, [leaving, store.getState().draft].filter(Boolean).join("\n\n"));
+  }
 
   const announce = () => channel.postMessage(modelId);
 
@@ -352,10 +379,11 @@ export function createChat(modelId: string, editor: EditorStore) {
   }
 
   /** Begins a turn with `change`, which adds or renews the message to be answered, and takes its answer in. */
-  async function ask(turnId: string, change: Change, stop: AbortController, hold: Hold): Promise<void> {
+  async function ask(turnId: string, change: Change, stop: AbortController, hold: Hold, gone?: () => void): Promise<void> {
     const message = (change(conversation).entries.at(-1)!.raw as { id: string }).id;
     const own = (answering = { conversation: conversation.id, message, turn: turnId, stop });
     await keep(change);
+    gone?.();
     // Stopped while it was being written: stop() has marked it.
     if (!stop.signal.aborted) await answer(own, hold);
     if (answering === own) answering = undefined;
@@ -398,9 +426,9 @@ export function createChat(modelId: string, editor: EditorStore) {
 
     let failed: Broken | undefined;
     try {
-      const response = await api.chat(modelId, request, signal).catch(() => {
-        throw new AnswerFailed({ kind: "unreachable" });
-      });
+      // Strata itself, and not the language model, which a failure that it sends is about.
+      const response = await api.chat(modelId, request, signal).catch(() => null);
+      if (!response || GATEWAY.includes(response.status)) throw new NoServer();
       doing = "answering";
       publish();
       for await (const message of readAnswer(response, extra)) {
@@ -408,7 +436,9 @@ export function createChat(modelId: string, editor: EditorStore) {
         if (message.parts.length > 0 || message.tokens) arrived(turn.answered(own.turn, message, startedAt));
       }
     } catch (error) {
-      if (error instanceof AnswerFailed) {
+      if (error instanceof NoServer) {
+        failed = "no-server";
+      } else if (error instanceof AnswerFailed) {
         failed = error.failure.code === "cut-off" ? "cut-off" : error.failure;
       } else {
         reportError(error);
@@ -438,8 +468,15 @@ export function createChat(modelId: string, editor: EditorStore) {
     const pending = { raw: userMessage(id, text).raw, startedAt };
     preview = (now) => ({ ...now, entries: [...now.entries, pending] });
     const saved = saving(stop.signal);
-    store.setState({ notDone: null, ...(fromField && { draft: "" }) });
     let went = false;
+    if (fromField) leaving = text;
+    store.setState({ notDone: null, ...(fromField && { draft: "" }) });
+    /** The message is part of the conversation now, or back in the field. */
+    const arrived = () => {
+      if (!fromField) return;
+      leaving = null;
+      keepDraft();
+    };
     try {
       await alone("sending", async (hold) => {
         const outcome = await saved();
@@ -456,10 +493,14 @@ export function createChat(modelId: string, editor: EditorStore) {
         preview = undefined;
         const change = turn.begin({ raw, startedAt }, news.length, turnId, turn.idOf(entries.at(-1)), !!anew);
         if (fromField) change.returns = { id, text };
-        await ask(turnId, change, stop, hold);
+        await ask(turnId, change, stop, hold, arrived);
       });
     } finally {
-      if (!went && fromField) giveBack(text);
+      if (!went && fromField) {
+        leaving = null;
+        giveBack(text);
+      }
+      arrived();
     }
   }
 
@@ -467,7 +508,7 @@ export function createChat(modelId: string, editor: EditorStore) {
     messages: [],
     proposal: null,
     status: "idle",
-    draft: "",
+    draft: drafts.read(modelId),
     notDone: null,
     notKept: false,
 
@@ -544,7 +585,7 @@ export function createChat(modelId: string, editor: EditorStore) {
         if (standing.state === "broken") return refuse("broken");
         // Anyway is for what was shown, and no more.
         const agreed = anyway && sameStakes(anyway, current.getState().graph, open.proposal);
-        if (standing.state === "changed" && !agreed) return refuse("changed");
+        if (standing.state === "changed" && !agreed) return refuse(anyway ? "again" : "changed");
         const refusal = await new Promise<Error | { message: string } | null>((done) => {
           const error = current.getState().edit("Accept proposal", standing.operations, undefined, {
             author: "Assistant",
@@ -594,6 +635,10 @@ export function createChat(modelId: string, editor: EditorStore) {
         .catch(reportError);
     },
   }));
+
+  store.subscribe((now, last) => {
+    if (now.draft !== last.draft) keepDraft();
+  });
 
   return {
     store,

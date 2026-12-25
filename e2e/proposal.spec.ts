@@ -110,6 +110,7 @@ test("is added to by a later message, and accepted as it then is", async ({ page
   await ask(page, "Call it Vault instead.");
   await expect(conversation(page)).toContainText("Renamed.");
   await expect(proposalCard(page)).toContainText("At the top: 1 node changed");
+  await expect(proposalCard(page)).toContainText("Router: name becomes “Gateway”");
   await expect(proposalCard(page)).toContainText("In Rack: 1 node and 1 connection added");
 
   await button(page, "Accept").click();
@@ -312,7 +313,7 @@ test("says what is proposed when only the model's name would change", async ({ p
   const id = await open(page, seed);
   await propose(page, language, [{ do: "change_model", name: "Studio" }]);
 
-  await expect(proposalCard(page)).toContainText("The model: renamed to “Studio”");
+  await expect(proposalCard(page)).toContainText("The model: name becomes “Studio”");
   await expect(button(page, "Show")).toHaveCount(0);
   await button(page, "Accept").click();
   await expect.poll(async () => (await seed.read(id)).name).toBe("Studio");

@@ -193,7 +193,10 @@ describe("failures", () => {
   it.each([
     [413, { kind: "too-long", code: 413 }],
     [500, { kind: "failed", code: 500 }],
-    ["offline" as const, { kind: "unreachable" }],
+    ["offline" as const, "no-server"],
+    [502, "no-server"],
+    [503, "no-server"],
+    [504, "no-server"],
   ])("says why there is no answer at all: %s", async (refusal, failure) => {
     const tab = await openTab();
     refusals.push(refusal);
@@ -556,7 +559,7 @@ describe("accepting", () => {
     await tab.state.accept(shown);
 
     expect(server.graph.nodes.size).toBe(4);
-    expect(tab.state).toMatchObject({ status: "idle", notDone: "changed" });
+    expect(tab.state).toMatchObject({ status: "idle", notDone: "again" });
     expect(tab.state.proposal).not.toBeNull();
     expect(tab.editor.state.graph.nodes.size).toBe(4);
 
@@ -575,7 +578,7 @@ describe("accepting", () => {
     await tab.state.accept(shown);
 
     expect(server.graph.nodes.get(id(1))).toMatchObject({ name: "Modem", description: "Theirs" });
-    expect(tab.state).toMatchObject({ status: "idle", notDone: "changed" });
+    expect(tab.state).toMatchObject({ status: "idle", notDone: "again" });
   });
 
   it("accepts anyway although something it leaves alone has changed since it was shown", async () => {
@@ -1394,5 +1397,40 @@ describe("what another tab has done meanwhile", () => {
     expect(tab.state.notDone).toBe("replaced");
     expect(tab.state.proposal?.proposal ?? null).toEqual(theirs);
     expect((await read(modelId))!.proposal?.proposal ?? null).toEqual(theirs);
+  });
+});
+
+describe("what is typed and not yet sent", () => {
+  const key = () => `strata.draft.${modelId}`;
+
+  it("is there again in a chat made anew, as after a reload", async () => {
+    const tab = await openTab();
+    tab.chat.setState({ draft: "Half a thought" });
+
+    expect((await openTab()).state.draft).toBe("Half a thought");
+  });
+
+  it("is kept until the message has gone, and not after", async () => {
+    const tab = await openTab();
+    tab.chat.setState({ draft: "Hello" });
+    const before = asked.length;
+
+    void tab.state.send("Hello", NOTHING);
+
+    expect(tab.state.draft).toBe("");
+    expect(localStorage.getItem(key())).toBe("Hello");
+    await settle();
+    expect(asked.length).toBe(before + 1);
+    expect(localStorage.getItem(key())).toBeNull();
+    await asked.at(-1)!.finish();
+  });
+
+  it("goes with a model that is gone for good", async () => {
+    const gone = "strata.draft.30000000-0000-4000-8000-000000000001";
+    localStorage.setItem(gone, "Hello");
+
+    await openTab();
+
+    expect(localStorage.getItem(gone)).toBeNull();
   });
 });

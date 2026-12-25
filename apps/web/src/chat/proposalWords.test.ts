@@ -3,6 +3,7 @@ import type { Graph, Operation } from "@strata/core";
 import { describe, expect, it } from "vitest";
 import { addEdge, addNode, edge, id } from "../editor/storeTesting.ts";
 import { changedOf, summaryOf } from "./proposalWords.ts";
+import type { ValueLine } from "./proposalWords.ts";
 
 function changed(graph: Graph, operations: Operation[]): Graph {
   const result = applyBatch(graph, operations);
@@ -24,6 +25,7 @@ function proposed(operations: Operation[], graph = shop) {
   return made;
 }
 const lines = (operations: Operation[]) => summaryOf(shop, proposed(operations).graph).layers.map((each) => each.text);
+const said = ({ name, lead, value }: ValueLine) => `${name}: ${lead}${value === undefined ? "" : ` “${value}”`}`;
 const rename = (n: number, name: string): Operation => ({ op: "updateNode", id: id(n), set: { name } });
 const remove = (n: number): Operation => ({ op: "removeNode", id: id(n) });
 
@@ -60,10 +62,10 @@ describe("what a proposal would do, in a line for each layer", () => {
     const summary = summaryOf(shop, proposed([{ op: "updateModel", set: { name: "Store", description: "Notes" } }]).graph);
 
     expect(summary.layers).toEqual([]);
-    expect(summary.model).toBe("The model: renamed to “Store”, and its description changed");
-    expect(summaryOf(shop, proposed([{ op: "updateModel", set: { description: "Notes" } }]).graph).model).toBe(
-      "The model: description changed",
-    );
+    expect(summary.model.map(said)).toEqual([
+      "The model: name becomes “Store”",
+      "The model: description becomes “Notes”",
+    ]);
   });
 
   it("knows which cards of a layer to bring into view", () => {
@@ -73,6 +75,69 @@ describe("what a proposal would do, in a line for each layer", () => {
     expect(of.get(id(1))).toEqual([id(2), id(3)]);
     // With the ends of the connection that goes, which is counted in the layer of its source.
     expect(of.get(null)).toEqual([id(3), id(4)]);
+  });
+});
+
+describe("what each changed thing would become", () => {
+  const values = (operations: Operation[], graph = shop) =>
+    summaryOf(graph, proposed(operations, graph).graph).layers.flatMap((each) => each.values.map(said));
+
+  it("says the new value of a name, a type, a description and a property", () => {
+    expect(
+      values([
+        { op: "updateNode", id: id(3), set: { name: "Host", type: "computer", description: "Downstairs" }, properties: { ram: { kind: "number", value: 16 } } },
+      ]),
+    ).toEqual([
+      "Server: name becomes “Host”",
+      "Server: type becomes “computer”",
+      "Server: description becomes “Downstairs”",
+      "Server: ram becomes “16”",
+    ]);
+  });
+
+  it("says of a value that is taken away that it is", () => {
+    const full = changed(shop, [
+      { op: "updateNode", id: id(3), set: { type: "computer" }, properties: { ram: { kind: "number", value: 16 } } },
+      { op: "updateEdge", id: id(11), set: { name: "feeds", color: "teal", pattern: "dashed" } },
+    ]);
+
+    expect(
+      values(
+        [
+          { op: "updateNode", id: id(3), set: { type: "" }, properties: { ram: null } },
+          { op: "updateEdge", id: id(11), set: { name: "", color: null, pattern: null } },
+        ],
+        full,
+      ).sort(),
+    ).toEqual([
+      "Server: ram is taken away",
+      "Server: type is taken away",
+      "feeds: color is taken away",
+      "feeds: line pattern is taken away",
+      "feeds: name is taken away",
+    ]);
+  });
+
+  it("says the colors, patterns and ends of a connection", () => {
+    expect(values([{ op: "updateEdge", id: id(11), set: { color: "teal", pattern: "dotted", targetId: id(1) } }])).toEqual([
+      "Disk to Server: color becomes “teal”",
+      "Disk to Server: line pattern becomes “dotted”",
+      "Disk to Server: ends become “Disk to Rack”",
+    ]);
+  });
+
+  it("says where a node moves into, and nothing of a place on the same layer", () => {
+    expect(values([{ op: "updateNode", id: id(3), set: { parentId: id(1) } }])).toEqual(["Server: moves into “Rack”"]);
+    expect(values([{ op: "updateNode", id: id(2), set: { parentId: null } }])).toEqual(["Disk: moves to the top"]);
+    expect(values([{ op: "updateNode", id: id(3), set: { x: 900 } }])).toEqual([]);
+    expect(values([{ op: "updateNode", id: id(3), set: { width: 300 } }])).toEqual([
+      "Server: size on the canvas becomes “300 by 64”",
+    ]);
+  });
+
+  it("shows marks that would turn text around, rather than obeying them", () => {
+    const [line] = values([rename(3, "gpj\u202E.exe\u2066")]);
+    expect(line).toBe("Server: name becomes “gpj[U+202E].exe[U+2066]”");
   });
 });
 

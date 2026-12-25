@@ -95,7 +95,7 @@ describe("the card of a proposal", () => {
   it("says what is proposed when only the model's name would change", () => {
     show({ open: proposed({ op: "updateModel", set: { name: "Store" } }) });
 
-    expect(card()).toHaveTextContent("The model: renamed to “Store”");
+    expect(card()).toHaveTextContent("The model: name becomes “Store”");
     button("Accept");
     absent("Show");
   });
@@ -168,6 +168,39 @@ describe("the card of a proposal", () => {
     expect(calls.onAccept).toHaveBeenCalled();
     absent("Discard");
     absent("Ask again");
+  });
+
+  it("lists each changed thing with its new value under its layer's line", () => {
+    show({ open: proposed(rename(2, "Vault")) });
+
+    expect(card()).toHaveTextContent("Disk: name becomes “Vault”");
+  });
+
+  it("clips a long value, and shows the whole of it when asked", async () => {
+    const long = `${"word ".repeat(40)}end`;
+    show({ open: proposed({ op: "updateNode", id: id(1), set: { description: long } }) });
+
+    expect(card()).not.toHaveTextContent("end");
+    await userEvent.click(button("Read all"));
+    expect(card()).toHaveTextContent("end");
+    await userEvent.click(button("Read less"));
+    expect(card()).not.toHaveTextContent("end");
+  });
+
+  it("says what it would become when it is to be accepted anyway", () => {
+    show({ open: proposed(rename(2, "Vault")), graph: changed(shop, [rename(2, "Tape")]) });
+
+    expect(card()).toHaveTextContent("Tape: name becomes “Vault”");
+  });
+
+  it("says that it has changed again when accepting anyway was refused for that", () => {
+    const props = { open: proposed(rename(2, "Vault")), graph: changed(shop, [rename(2, "Tape")]) };
+    const view = show(props);
+    expect(card()).not.toHaveTextContent("It has changed again since.");
+
+    view.again({ ...props, again: true });
+
+    expect(card()).toHaveTextContent("It has changed again since.");
   });
 
   it("keeps the keyboard when the button that had it goes", () => {

@@ -58,7 +58,9 @@ test("says once what goes to whom", async ({ page, seed, stack }) => {
   await page.keyboard.press("a");
 
   await expect(conversation(page)).toContainText(`goes to ${stack.sentTo}`);
-  await expect(conversation(page)).toContainText("uses the key's credit");
+  // This server has no key, and so none is spent.
+  await expect(conversation(page)).not.toContainText("key's credit");
+  await expect(conversation(page)).toContainText("It shows you what it would do, and nothing changes until you accept.");
 
   await page.goto(`/models/${id}`);
   await chatButton(page).click();
@@ -166,11 +168,16 @@ const refused = (status: number, code: string): Piece[] => [{ status, body: { er
 
 const FAILURES: [string, Piece[][], string][] = [
   ["a wrong key", [refused(401, "invalid_api_key")], "The language model did not accept the server's key."],
-  ["no credit", [refused(402, "insufficient_quota")], "The key is out of credit."],
+  ["no credit", [refused(402, "insufficient_quota")], "The key is out of credit or has reached its spending limit."],
   ["a busy provider", [refused(429, "rate_limit"), refused(429, "rate_limit")], "The language model is too busy just now."],
   ["a provider not reached", [refused(502, "bad_gateway"), refused(502, "bad_gateway")], "The language model could not be reached."],
   ["a refusal", [refused(400, "content_filter")], "The language model would not answer this."],
   ["another failure", [refused(400, "nonsense")], "The answer failed."],
+  [
+    "an unknown language model",
+    [refused(404, "model_not_found")],
+    "The answer failed. Check the server's AGENT_MODEL, and AGENT_BASE_URL if it is set.",
+  ],
 ];
 
 for (const [what, turns, said] of FAILURES) {
@@ -409,4 +416,36 @@ test("keeps the keyboard in the panel when the chat is tried for again", async (
   await panel(page).getByRole("button", { name: "Try again" }).click();
 
   await expect.poll(() => page.evaluate(() => document.activeElement!.closest("[data-no-letters]") !== null)).toBe(true);
+});
+
+test("says that the server could not be reached, and not the language model", async ({ page, seed, context, problems }) => {
+  await open(page, seed);
+  problems.allow(/Failed to load resource|ERR_INTERNET_DISCONNECTED/);
+  await page.keyboard.press("a");
+  await context.setOffline(true);
+
+  await ask(page, "Hello?");
+
+  await expect(conversation(page)).toContainText("The server could not be reached.");
+  await expect(conversation(page)).not.toContainText("language model");
+  await expect(conversation(page).getByRole("button", { name: "Try again" })).toBeVisible();
+  await context.setOffline(false);
+});
+
+test("keeps what is typed and not sent through a reload, until it is sent", async ({ page, seed, language }) => {
+  await open(page, seed);
+  await page.keyboard.press("a");
+  await field(page).fill("Half a thought");
+
+  await page.reload();
+  await chatButton(page).click();
+  await expect(field(page)).toHaveValue("Half a thought");
+
+  language.says([{ text: "Heard." }]);
+  await field(page).press("Enter");
+  await expect(conversation(page)).toContainText("Heard.");
+  await page.reload();
+  await chatButton(page).click();
+  await expect(conversation(page)).toContainText("Heard.");
+  await expect(field(page)).toHaveValue("");
 });
