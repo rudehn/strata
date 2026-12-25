@@ -15,7 +15,9 @@ export function resolverOf(graph: Graph, proposal: Proposal | null): Resolve {
   return (kind, ref) => {
     const start = ref.toLowerCase();
     if (start.length < SHORTEST) return null;
-    const ids = (kind === "node" ? seen.nodes : seen.edges).keys();
+    // What there is, also what would be removed, and what would be added.
+    const of = kind === "node" ? "nodes" : "edges";
+    const ids = new Set([...graph[of].keys(), ...seen[of].keys()]);
     let found: string | null = null;
     for (const id of ids) {
       if (!id.startsWith(start)) continue;

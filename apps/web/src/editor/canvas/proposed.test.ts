@@ -173,10 +173,38 @@ describe("what a proposal adds to a layer", () => {
     expect(overlay.lines.map(({ edge }) => edge.id)).toEqual(["ab", "ac"]);
   });
 
+  it("tells the connections there already are from those it adds or gives another end", () => {
+    const moved = changed(graph, [node("n", 0), node("a", 0, "n"), node("b", 400, "n"), edge("ad", "a", "d")]);
+
+    expect(over(graph, moved, "n").lines.map(({ edge, quiet }) => [edge.id, quiet])).toEqual([
+      ["ab", true],
+      ["ad", false],
+    ]);
+  });
+
+  it("has the connections of what it moves into a layer, and none of what only moves in it", () => {
+    const connected = graphOf([a, b, c, inB], [edge("ac", "a", "c"), edge("cd", "c", "d")]);
+    const into = changed(connected, [node("c", 0, "b")]);
+    const within = changed(connected, [node("c", 1200)]);
+
+    expect(over(connected, into, "b").lines.map(({ edge, quiet }) => [edge.id, quiet])).toEqual([
+      ["ac", true],
+      ["cd", true],
+    ]);
+    expect(over(connected, within).lines).toEqual([]);
+  });
+
+  it("says how much would be inside a card that has nothing inside it", () => {
+    const proposed = changed(graph, [node("n", 0, "a"), node("m", 0, "b")]);
+
+    // b has something inside as it is, which its card says.
+    expect([...over(graph, proposed).inside]).toEqual([["a", 1]]);
+  });
+
   it("is nothing where there is no proposal", () => {
     const overlay = over(graph, graph);
 
-    expect(overlay).toEqual({ ghosts: [], lines: [], marks: new Map() });
+    expect(overlay).toEqual({ ghosts: [], lines: [], marks: new Map(), inside: new Map(), whole: false });
     expect(over(graph, graph)).toBe(overlay);
   });
 

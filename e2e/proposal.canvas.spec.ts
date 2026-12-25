@@ -51,9 +51,9 @@ const group = (page: Page, name: string) => page.getByRole("group", { name, exac
 const ghosts = (page: Page) => page.locator(".react-flow__node-ghost");
 const view = (page: Page) => page.locator(".react-flow__viewport").getAttribute("style");
 
-async function open(page: Page, seed: Seeding, layer = ""): Promise<string> {
+async function open(page: Page, seed: Seeding, layer = "", more: Operation[] = []): Promise<string> {
   const { id } = await seed.model("Workshop");
-  await seed.change(id, MODEL);
+  await seed.change(id, [...MODEL, ...more]);
   await page.goto(`/models/${id}${layer}`);
   await expect(page.locator(".react-flow__node").first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
@@ -279,6 +279,113 @@ test("stands in for what a proposed connection leads out to", async ({ page, see
   await expectAccessible(page, ["region"]);
 });
 
+/** The one notice there is when the layer that was asked for is not there. */
+const lost = (page: Page) => page.getByText("is no longer there");
+
+test("stays in a container that would be removed, and opens one", async ({ page, seed, language }) => {
+  const id = await open(page, seed, `/${RACK}`);
+  await propose(page, language, [{ do: "remove_node", node: RACK }]);
+  await closePanel(page);
+
+  await expect(group(page, "Main disk, proposed to be removed")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Rack" })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/models/${id}/${RACK}$`));
+  await expect(lost(page)).toHaveCount(0);
+
+  await page.keyboard.press("u");
+  await expect(group(page, "Rack, 1 inside, proposed to be removed")).toBeVisible();
+  await card(page, RACK!).getByRole("button", { name: "1 inside" }).click();
+  await expect(page.getByRole("heading", { name: "Rack" })).toBeVisible();
+  await expect(group(page, "Main disk, proposed to be removed")).toBeVisible();
+
+  // By its address, and in another tab.
+  await page.reload();
+  await expect(group(page, "Main disk, proposed to be removed")).toBeVisible();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await expect(group(other, "Main disk, proposed to be removed")).toBeVisible();
+  await expect(other.getByRole("heading", { name: "Rack" })).toBeVisible();
+  await expect(lost(other)).toHaveCount(0);
+});
+
+test("says where a container is, not where it is proposed to be, and goes up to there", async ({ page, seed, language }) => {
+  await open(page, seed, `/${DISK}`, [node(randomUUID(), "Platter", 0, 0, DISK)]);
+  await propose(page, language, [
+    { do: "move_node", node: RACK, inside: PRINTER, x: 0, y: 0 },
+    { do: "change_node", node: RACK, name: "Big rack" },
+  ]);
+  await closePanel(page);
+
+  const path = page.getByRole("navigation", { name: "Breadcrumbs" });
+  await expect(path.getByRole("link")).toHaveText(["Workshop", /Rack$/]);
+  await expect(path).not.toContainText("Printer");
+  await expect(path).not.toContainText("Big rack");
+  await page.keyboard.press("u");
+  await expect(page.getByRole("heading", { name: "Rack", exact: true })).toBeVisible();
+  await expect(path.getByRole("link")).toHaveText([/Workshop$/]);
+});
+
+test("draws the connections there already are as they are, in a container that is only proposed", async ({ page, seed, language }) => {
+  await open(page, seed);
+  await propose(page, language, [
+    { do: "add_node", as: "new:box", inside: null, name: "Box", x: 0, y: 240 },
+    { do: "move_node", node: ROUTER, inside: "new:box", x: 0, y: 0 },
+    { do: "move_node", node: PRINTER, inside: "new:box", x: 400, y: 0 },
+  ]);
+  await closePanel(page);
+  await page.getByRole("button", { name: "Open Box, 2 inside" }).click();
+
+  await expect(group(page, "Router, where it is proposed to move")).toBeVisible();
+  await expect(page.getByLabel("Connection from Router to Printer: serves (network)", { exact: true })).toBeAttached();
+  await expect(group(page, "Rack, outside Box")).toBeVisible();
+  await expect(group(page, "Scanner, outside Box")).toBeVisible();
+  await expect(page.locator(".strata-proposed-band")).toHaveCount(0);
+  await expect(page.locator('[aria-label*="proposed to be added"], [aria-label*="proposed connection"]')).toHaveCount(0);
+});
+
+test("draws the connections of a copy moved into a layer, where both ends are in view", async ({ page, seed, language }) => {
+  await open(page, seed, `/${RACK}`, [edge(randomUUID(), DISK!, ROUTER!, "reads from")]);
+  await propose(page, language, [{ do: "move_node", node: PRINTER, inside: RACK, x: 0, y: 240 }]);
+  await closePanel(page);
+  await zoomToFit(page);
+
+  await expect(group(page, "Printer, where it is proposed to move")).toBeVisible();
+  await expect(page.getByLabel("Connection from Router to Printer: serves (network)", { exact: true })).toBeAttached();
+  // The other end of this one is not in view here, and nothing is put there for it.
+  await expect(page.locator(".react-flow__edge")).toHaveCount(2);
+  await expect(page.locator(`.react-flow__node[data-id="${SCANNER}"]`)).toHaveCount(0);
+  await expect(page.locator(".strata-proposed-band")).toHaveCount(0);
+  await page.screenshot({ path: "/tmp/strata-proposal/moved-in-light.png" });
+});
+
+test("shows on a card that there would be something inside it, and opens it", async ({ page, seed, language }) => {
+  const id = await open(page, seed);
+  await propose(page, language, [{ do: "add_node", as: "new:tray", inside: PRINTER, name: "Paper tray", x: 0, y: 0 }]);
+  await closePanel(page);
+  await zoomToFit(page);
+
+  await expect(group(page, "Printer, 1 proposed inside")).toBeVisible();
+  const button = page.getByRole("button", { name: "Open Printer, 1 inside, proposed" });
+  await expectAccessible(page, ["region"]);
+  await page.screenshot({ path: "/tmp/strata-proposal/inside-light.png" });
+  await button.click();
+  await expect(page.getByRole("heading", { name: "Printer" })).toBeVisible();
+  await expect(group(page, "Paper tray, proposed to be added")).toBeVisible();
+
+  await page.keyboard.press("u");
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/models/${id}/${PRINTER}$`));
+});
+
+test("says of a stand-in that only moves where it is that it is to move", async ({ page, seed, language }) => {
+  await open(page, seed, `/${RACK}`, [edge(randomUUID(), DISK!, ROUTER!, "reads from")]);
+  await propose(page, language, [{ do: "move_node", node: ROUTER, x: 400, y: 80 }]);
+  await closePanel(page);
+
+  await expect(card(page, ROUTER!)).toHaveAttribute("aria-label", "Router, outside Rack, proposed to move");
+});
+
 /** Thirty-six cards in a grid, each connected to the one beside it, and a proposal that touches all over. */
 function crowd() {
   const ids = Array.from({ length: 36 }, () => randomUUID());
@@ -294,7 +401,7 @@ function crowd() {
     { do: "connect", from: ids[1], to: ids[0], name: "answers" },
     ...[8, 21].map((i) => ({ do: "remove_node", node: ids[i] })),
     ...[10, 27].map((i) => ({ do: "change_node", node: ids[i], type: "valve" })),
-    { do: "move_node", node: ids[17], x: 1760, y: 1104 - 176 },
+    { do: "move_node", node: ids[17], x: 1920, y: 880 },
   ];
   return { operations, changes };
 }
@@ -326,6 +433,8 @@ for (const scheme of ["light", "dark"] as const) {
     await propose(page, language);
     await closePanel(page);
     await zoomToFit(page);
+    await expect(ghosts(page)).toHaveCount(2);
+    await expect(group(page, BACKUP)).toBeVisible();
 
     await page.screenshot({ path: `/tmp/strata-proposal/sparse-${scheme}.png` });
     // The panel is an aside beside the page's main part, as before.
@@ -345,6 +454,25 @@ test.describe("on a phone", () => {
   const { viewport, hasTouch, isMobile, userAgent, deviceScaleFactor } = devices["Pixel 7"];
   test.use({ viewport: { width: 390, height: viewport.height }, hasTouch, isMobile, userAgent, deviceScaleFactor });
 
+  test("opens, at a tap, a card that there would be something inside", async ({ page, seed, language }) => {
+    await open(page, seed);
+    language.says(
+      [{ call: "propose_changes", input: { changes: [{ do: "add_node", as: "new:tray", inside: ROUTER, name: "Tray", x: 0, y: 0 }] } }],
+      [{ text: "Proposed." }],
+    );
+    await page.getByRole("button", { name: "Chat", exact: true }).tap();
+    await ask(page, "Add a tray.");
+    await expect(conversation(page)).toContainText("Proposed.");
+    await panel(page).getByRole("button", { name: "Close" }).tap();
+    // A layer opens close enough for the button to be hit.
+    await page.reload();
+    const button = page.getByRole("button", { name: "Open Router, 1 inside, proposed" });
+    await expect(button).toBeInViewport();
+    await page.screenshot({ path: "/tmp/strata-proposal/phone-inside-light.png" });
+    await button.tap();
+    await expect(group(page, "Tray, proposed to be added")).toBeVisible();
+  });
+
   for (const scheme of ["light", "dark"] as const) {
     test(`is drawn, and a proposed node is opened by a tap, in the ${scheme} theme`, async ({ page, seed, language }) => {
       await page.emulateMedia({ colorScheme: scheme });
@@ -355,6 +483,8 @@ test.describe("on a phone", () => {
       await expect(conversation(page)).toContainText("Proposed.");
       await panel(page).getByRole("button", { name: "Close" }).tap();
       await zoomToFit(page);
+      await expect(ghosts(page)).toHaveCount(2);
+      await expect(group(page, BACKUP)).toBeVisible();
 
       await page.screenshot({ path: `/tmp/strata-proposal/phone-${scheme}.png` });
       await expectAccessible(page, ["region"]);
@@ -371,6 +501,7 @@ test.describe("on a phone", () => {
       await page.screenshot({ path: `/tmp/strata-proposal/phone-near-${scheme}.png` });
       await page.getByRole("button", { name: "Open Backup box, 3 inside" }).tap();
       await expect(page.getByText("Proposed - accept it to edit")).toBeVisible();
+      await expect(group(page, "Cold disk, proposed to be added")).toBeVisible();
       await page.screenshot({ path: `/tmp/strata-proposal/phone-layer-${scheme}.png` });
     });
   }

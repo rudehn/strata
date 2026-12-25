@@ -9,7 +9,7 @@ import { addNode, connect, deletionOf, duplicate, moveInto, moveNodes, nameOf, s
 import type { Deletion } from "../actions.ts";
 import { chatSettings } from "../chatSettings.ts";
 import { changeElsewhere } from "../elsewhere.ts";
-import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
+import { graphFor, layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
 import type { Target } from "../layer.ts";
 import { useRefuse } from "../notices.ts";
 import { proposals, proposedOf } from "../proposals.ts";
@@ -324,7 +324,6 @@ export function useCommands() {
       ui.setState({ listing: what, details: false, tab: "details" });
     }
 
-    /** Goes to where a connection is drawn on its own, if it is anywhere, and selects it there. */
     /** Goes to a node or a connection that only the proposal has, and brings it into view. */
     function goToProposed(kind: "node" | "connection", id: string): void {
       const proposed = asProposed();
@@ -342,6 +341,7 @@ export function useCommands() {
       goTo(at, { proposed: line ? [line.sourceId, line.targetId] : [] });
     }
 
+    /** Goes to where a connection is drawn on its own, if it is anywhere, and selects it there. */
     function goToEdge(id: string): void {
       goTo(layerOfEdge(store.getState().graph, id, here(), unseen()), { edge: id });
     }
@@ -451,7 +451,7 @@ export function useCommands() {
       /** Opens the layer above this one. */
       up: () => {
         const layer = here();
-        if (layer !== null) goTo(layerOf(asProposed(), layer));
+        if (layer !== null) goTo(layerOf(graphFor(store.getState().graph, asProposed(), layer), layer));
       },
       /** Opens a node that is proposed, or a copy of one, to look at what would be in it. */
       openProposed: (id: string) => goTo(id),

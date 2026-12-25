@@ -2,6 +2,7 @@ import { cn } from "@rudehn/ui";
 import { LIMITS } from "@strata/core";
 import { Handle } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
+import { Plus } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { nameOf, renameNode } from "../actions.ts";
@@ -120,7 +121,7 @@ export const NodeCard = memo(function NodeCard({ id, data, selected }: NodeProps
             {node.name.trim() ? node.name : nameOf(node)}
           </span>
         )}
-        {(node.type || data.inside) && (
+        {(node.type || data.inside || data.proposedInside) && (
           <span className="flex gap-2 text-xs leading-4 text-muted-foreground">
             {node.type && <span className="truncate">{node.type}</span>}
             {data.inside && (
@@ -134,6 +135,19 @@ export const NodeCard = memo(function NodeCard({ id, data, selected }: NodeProps
                 className="relative -my-px -mr-1.5 ml-auto shrink-0 cursor-pointer rounded-sm border border-border px-1.5 leading-4 after:absolute after:top-1/2 after:left-1/2 after:h-8 after:w-full after:min-w-8 after:-translate-x-1/2 after:-translate-y-1/2 hover:bg-secondary-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:after:h-15 pointer-coarse:after:min-w-15 in-data-far:pointer-events-none"
               >
                 {data.inside} inside
+              </button>
+            )}
+            {/* As that one, dashed as all that is only proposed is, and with its plus. */}
+            {data.proposedInside && (
+              <button
+                type="button"
+                data-open-inside
+                aria-label={`Open ${nameOf(node)}, ${data.proposedInside} inside, proposed`}
+                title="Open"
+                className="relative -my-px -mr-1.5 ml-auto flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm border border-dashed border-primary-text pr-1.5 pl-1 leading-4 after:absolute after:top-1/2 after:left-1/2 after:h-8 after:w-full after:min-w-8 after:-translate-x-1/2 after:-translate-y-1/2 hover:bg-secondary-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:after:h-15 pointer-coarse:after:min-w-15 in-data-far:pointer-events-none"
+              >
+                <Plus aria-hidden="true" className="size-3 text-primary-text" />
+                {data.proposedInside} inside
               </button>
             )}
           </span>

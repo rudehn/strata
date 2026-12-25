@@ -47,4 +47,12 @@ describe("what a link names", () => {
     expect(resolve("node", NEW)).toBe(NEW);
     expect(resolve("node", "1a2b3c4d")).toBeNull();
   });
+
+  it("is found where it would be removed", () => {
+    const graph = graphOf(ONE);
+    const extended = extendProposal(graph, null, [{ op: "removeNode", id: ONE }]);
+    if (!extended.ok || !extended.proposal) throw new Error("No proposal was made.");
+
+    expect(resolverOf(graph, extended.proposal)("node", ONE)).toBe(ONE);
+  });
 });

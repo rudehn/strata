@@ -8,6 +8,7 @@ import { useCommands } from "../editor/canvas/commands.ts";
 import { isCoarse } from "../editor/canvas/useCoarsePointer.ts";
 import { useEditor } from "../editor/canvas/ui.ts";
 import { useChatSettings } from "../editor/chatSettings.ts";
+import { graphFor } from "../editor/layer.ts";
 import { proposedOf } from "../editor/proposals.ts";
 import type { Selection } from "../editor/store.ts";
 import type { Graph } from "@strata/core";
@@ -177,7 +178,7 @@ export function ChatPanel() {
 
   function note() {
     // The layer may be one that only the proposal has.
-    const open = layer === null ? undefined : seen.nodes.get(layer);
+    const open = layer === null ? undefined : graphFor(graph, seen, layer).nodes.get(layer);
     return { layer: open ? { id: open.id, name: nameOf(open) } : null, selected: chosen, more: 0 };
   }
 
@@ -234,7 +235,7 @@ export function ChatPanel() {
             onGo={commands.goToThing}
             nameOf={(ref) => {
               const id = resolve("node", ref);
-              return id === null ? undefined : nameOf(seen.nodes.get(id));
+              return id === null ? undefined : nameOf(graphFor(graph, seen, id).nodes.get(id));
             }}
             folds={folds}
             onFold={(id, open) => {

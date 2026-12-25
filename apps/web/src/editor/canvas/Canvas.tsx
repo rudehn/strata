@@ -11,7 +11,7 @@ import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
 import { ariaShortcuts, shortcut } from "../keys.ts";
 import type { ShortcutId } from "../keys.ts";
-import { bothOutside, viewOf } from "../layer.ts";
+import { bothOutside, graphFor, viewOf } from "../layer.ts";
 import type { Selection } from "../store.ts";
 import { cardsInBox, inModel } from "./box.ts";
 import { useCommands } from "./commands.ts";
@@ -133,16 +133,16 @@ export function Canvas() {
     [settled, standIns],
   );
   // An open proposal is drawn over all of this, and moves none of it.
-  const { proposed, overlay, drawn: drawnProposal, allBoxes } = useProposed(graph, view, layer, memory.places, boxes);
+  const { proposed, overlay, drawn: drawnProposal, allBoxes } = useProposed(graph, view, layer, memory.places, boxes, unseen);
   const onlyProposed = layer !== null && !graph.nodes.has(layer);
-  const open = layer === null ? undefined : proposed.nodes.get(layer);
+  const open = layer === null ? undefined : graphFor(graph, proposed, layer).nodes.get(layer);
   const naming = useStore(ui, (state) => state.naming);
   const onlySelectedDrag = useCoarsePointer();
   const listing = useStore(ui, (state) => state.listing);
   const said = useMemo(() => {
     if (!drawnProposal) return undefined;
     const copied = new Set(drawnProposal.cards.flatMap(({ kind, node }) => (kind === "moved" ? [node.id] : [])));
-    return { marks: overlay.marks, copied };
+    return { marks: overlay.marks, copied, inside: overlay.inside };
   }, [overlay, drawnProposal]);
   const cards = useMemo(
     () => cardsOf(view, { selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, proposed: said }),

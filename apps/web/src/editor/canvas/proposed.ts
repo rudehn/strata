@@ -16,7 +16,10 @@ export interface Ghost {
   inside: number | undefined;
 }
 
-/** A connection that the proposal adds, or gives another end, between the cards of the layer it would join. */
+/**
+ * A connection to be drawn between cards of the layer: one that the proposal adds or gives another end, or one there
+ * already is, between cards that are drawn only for the proposal.
+ */
 export interface ProposedLine {
   edge: GraphEdge;
   /** The nodes whose cards it ends at, which may be outside the layer. */
@@ -24,6 +27,8 @@ export interface ProposedLine {
   targetId: string;
   source: GraphNode;
   target: GraphNode;
+  /** The model has it between these two, so it is drawn as any connection is. */
+  quiet: boolean;
 }
 
 export interface Overlay {
@@ -31,9 +36,13 @@ export interface Overlay {
   lines: readonly ProposedLine[];
   /** By the id of a node or a connection, all over the model. */
   marks: ReadonlyMap<string, Mark>;
+  /** How many nodes would be inside each card of the layer that has nothing inside it now. */
+  inside: ReadonlyMap<string, number>;
+  /** The layer is one that only the proposal has. */
+  whole: boolean;
 }
 
-export const NOTHING: Overlay = { ghosts: [], lines: [], marks: new Map() };
+export const NOTHING: Overlay = { ghosts: [], lines: [], marks: new Map(), inside: new Map(), whole: false };
 
 const PLACE = ["parentId", "x", "y"];
 
@@ -72,15 +81,19 @@ function workOut(graph: Graph, proposed: Graph, layer: LayerId, places: Readonly
   // A layer that only the proposal has is all proposed, also what there was before.
   const allNew = layer !== null && !graph.nodes.has(layer);
   // A proposal may remove the layer itself, which then has nothing to add to it.
-  if (layer !== null && !proposed.nodes.has(layer)) return { ghosts: [], lines: [], marks };
+  if (layer !== null && !proposed.nodes.has(layer)) return { ...NOTHING, marks };
 
   const there: GraphNode[] = [];
-  const inside = new Map<string, number>();
+  const counts = new Map<string, number>();
   for (const node of proposed.nodes.values()) {
     if (node.parentId === layer) there.push(node);
-    else if (node.parentId !== null && proposed.nodes.get(node.parentId)?.parentId === layer) {
-      inside.set(node.parentId, (inside.get(node.parentId) ?? 0) + 1);
-    }
+    if (node.parentId !== null) counts.set(node.parentId, (counts.get(node.parentId) ?? 0) + 1);
+  }
+  const holding = new Set([...graph.nodes.values()].map(({ parentId }) => parentId));
+  const inside = new Map<string, number>();
+  for (const { id, parentId } of graph.nodes.values()) {
+    const count = counts.get(id);
+    if (parentId === layer && count && !holding.has(id)) inside.set(id, count);
   }
   // Those without a place get one as cards do, on a copy: what is only proposed is not to be remembered.
   const placed = placesOf(there, new Map(places));
@@ -88,22 +101,27 @@ function workOut(graph: Graph, proposed: Graph, layer: LayerId, places: Readonly
     const was = graph.nodes.get(node.id);
     const moved = was && (was.parentId !== node.parentId || marks.get(node.id) === "moved");
     if (was && !moved && !allNew) return [];
-    return [{ node, kind: was ? "moved" : "added", position: where(node, placed), inside: inside.get(node.id) }];
+    return [{ node, kind: was ? "moved" : "added", position: where(node, placed), inside: counts.get(node.id) }];
   });
+  // Cards that come from another layer, whose connections are not drawn here by anything else.
+  const arrived = new Set(
+    ghosts.flatMap(({ node, kind }) => (kind === "moved" && graph.nodes.get(node.id)!.parentId !== layer ? [node.id] : [])),
+  );
 
   const cardOf = cardsIn(proposed, layer);
   const lines: ProposedLine[] = [];
   for (const edge of proposed.edges.values()) {
-    if (!allNew && !isNew(edge, graph.edges.get(edge.id))) continue;
+    const quiet = !isNew(edge, graph.edges.get(edge.id));
     const source = cardOf(edge.sourceId);
     const target = cardOf(edge.targetId);
+    if (quiet && !allNew && !arrived.has(source.node.id) && !arrived.has(target.node.id)) continue;
     // Neither end in the layer, or both inside one card of it, and there is nothing to draw.
     if (!source.inLayer && !target.inLayer) continue;
     const [sourceId, targetId] = [source.node.id, target.node.id];
     if (sourceId === targetId && (sourceId !== edge.sourceId || targetId !== edge.targetId)) continue;
-    lines.push({ edge, sourceId, targetId, source: source.node, target: target.node });
+    lines.push({ edge, sourceId, targetId, source: source.node, target: target.node, quiet });
   }
-  return { ghosts, lines, marks };
+  return { ghosts, lines, marks, inside, whole: allNew };
 }
 
 const sameList = <T>(a: readonly T[], b: readonly T[], same: (a: T, b: T) => boolean) =>
@@ -117,13 +135,17 @@ const sameGhost = (a: Ghost, b: Ghost) =>
   a.position.y === b.position.y;
 
 const sameLine = (a: ProposedLine, b: ProposedLine) =>
-  a.edge === b.edge && a.sourceId === b.sourceId && a.targetId === b.targetId;
+  a.edge === b.edge && a.sourceId === b.sourceId && a.targetId === b.targetId && a.quiet === b.quiet;
+
+const sameEntries = <T>(a: ReadonlyMap<string, T>, b: ReadonlyMap<string, T>) =>
+  a.size === b.size && [...a].every(([key, value]) => b.get(key) === value);
 
 const same = (a: Overlay, b: Overlay) =>
+  a.whole === b.whole &&
   sameList(a.ghosts, b.ghosts, sameGhost) &&
   sameList(a.lines, b.lines, sameLine) &&
-  a.marks.size === b.marks.size &&
-  [...a.marks].every(([id, mark]) => b.marks.get(id) === mark);
+  sameEntries(a.marks, b.marks) &&
+  sameEntries(a.inside, b.inside);
 
 interface Kept {
   graph: Graph;
@@ -166,6 +188,8 @@ export interface ProposedCard {
   kind: "added" | "moved" | "outside";
   box: Rect;
   inside: number | undefined;
+  /** A stand-in that only connections there already are lead to. */
+  quiet?: boolean;
 }
 
 export interface Drawn {
@@ -192,8 +216,14 @@ const PREFIX = "proposed:";
  * Where the overlay goes over the layer as it is drawn, none of which it moves.
  *
  * @param view The layer as it is drawn, and `boxes` where its cards are.
+ * @param hidden The types of connection not drawn, which those there already are stay so.
  */
-export function drawnOver(overlay: Overlay, view: LayerView, boxes: ReadonlyMap<string, Rect>): Drawn {
+export function drawnOver(
+  overlay: Overlay,
+  view: LayerView,
+  boxes: ReadonlyMap<string, Rect>,
+  hidden: ReadonlySet<string> = new Set(),
+): Drawn {
   const present = new Set([...view.nodes, ...view.standIns].map(({ id }) => id));
   const cards: ProposedCard[] = [];
   const at = new Map<string, Rect>(boxes);
@@ -224,7 +254,7 @@ export function drawnOver(overlay: Overlay, view: LayerView, boxes: ReadonlyMap<
     const wanted = { x: Math.round(x / SNAP) * SNAP, y: snap(middle - STAND_IN.height / 2) };
     const box = { ...freeSpot(wanted, STAND_IN, [...at.values()]), ...STAND_IN };
     const id = node.id;
-    cards.push({ id, node, kind: "outside", box, inside: undefined });
+    cards.push({ id, node, kind: "outside", box, inside: undefined, quiet: true });
     at.set(id, box);
     ends.set(node.id, id);
     return id;
@@ -232,12 +262,17 @@ export function drawnOver(overlay: Overlay, view: LayerView, boxes: ReadonlyMap<
 
   const drawn = new Set(view.lines.map(({ id }) => id));
   const known = (id: string) => ends.get(id) ?? (present.has(id) ? id : behind.get(id));
-  const lines = overlay.lines.map((line): DrawnLine => {
-    const { edge, source, target } = line;
+  // The new ones first: what stands in for one of theirs is then in view for the others.
+  const inTurn = [...overlay.lines].sort((a, b) => Number(a.quiet) - Number(b.quiet));
+  const lines = inTurn.flatMap((line): DrawnLine[] => {
+    const { edge, source, target, quiet } = line;
+    // In a layer there is, one that was there already is drawn only between what is in view.
+    if (quiet && (hidden.has(edge.type) || (!overlay.whole && !(known(source.id) && known(target.id))))) return [];
     // Each end that is not on the canvas is outside the layer, and leads in if the line starts at it.
     const sourceId = known(source.id) ?? standIn(source, true, at.get(known(target.id) ?? ""));
     const targetId = known(target.id) ?? standIn(target, false, at.get(sourceId));
-    return { id: drawn.has(edge.id) ? PREFIX + edge.id : edge.id, sourceId, targetId, line };
+    if (!quiet) for (const card of cards) if (card.id === sourceId || card.id === targetId) card.quiet = false;
+    return [{ id: drawn.has(edge.id) ? PREFIX + edge.id : edge.id, sourceId, targetId, line }];
   });
   return { cards, lines };
 }

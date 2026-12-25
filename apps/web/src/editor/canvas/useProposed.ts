@@ -6,13 +6,13 @@ import { proposedOf, useProposal } from "../proposals.ts";
 import { useEditor } from "./ui.ts";
 import { drawnOver, NOTHING, overlayOf } from "./proposed.ts";
 
-export function useProposed(graph: Graph, view: LayerView, layer: LayerId, places: ReadonlyMap<string, Point>, boxes: ReadonlyMap<string, Rect>) {
+export function useProposed(graph: Graph, view: LayerView, layer: LayerId, places: ReadonlyMap<string, Point>, boxes: ReadonlyMap<string, Rect>, hidden: ReadonlySet<string>) {
   const { modelId } = useEditor();
   const proposed = proposedOf(graph, useProposal(modelId));
   const overlay = overlayOf(graph, proposed, layer, places);
   const drawn = useMemo(
-    () => (overlay === NOTHING ? undefined : drawnOver(overlay, view, boxes)),
-    [overlay, view, boxes],
+    () => (overlay === NOTHING ? undefined : drawnOver(overlay, view, boxes, hidden)),
+    [overlay, view, boxes, hidden],
   );
   const allBoxes = useMemo(
     () => (drawn ? new Map([...boxes, ...drawn.cards.map(({ id, box }) => [id, box] as const)]) : boxes),

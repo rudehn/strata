@@ -23,7 +23,7 @@ import { EditorToolbar } from "./EditorToolbar.tsx";
 import { KeysDialog } from "./KeysDialog.tsx";
 import { hiddenTypes } from "./hiddenTypes.ts";
 import { nameOf } from "./actions.ts";
-import { createMemory, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
+import { createMemory, graphFor, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
 import type { Memory } from "./layer.ts";
 import { isExpected, proposals, proposedOf, useKeptProposal, useProposal } from "./proposals.ts";
 import { LostAlert } from "./LostAlert.tsx";
@@ -120,7 +120,7 @@ function useStandingLayer(id: string, asked: LayerId, store: EditorStore, memory
   const layer = useStore(store, (state) =>
     asked !== null && !heard && isExpected(id) && !state.graph.nodes.has(asked)
       ? asked
-      : memory.standingLayer(proposedOf(state.graph, proposal), asked),
+      : memory.standingLayer(state.graph, asked, proposedOf(state.graph, proposal)),
   );
   const gone = useStore(store, (state) => state.gone);
   const navigate = useNavigate();
@@ -132,7 +132,8 @@ function useStandingLayer(id: string, asked: LayerId, store: EditorStore, memory
   useEffect(() => {
     if (gone || asked === null || layer === asked || told.current === asked) return;
     told.current = asked;
-    const graph = proposedOf(store.getState().graph, proposals.getState()[id.toLowerCase()]);
+    const real = store.getState().graph;
+    const graph = graphFor(real, proposedOf(real, proposals.getState()[id.toLowerCase()]), layer);
     const lost = memory.lostName(asked);
     // One such message at a time: going back through several such addresses is one piece of news.
     said.current?.close();
@@ -162,8 +163,9 @@ function useArrival(): void {
     const from = before.current;
     if (from === layer) return;
     before.current = layer;
-    const graph = proposedOf(store.getState().graph, proposals.getState()[modelId.toLowerCase()]);
-    const target = memory.takeAsked(layer) ?? leftBehind(graph, from, layer);
+    const { graph } = store.getState();
+    const proposed = proposedOf(graph, proposals.getState()[modelId.toLowerCase()]);
+    const target = memory.takeAsked(layer) ?? leftBehind(graph, from, layer, proposed);
     memory.toShow(target);
     memory.toFocus(target);
     // At once to the new canvas, until there is a card to take it: whatever had it belongs to the layer that was left.
@@ -174,7 +176,7 @@ function useArrival(): void {
     if (connecting !== null || movingInto !== null || searching !== null) {
       // Something was being chosen, and what is typed on was meant for that.
       document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
-    } else if (!typing && (from === null || graph.nodes.has(from))) {
+    } else if (!typing && (from === null || graphFor(graph, proposed, from).nodes.has(from))) {
       document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
     }
     // The chat stays with the person from layer to layer.

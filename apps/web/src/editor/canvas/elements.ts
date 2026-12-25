@@ -20,7 +20,14 @@ export const MIN_ZOOM = 0.02;
 
 /** A node of the layer, a stand-in for one outside it, the card for those left out on one side, or what is proposed. */
 export type CardNode = Node<
-  { inside?: number; count?: number; mark?: Mark; out?: boolean; ghost?: ProposedCard & { added: boolean } },
+  {
+    inside?: number;
+    proposedInside?: number;
+    count?: number;
+    mark?: Mark;
+    out?: boolean;
+    ghost?: ProposedCard & { added: boolean };
+  },
   "card" | "standIn" | "more" | "away" | "ghost"
 >;
 export type LineData = Pick<LineText, "words" | "from" | "to"> & {
@@ -30,6 +37,8 @@ export type LineData = Pick<LineText, "words" | "from" | "to"> & {
   holds?: boolean;
   /** What a proposal would do to it, "added" being a line that only the proposal draws. */
   mark?: Mark | "added";
+  /** It is drawn only for a proposal, and takes no pointer. */
+  proposed?: boolean;
   /** Absent for a line that is straight and whole. */
   route?: Route;
   label?: Label;
@@ -81,6 +90,8 @@ interface Drawn {
   draggable: boolean;
   /** How many nodes are directly inside it, if any. */
   inside?: number;
+  /** How many a proposal would put inside it, where there are none now. */
+  proposedInside?: number;
   /** How many nodes a "more" card stands for. */
   count?: number;
   mark?: Mark;
@@ -90,7 +101,7 @@ interface Drawn {
 
 /** The same object for a card that is drawn as before, so that React Flow leaves it alone. */
 function card(of: GraphNode | MoreCard, drawn: Drawn): CardNode {
-  const { type, label, size, position, selected, held, draggable, inside, count, mark, out } = drawn;
+  const { type, label, size, position, selected, held, draggable, inside, proposedInside, count, mark, out } = drawn;
   const last = cards.get(of);
   if (
     last &&
@@ -100,6 +111,7 @@ function card(of: GraphNode | MoreCard, drawn: Drawn): CardNode {
     last.dragging === held &&
     last.draggable === draggable &&
     last.data.inside === inside &&
+    last.data.proposedInside === proposedInside &&
     last.data.count === count &&
     last.data.mark === mark &&
     last.data.out === out &&
@@ -112,7 +124,7 @@ function card(of: GraphNode | MoreCard, drawn: Drawn): CardNode {
   const next: CardNode = {
     id: of.id,
     type,
-    data: { inside, count, mark, out },
+    data: { inside, proposedInside, count, mark, out },
     position,
     selected,
     dragging: held,
@@ -147,7 +159,7 @@ export interface CardState {
   /** On a touch screen a swipe that starts on a node is meant for the view, unless the node has been picked first. */
   onlySelectedDrag: boolean;
   /** What a proposal would do to the nodes, and which of them it draws a copy of here. */
-  proposed?: { marks: ReadonlyMap<string, Mark>; copied: ReadonlySet<string> };
+  proposed?: { marks: ReadonlyMap<string, Mark>; copied: ReadonlySet<string>; inside: ReadonlyMap<string, number> };
 }
 
 /** What is said of a node that a proposal would do something to. */
@@ -180,7 +192,9 @@ export function cardsOf(view: LayerView, state: CardState): CardNode[] {
     .map((item) => {
       const { place: position } = item;
       if ("standIn" in item) {
-        const { mark, said } = markOf(item.id);
+        const { mark } = markOf(item.id);
+        // Not in this layer, so it cannot move out of it.
+        const said = marked(mark, true);
         const label = labelOf(item.standIn, [item.id === open?.id ? "the open node" : outside, said].filter(Boolean).join(", "));
         return card(item.standIn, { ...still, type: "standIn", selected: false, label, position, mark });
       }
@@ -193,9 +207,12 @@ export function cardsOf(view: LayerView, state: CardState): CardNode[] {
       const selected = selection.nodes.has(node.id);
       const inside = view.inside.get(node.id);
       const { mark, said } = markOf(node.id);
+      const proposedInside = proposed?.inside.get(node.id);
+      const holds = inside ? `${inside} inside` : proposedInside && `${proposedInside} proposed inside`;
       return card(node, {
         type: "card",
-        label: labelOf(node, [inside ? `${inside} inside` : undefined, said].filter(Boolean).join(", ")),
+        label: labelOf(node, [holds, said].filter(Boolean).join(", ")),
+        proposedInside,
         mark,
         out: mark === "moved" && !proposed?.copied.has(node.id),
         size: node,
@@ -421,9 +438,10 @@ export function ghostCards(
     const { id, node, kind, box, inside } = drawn;
     const isNew = added(node);
     const outside = `outside ${open ? nameOf(open) : "this node"}`;
+    const why = isNew ? GHOST_SAYS.added : !drawn.quiet && "for a proposed connection";
     const said =
       kind === "outside"
-        ? [outside, isNew ? GHOST_SAYS.added : "for a proposed connection"].join(", ")
+        ? [outside, why].filter(Boolean).join(", ")
         : [inside ? `${inside} inside` : undefined, GHOST_SAYS[kind]].filter(Boolean).join(", ");
     const label = labelOf(node, said);
     const last = ghosts.get(node);

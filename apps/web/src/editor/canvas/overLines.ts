@@ -67,7 +67,10 @@ export function overLines(
     const offset = offsets.get(id)!;
     const look = lineLook([edge], ranks);
     const text = lineText(proposed, { id, sourceId: source.id, targetId: target.id, edges: [edge] });
-    const label = `${text.spoken}, proposed to be added`;
+    // One there already is, is only drawn here for the cards it joins.
+    const mark = !line.quiet ? "added" : marks.get(edge.id) === "changed" ? "changed" : undefined;
+    const said = mark === "added" ? "proposed to be added" : mark && SAID[mark];
+    const label = [text.spoken, said].filter(Boolean).join(", ");
     const last = added.get(edge);
     if (
       last &&
@@ -90,7 +93,7 @@ export function overLines(
       focusable: false,
       reconnectable: false,
       className: "strata-proposed",
-      data: { words, from, to, offset, look, mark: "added" },
+      data: { words, from, to, offset, look, mark, proposed: true },
       ariaLabel: label,
       domAttributes: { "aria-roledescription": "connection" },
     };

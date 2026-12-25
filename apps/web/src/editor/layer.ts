@@ -11,6 +11,22 @@ import type { Selection } from "./store.ts";
  */
 export type Target = { node: string; with?: readonly string[] } | { edge: string } | { proposed: readonly string[] };
 
+/**
+ * The graph that a layer, or a node, is read from while a proposal is open: the model as it is wherever it has it, and
+ * the proposed one only for what only that one has. So a real container is never shown as, or lost to, what is only
+ * proposed of it.
+ */
+export const graphFor = (graph: Graph, proposed: Graph, id: LayerId): Graph =>
+  id === null || graph.nodes.has(id) ? graph : proposed;
+
+/** The nodes from the top down to this one, each read as graphFor says. Empty for the top, and for what neither has. */
+export function pathThrough(graph: Graph, proposed: Graph, layer: LayerId): readonly GraphNode[] {
+  const from = graphFor(graph, proposed, layer);
+  if (from === graph) return pathTo(graph, layer);
+  const node = from.nodes.get(layer!);
+  return node ? [...pathThrough(graph, proposed, node.parentId), node] : [];
+}
+
 /** What the editor remembers of its layers for as long as the page is open. None of it is drawn. */
 export function createMemory() {
   const viewports = new Map<LayerId, Viewport>();
@@ -27,15 +43,16 @@ export function createMemory() {
     places: new Map<string, Point>(),
     /**
      * The layer to show for the one asked for: that one, or else the nearest container of it that is left, or the top.
-     * The containers are noted while it is there.
+     * The containers are noted while it is there. With a proposal open, a layer that only it has is there too.
      */
-    standingLayer(graph: Graph, asked: LayerId): LayerId {
+    standingLayer(graph: Graph, asked: LayerId, proposed: Graph = graph): LayerId {
       if (asked === null) return null;
-      if (graph.nodes.has(asked)) {
-        trails.set(asked, pathTo(graph, asked).map((node) => ({ id: node.id, name: nameOf(node) })));
+      const has = (id: string) => graph.nodes.has(id) || proposed.nodes.has(id);
+      if (has(asked)) {
+        trails.set(asked, pathThrough(graph, proposed, asked).map((node) => ({ id: node.id, name: nameOf(node) })));
         return asked;
       }
-      return trails.get(asked)?.findLast(({ id }) => graph.nodes.has(id))?.id ?? null;
+      return trails.get(asked)?.findLast(({ id }) => has(id))?.id ?? null;
     },
     /** What a layer that has gone was called, if it was ever seen. */
     lostName: (layer: string) => trails.get(layer)?.at(-1)?.name,
@@ -117,8 +134,8 @@ export function whereIs(graph: Graph, node: GraphNode): string {
 }
 
 /** What to select on coming up from `from`: the node of this layer that was, or held, the one left. */
-export function leftBehind(graph: Graph, from: LayerId, layer: LayerId): Target | undefined {
-  const node = pathTo(graph, from).find(({ parentId }) => parentId === layer);
+export function leftBehind(graph: Graph, from: LayerId, layer: LayerId, proposed: Graph = graph): Target | undefined {
+  const node = pathThrough(graph, proposed, from).find(({ parentId }) => parentId === layer);
   return node && { node: node.id };
 }
 

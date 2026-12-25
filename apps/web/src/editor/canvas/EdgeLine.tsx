@@ -181,7 +181,7 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
               label.lines === 2 && "two-lines",
               whole && "whole",
               mark && "signed",
-              mark === "added" && "strata-proposed",
+              data.proposed && "strata-proposed",
             )}
             {...point}
             style={{
