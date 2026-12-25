@@ -1,5 +1,5 @@
 // The nodes to choose one from, by name or by the way to it.
-import { fold } from "@strata/core";
+import { fold, foldQuery } from "@strata/core";
 import type { Graph, GraphNode } from "@strata/core";
 import { compareNames } from "../../lib/order.ts";
 import { nameOf } from "../actions.ts";
@@ -45,7 +45,7 @@ export function matching(
   exclude: ((node: GraphNode) => boolean) | undefined,
   limit: number,
 ): { found: Choice[]; total: number } {
-  const sought = fold(text.trim());
+  const sought = foldQuery(text.trim());
   const ranked: [Choice[], Choice[], Choice[]] = [[], [], []];
   let total = 0;
   for (const choice of choices) {

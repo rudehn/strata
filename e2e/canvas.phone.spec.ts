@@ -177,11 +177,11 @@ test("a node is named from the menu of a long press", async ({ page, seed }) => 
   await expect(page.locator(".react-flow").getByRole("textbox", { name: "Name" })).toBeFocused();
 });
 
-test("a wide model opens whole, or from where it starts, and the bar at the top is one", async ({ page, seed }) => {
-  await open(page, seed, [card("Start", 0, 0), card("Middle", 320, 120), card("End", 640, 0)]);
+test("a model that can be read whole opens so, and the bar at the top is one", async ({ page, seed }) => {
+  await open(page, seed, [card("Start", 0, 0), card("End", 320, 120)]);
   const width = page.viewportSize()!.width;
 
-  for (const name of ["Start", "Middle", "End"]) {
+  for (const name of ["Start", "End"]) {
     const { x, width: wide } = (await page.getByRole("group", { name: `${name}, service` }).boundingBox())!;
     expect(x).toBeGreaterThanOrEqual(0);
     expect(x + wide).toBeLessThanOrEqual(width);
@@ -190,13 +190,12 @@ test("a wide model opens whole, or from where it starts, and the bar at the top 
   expect((await page.locator(".react-flow").boundingBox())!.y).toBeLessThanOrEqual(80);
 });
 
-test("a model too wide to read whole opens at its start", async ({ page, seed }) => {
-  await open(page, seed, [card("Start", 0, 0), card("End", 3000, 0)]);
+test("a model too wide to read whole opens on the card in its middle", async ({ page, seed }) => {
+  await open(page, seed, [card("Start", 0, 0), card("Middle", 1600, 0), card("End", 3000, 0)]);
 
-  const { x, width } = (await page.getByRole("group", { name: "Start, service" }).boundingBox())!;
-  expect(x).toBeGreaterThanOrEqual(0);
-  expect(x).toBeLessThan(40);
-  expect(width).toBeGreaterThan(100);
+  const { x, width } = (await page.getByRole("group", { name: "Middle, service" }).boundingBox())!;
+  expect(x + width / 2).toBeCloseTo(page.viewportSize()!.width / 2, 0);
+  expect(width).toBeCloseTo(184 * 0.75, 0);
 });
 
 for (const [what, cut] of [
@@ -245,7 +244,7 @@ test("a double tap on a connection starts naming it", async ({ page, seed }) => 
   await open(page, seed, [
     node(from, 0),
     node(to, 400),
-    { op: "addEdge", edge: { id: randomUUID(), sourceId: from, targetId: to, type: "", name: "", properties: {} } },
+    { op: "addEdge", edge: { id: randomUUID(), sourceId: from, targetId: to, type: "", name: "", color: null, pattern: null, properties: {} } },
   ]);
   const line = page.locator(".react-flow__edge-path");
   const on = await line.evaluate((path: SVGPathElement) => {

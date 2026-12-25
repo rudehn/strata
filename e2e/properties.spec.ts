@@ -14,7 +14,7 @@ const addNode = (id: string, name: string, x: number, y: number, properties: Pro
 });
 const addEdge = (id: string, sourceId: string, targetId: string, name: string): Operation => ({
   op: "addEdge",
-  edge: { id, sourceId, targetId, type: "", name, properties: {} },
+  edge: { id, sourceId, targetId, type: "", name, color: null, pattern: null, properties: {} },
 });
 
 const SHOP: Operation[] = [

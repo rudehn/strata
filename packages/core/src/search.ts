@@ -1,6 +1,7 @@
 // Finding things in a model by their names, types, descriptions and properties.
 import { asText } from "./schema.ts";
 import type { Graph, GraphEdge, GraphNode, PropertyValue } from "./schema.ts";
+import { collator } from "./order.ts";
 
 export interface Found {
   kind: "node" | "edge";
@@ -46,12 +47,28 @@ function foldLetter(letter: string): string {
   return known;
 }
 
-/** The text without case or accents, the same for everyone whatever their language. */
+// A word is the same written with a hyphen or without it, as "wi-fi" is: one between two letters, or a letter and a
+// digit, is dropped. What joins two numbers, or nothing, says something of its own.
+const JOINING = /(?<=[\p{L}\p{M}])-(?=[\p{L}\p{N}])|(?<=\p{N})-(?=\p{L})/gu;
+// Of what is typed, also one at the end of a word, which what joins it has yet to follow, and one at the start of a
+// word before a letter, taken from the word it was in.
+const TYPED = new RegExp(`${JOINING.source}|(?<=[\\p{L}\\p{M}\\p{N}])-(?=\\s|$)|(?<=^|\\s)-(?=\\p{L})`, "gu");
+
+const letterwise = (text: string) => text.replace(BEYOND, foldLetter).toLowerCase();
+
+/** The text without case, accents or the hyphens within words, the same for everyone whatever their language. */
 export function fold(text: string): string {
-  return text.replace(BEYOND, foldLetter).toLowerCase();
+  const folded = letterwise(text);
+  return folded.includes("-") ? folded.replace(JOINING, "") : folded;
 }
 
-const wordsOf = (query: string) => fold(query).split(/\s+/).filter(Boolean);
+/** As fold, for what is being typed to look for. */
+export function foldQuery(query: string): string {
+  const folded = letterwise(query);
+  return folded.includes("-") ? folded.replace(TYPED, "") : folded;
+}
+
+const wordsOf = (query: string) => foldQuery(query).split(/\s+/).filter(Boolean);
 
 /** A property as a line of a result shows it, so that text copied from there is found. */
 const shownAs = (key: string, value: PropertyValue) => `${key}: ${asText(value)}`;
@@ -101,9 +118,6 @@ interface Hit {
   thing: GraphNode | GraphEdge;
   name: string;
 }
-
-// One order for everyone, whatever their language, with numbers in names by their size.
-const collator = new Intl.Collator("en", { numeric: true });
 
 /** By name, and what has none after all that has. */
 const byName = (a: Hit, b: Hit) => Number(!a.name) - Number(!b.name) || collator.compare(a.name, b.name);
@@ -191,6 +205,15 @@ export function matchRanges(text: string, query: string): [start: number, end: n
     }
     within += units;
     at += letter.length;
+  }
+  // The hyphens that folding the whole text drops, which what is marked then covers.
+  const dropped = new Set(Array.from(within.matchAll(JOINING), (match) => match.index));
+  if (dropped.size > 0) {
+    const kept = <T,>(_: T, unit: number) => !dropped.has(unit);
+    const [from, to] = [starts.filter(kept), ends.filter(kept)];
+    starts.splice(0, starts.length, ...from);
+    ends.splice(0, ends.length, ...to);
+    within = within.replace(JOINING, "");
   }
 
   const ranges: [number, number][] = [];

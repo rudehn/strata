@@ -7,6 +7,7 @@ import type { Kysely } from "kysely";
 import { Migrator } from "kysely/migration";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
+import pg from "pg";
 import { ModelStore } from "../store/modelStore.ts";
 import { request } from "../store/testStore.ts";
 import { lockWaits, openWriter } from "../testServers.ts";
@@ -18,6 +19,7 @@ import type { Database } from "./schema.ts";
 let container: StartedPostgreSqlContainer;
 let db: Kysely<Database>;
 let warn: MockInstance;
+let log: MockInstance;
 // Longer than a busy machine can make a wait that is meant to end, so that no test turns on the server's 3 seconds.
 const PATIENTLY = "60s";
 
@@ -28,6 +30,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  log = vi.spyOn(console, "log").mockImplementation(() => {});
   return () => vi.restoreAllMocks();
 });
 
@@ -54,6 +57,42 @@ const statistics = async () => {
   return rows;
 };
 
+const columns = async () => {
+  const { rows } = await sql<{ column_name: string }>`
+    select column_name from information_schema.columns
+    where table_name = 'edges' and column_name in ('color', 'pattern') order by column_name
+  `.execute(db);
+  return rows.map((row) => row.column_name);
+};
+
+/** Puts the table back to how the server before this one left it. */
+const dropColumns = () => sql`alter table edges drop column if exists color, drop column if exists pattern`.execute(db);
+
+/** The rows as they read once the columns are there, with every connection automatic. */
+const automatic = (before: unknown[]) =>
+  (before as { nodes: object[]; edges: object[] }[]).map(({ nodes, edges }) => ({
+    nodes,
+    edges: edges.map((each) => ({ ...each, color: null, pattern: null })),
+  }));
+
+const dumpDatabase = () =>
+  container.exec([
+    "pg_dump",
+    `--username=${container.getUsername()}`,
+    "--format=custom",
+    "--file=/tmp/strata.dump",
+    container.getDatabase(),
+  ]);
+
+const lockedByDump = async () => {
+  const { rows } = await sql<{ name: string }>`
+    select c.relname as name from pg_locks l
+    join pg_stat_activity a on a.pid = l.pid join pg_class c on c.oid = l.relation
+    where a.application_name = 'pg_dump' and l.granted
+  `.execute(db);
+  return rows.map((row) => row.name);
+};
+
 it("upgrades a database with data in it, which the server before still starts on", async () => {
   await previousMigrator().migrateToLatest();
   const model = "00000000-0000-4000-8000-000000000001";
@@ -70,7 +109,8 @@ it("upgrades a database with data in it, which the server before still starts on
   await sql`analyze`.execute(db);
 
   expect(await statistics()).toEqual([]);
-  expect(await rows()).toEqual(before);
+  expect(await columns()).toEqual(["color", "pattern"]);
+  expect(await rows()).toEqual(automatic(before));
   expect((await previousMigrator().migrateToLatest()).error).toBeUndefined();
 });
 
@@ -88,6 +128,50 @@ const stepDone = async () => {
   `.execute(db);
   return rows[0]?.targets.every((target) => target === 0);
 };
+
+it("lets two servers add the columns at once", async () => {
+  await dropColumns();
+  const writer = await openWriter(container.getConnectionUri());
+
+  const starts = Promise.all([migrate(db, PATIENTLY), migrate(db, PATIENTLY)]);
+  await lockWaits(db, 2);
+  await writer.finish();
+  await starts;
+
+  expect(await columns()).toEqual(["color", "pattern"]);
+});
+
+it("waits for a running backup to add the columns, says so, and both succeed", async () => {
+  await dropColumns();
+  // Holds the dump half way: it locks the tables one by one, and comes to this one after the edges.
+  const holder = new pg.Client({ connectionString: container.getConnectionUri() });
+  await holder.connect();
+  await holder.query("begin");
+  await holder.query("lock table changes in access exclusive mode");
+  const dump = dumpDatabase();
+  await vi.waitUntil(async () => (await lockedByDump()).includes("edges"), { timeout: 20_000 });
+
+  const starting = migrate(db, PATIENTLY);
+  await lockWaits(db, 2);
+  expect(log.mock.calls.join()).toMatch(/color and pattern.*waits.*backup/s);
+  await holder.query("commit");
+  await holder.end();
+  await starting;
+
+  expect(await dump).toMatchObject({ exitCode: 0 });
+  expect(await columns()).toEqual(["color", "pattern"]);
+});
+
+it("takes no lock and says nothing once the columns are there", async () => {
+  await migrate(db);
+  log.mockClear();
+  const writer = await openWriter(container.getConnectionUri());
+
+  await migrate(db);
+
+  expect(log).not.toHaveBeenCalled();
+  await writer.finish();
+});
 
 it("lets two servers starting at once both finish behind a writer", async () => {
   await undoStep();
@@ -131,13 +215,7 @@ it("leaves the step for later while a backup runs, and the backup succeeds", asy
   const writer = await openWriter(container.getConnectionUri());
   const starting = migrate(db, PATIENTLY);
   await lockWaits(db, 1);
-  const dump = container.exec([
-    "pg_dump",
-    `--username=${container.getUsername()}`,
-    "--format=custom",
-    "--file=/tmp/strata.dump",
-    container.getDatabase(),
-  ]);
+  const dump = dumpDatabase();
   await lockWaits(db, 2);
 
   await writer.finish();

@@ -24,7 +24,7 @@ const addNode = (name: string, id: string = randomUUID()): Operation => ({
 /** Two nodes joined by one edge. */
 function pair(): Operation[] {
   const [source, target] = [randomUUID(), randomUUID()];
-  const edge = { id: randomUUID(), sourceId: source, targetId: target, type: "", name: "", properties: {} };
+  const edge = { id: randomUUID(), sourceId: source, targetId: target, type: "", name: "", color: null, pattern: null, properties: {} };
   return [addNode("Web", source), addNode("Ledger", target), { op: "addEdge", edge }];
 }
 
@@ -128,6 +128,21 @@ test("moves a deleted model to the trash, and restores it", async ({ page, seed 
   await expect(page.getByRole("heading", { name: "The trash is empty" })).toBeVisible();
   await page.getByRole("link", { name: "Strata" }).click();
   await expect(rows(page)).toContainText(["Shop"]);
+});
+
+test("lists a restored model, though the list is gone back to before the server has it", async ({ page, seed }) => {
+  await seed.trash((await seed.model("Shop")).id);
+  await page.route("**/api/trash/*/restore", async (route) => {
+    // Long enough that a list read on the way back would be answered first.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  await page.goto("/trash");
+
+  await page.getByRole("button", { name: "Restore Shop" }).click();
+  await page.getByRole("link", { name: "Strata" }).click();
+
+  await expect(page.getByRole("link", { name: "Shop" })).toBeVisible();
 });
 
 test("says the server cannot be reached, and retries", async ({ page, seed, problems }) => {

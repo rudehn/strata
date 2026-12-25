@@ -7,6 +7,7 @@ import { Breadcrumbs } from "./Breadcrumbs.tsx";
 import type { Commands } from "./canvas/commands.ts";
 import { ConnectionTypes } from "./ConnectionTypes.tsx";
 import { useEditor } from "./canvas/ui.ts";
+import { shortcut } from "./keys.ts";
 import type { SaveState } from "./store.ts";
 
 const SAVE_STATES: Record<SaveState, { text: string; rest?: string; icon: typeof Check }> = {
@@ -19,8 +20,6 @@ const SAVE_STATES: Record<SaveState, { text: string; rest?: string; icon: typeof
     icon: CloudAlert,
   },
 };
-
-const COMMAND = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl+";
 
 /** The model's name, whether it is saved, and what can be done to it. */
 export function EditorToolbar({ commands }: { commands: Commands }) {
@@ -70,34 +69,34 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
       <TooltipProvider>
         {/* On a phone the bar's border is right under the buttons, so their focus ring is drawn inside them. */}
         <Toolbar label="Editing" className="shrink-0 gap-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-sm:*:focus-visible:-outline-offset-2">
-          <Tooltip content="Add node" shortcut="N" side="bottom">
+          <Tooltip content="Add node" shortcut={shortcut("addNode")} side="bottom">
             <Button variant="outline" size="sm" onClick={commands.addAtCentre} className="max-sm:aspect-square max-sm:px-0">
               <Plus aria-hidden="true" />
               <span className="max-sm:sr-only">Add node</span>
             </Button>
           </Tooltip>
-          <Tooltip content="Search" shortcut={`${COMMAND}K`} side="bottom">
+          <Tooltip content="Search" shortcut={shortcut("search")} side="bottom">
             <Button variant="ghost" size="icon" aria-label="Search" onClick={commands.search}>
               <Search aria-hidden="true" />
             </Button>
           </Tooltip>
-          <Tooltip content="Undo" shortcut={`${COMMAND}Z`} side="bottom">
+          <Tooltip content="Undo" shortcut={shortcut("undo")} side="bottom">
             <Button variant="ghost" size="icon" aria-label="Undo" aria-disabled={!canUndo} onClick={() => canUndo && void commands.undo()}>
               <Undo2 aria-hidden="true" />
             </Button>
           </Tooltip>
-          <Tooltip content="Redo" shortcut={`Shift+${COMMAND}Z`} side="bottom">
+          <Tooltip content="Redo" shortcut={shortcut("redo")} side="bottom">
             <Button variant="ghost" size="icon" aria-label="Redo" aria-disabled={!canRedo} onClick={() => canRedo && void commands.redo()}>
               <Redo2 aria-hidden="true" />
             </Button>
           </Tooltip>
           <ConnectionTypes />
-          <Tooltip content="Zoom to fit" shortcut="Shift+1" side="bottom">
+          <Tooltip content="Zoom to fit" shortcut={shortcut("fit")} side="bottom">
             <Button variant="ghost" size="icon" aria-label="Zoom to fit" onClick={commands.fit}>
               <Maximize aria-hidden="true" />
             </Button>
           </Tooltip>
-          <Tooltip content="Edit details" shortcut="E" side="bottom">
+          <Tooltip content="Edit details" shortcut={shortcut("details")} side="bottom">
             <Button variant="ghost" size="icon" aria-label="Details" onClick={toggleDetails}>
               <PanelRight aria-hidden="true" />
             </Button>

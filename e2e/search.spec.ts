@@ -19,6 +19,8 @@ const MODEL: Operation[] = [
       targetId: ID.database,
       type: "copper",
       name: "patch",
+      color: null,
+      pattern: null,
       properties: { colour: { kind: "text", value: "Crème" } },
     },
   },
@@ -94,7 +96,7 @@ test("a connection is found, and chosen is selected where it is drawn on its own
   await expect(results(page)).toContainText("colour: Crème");
   await page.keyboard.press("Enter");
 
-  await expect(connection(page, "Switch to Database inside Server: patch")).toHaveClass(/selected/);
+  await expect(connection(page, "Switch to Server / Database: patch")).toHaveClass(/selected/);
   await expect(page.getByRole("complementary").getByRole("textbox", { name: "Name", exact: true })).toHaveValue("patch");
 });
 
@@ -259,7 +261,7 @@ test("at 360 px, long names along a path are all there, and each end of a connec
   const [hall, leftShelf, rightShelf, left, right] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   const cable: Operation = {
     op: "addEdge",
-    edge: { id: randomUUID(), sourceId: left, targetId: right, type: "", name: "cable", properties: {} },
+    edge: { id: randomUUID(), sourceId: left, targetId: right, type: "", name: "cable", color: null, pattern: null, properties: {} },
   };
   await openRack(page, seed, undefined, [
     node(hall, room, 0, 0),
@@ -365,7 +367,7 @@ test("the field says what is searched to a screen reader", async ({ page, seed }
 test("a connection without a name is headed by its ends, with a line for where they are", async ({ page, seed }) => {
   const plain = (sourceId: string, targetId: string): Operation => ({
     op: "addEdge",
-    edge: { id: randomUUID(), sourceId, targetId, type: "zigbee", name: "", properties: {} },
+    edge: { id: randomUUID(), sourceId, targetId, type: "zigbee", name: "", color: null, pattern: null, properties: {} },
   });
   await openRack(page, seed, undefined, [...RACK, plain(ID.laptop, ID.router), plain(ID.router, ID.web)]);
 

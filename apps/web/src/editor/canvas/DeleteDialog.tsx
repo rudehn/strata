@@ -7,8 +7,8 @@ import type { Deletion } from "../actions.ts";
 import { viewOf } from "../layer.ts";
 import type { Commands } from "./commands.ts";
 import { focusAfter, focusTarget, returnFocus } from "./focus.ts";
+import { everyCard } from "./everyCard.ts";
 import { useEditor } from "./ui.ts";
-import { useReactFlow } from "@xyflow/react";
 
 /** Asks before a deletion that takes more than what is selected. */
 export function DeleteDialog({ commands }: { commands: Commands }) {
@@ -24,7 +24,6 @@ export function DeleteDialog({ commands }: { commands: Commands }) {
   if (deletion && deletion.question !== shown?.question) setShown(deletion);
   // The node the keyboard goes back to.
   const next = useRef<string>(undefined);
-  const flow = useReactFlow();
   // While the model is read again, to check that the question is still the right one.
   const [checking, setChecking] = useState(false);
   const close = () => ui.setState({ asking: false });
@@ -50,7 +49,7 @@ export function DeleteDialog({ commands }: { commands: Commands }) {
     next.current = focusAfter(
       graph,
       now.operations.flatMap((operation) => (operation.op === "removeNode" ? [operation.id] : [])),
-      flow.getNodes(),
+      everyCard(),
     );
     close();
     commands.remove(now);

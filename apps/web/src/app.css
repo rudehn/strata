@@ -8,6 +8,7 @@
 @import "@rudehn/ui/styles.css";
 @import "@xyflow/react/base.css";
 @import "./editor/canvas/canvas.css";
+@import "./editor/canvas/looks.css";
 
 /* What Base UI otherwise adds in a <style> element, which the content security policy forbids. */
 @layer components {

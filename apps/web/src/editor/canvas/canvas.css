@@ -14,28 +14,26 @@
     -webkit-touch-callout: none;
   }
 
-  .react-flow__edge-path {
+  /* The wider part that takes the pointer. Said here once and not on each. */
+  .react-flow__edge-interaction {
     fill: none;
-    stroke: var(--xy-edge-stroke);
-    stroke-width: 1.25;
-  }
-  .react-flow__edge:hover .react-flow__edge-path {
-    stroke: var(--gray-11);
-  }
-  .react-flow__edge.selected .react-flow__edge-path,
-  .react-flow__edge:focus-visible .react-flow__edge-path {
-    stroke: var(--ring);
-    stroke-width: 2;
+    stroke-opacity: 0;
+    stroke-width: 16;
   }
   .react-flow__edge:focus-visible {
     outline: none;
   }
 
-  .strata-arrow path {
-    fill: var(--gray-9);
-  }
-  .strata-arrow-selected path {
-    fill: var(--ring);
+  /* A line that passes under cards, drawn whole over them: just under its name. */
+  .strata-edge-over {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    z-index: 1999;
+    pointer-events: none;
   }
 
   /* Its own background, so that no line runs through it. Clicks reach the edge it names. */
@@ -55,23 +53,54 @@
     cursor: pointer;
     pointer-events: all;
   }
+  /* Its rows are made anew as it opens under the pointer: a press on one would be lost with it, so none takes any. */
+  .strata-edge-name > * {
+    pointer-events: none;
+  }
+  .strata-edge-main,
+  .strata-edge-ends > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Where the line really ends, smaller and under the rest: two rows are 31px. */
+  .strata-edge-ends {
+    display: flex;
+    justify-content: center;
+    column-gap: 0.25em;
+    color: var(--muted-foreground);
+    font-size: 0.65625rem;
+    line-height: 0.8125rem;
+  }
+  /* Alone, it is as high as any label of one row. */
+  .strata-edge-ends:only-child {
+    line-height: 1.125rem;
+  }
+  .strata-edge-ends > span {
+    min-width: 0;
+  }
   /* A name a little too long for its line takes a second. */
-  .strata-edge-name.two-lines {
+  .strata-edge-name.two-lines .strata-edge-main {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  /* Selected or in focus, all of it, on top of whatever is there. */
+  /* Pointed at, selected or in focus, all of it, on top of whatever is there. */
   .strata-edge-name.whole {
-    display: block;
-    -webkit-line-clamp: none;
     z-index: 2000;
     padding-block: 0.125rem;
-    border: 1px solid var(--ring);
+    border: 1px solid var(--gray-8);
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+  .strata-edge-name.whole.selected,
+  .strata-edge-name.whole.focused {
+    border-color: var(--ring);
+  }
+  .strata-edge-name.whole .strata-edge-ends {
+    display: block;
+    line-height: 0.875rem;
   }
   .strata-edge-name:hover {
     color: var(--foreground);
@@ -83,6 +112,11 @@
   .react-flow__node {
     cursor: grab;
     border-radius: var(--radius-lg);
+  }
+  /* The end of a line that is in view, on a card that is not: see culling.ts. */
+  .react-flow__node-away {
+    visibility: hidden;
+    pointer-events: none !important;
   }
   .react-flow__node.dragging {
     cursor: grabbing;
@@ -102,6 +136,14 @@
   .strata-stand-in {
     border-color: var(--gray-8);
     background: var(--background);
+  }
+
+  /* What is outside cannot be moved, and a "more" card is picked. */
+  .react-flow__node-standIn {
+    cursor: default;
+  }
+  .react-flow__node-more {
+    cursor: pointer;
   }
 
   /* The dots a connection is dragged from: there when pointed at, in the keyboard's focus or selected. Not for a
@@ -127,6 +169,11 @@
   .react-flow__handle.connectingfrom,
   .react-flow__handle.connectingto {
     opacity: 1;
+  }
+
+  /* Nothing is connected from a "more" card, so it shows none. */
+  .react-flow__node-more .react-flow__handle {
+    visibility: hidden;
   }
 
   /* A touch screen takes where a finger last was for where a pointer rests. */

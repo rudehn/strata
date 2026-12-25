@@ -11,10 +11,18 @@ You draw it on a canvas, and it saves as you work.
 ## Layers
 
 Any node can hold other nodes, to any depth: a server holds its disks and a virtual machine, which holds its containers.
-Open a node to see what is inside it, and follow the breadcrumbs back up.
+Open a node to see what is inside it, with a click on "7 inside" on its card, and follow the breadcrumbs back up.
+A layer opens with all of it in view where its names can then be read, and else on what is inside it.
 A connection to something deeper is drawn to the node on screen that holds it, so each layer stays small and readable.
 Selecting that node lists such connections under "From inside", so no line goes unexplained.
 Inside a node, what lies outside it shows as faded stand-ins that you can connect to and open.
+
+## Lines
+
+A line says what its connection is called, or its type, and names an end that is deeper than its card, such as "to Disk 2".
+Several connections between the same two cards are one line, counted by type: "wi-fi ×6, cable".
+The five most used types each get a color and a pattern of their own, any connection can be given others, and the "Connections" list is the key.
+A line bends round a card in its way, or else passes under it with a gap, so that it is not taken to belong to it.
 
 ## What it does
 
@@ -27,7 +35,11 @@ Inside a node, what lies outside it shows as faded stand-ins that you can connec
 - Give a node or a connection a type in your own words, or none.
   Strata has no types of its own, and suggests those the model already uses.
 - Search the whole model by name, type, description or property, and go to what is found.
+  A word is found written with or without a hyphen, as "wifi" and "wi-fi" are.
+- Connect to, delete and swap the ends of what is selected from the side panel.
+  A connection just made is selected, so that it can be named at once.
 - Hide connections by type, to read one kind of thing at a time.
+  The canvas says which types are hidden.
   It is a choice of view, kept in your browser, and changes nothing in the model.
 - Light and dark themes, keyboard control, and reading and simple edits on a phone.
 
@@ -140,6 +152,9 @@ A request under any other host name is refused, except the health check at `/api
 | `U` | Go up a layer |
 | `Shift+F10` | Open the menu of actions |
 | `Escape` | Cancel a drag or what is being typed, then clear the selection |
+| `?` | List the shortcuts |
+
+Menus show the key for each thing that has one.
 
 With a mouse, double-click empty space to add a node, a node to open it, or a connection to name it.
 A double tap opens and names in the same way.

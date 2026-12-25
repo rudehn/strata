@@ -1,4 +1,4 @@
-// How a model is first shown.
+// How a layer is first shown.
 import { getNodesBounds, getViewportForBounds } from "@xyflow/react";
 import type { Viewport } from "@xyflow/react";
 import { MIN_ZOOM } from "./elements.ts";
@@ -10,39 +10,48 @@ export interface Size {
   height: number;
   /** How much of the top something lies over. */
   covered?: number;
+  /** And how much of the bottom. */
+  under?: number;
 }
 
-// A phone would have to shrink most models past reading to get all of one in.
-const PHONE = "(max-width: 40rem)";
-const PHONE_PADDING = "5%";
 /** The smallest zoom at which names can still be read. */
-export const READABLE = 0.35;
-// The zoom to start at when all will not fit a phone.
-const CLOSE = 0.6;
-const MARGIN = 16;
+export const READABLE = 0.5;
+// The zoom to start at when what is inside will not all fit readably.
+const CLOSE = 0.75;
+
+/** The card nearest the middle of them all; of those as near, the upper and then the left one. */
+function middleOf(nodes: CardNode[]): CardNode {
+  const bounds = getNodesBounds(nodes);
+  const [x, y] = [bounds.x + bounds.width / 2, bounds.y + bounds.height / 2];
+  const far = ({ position, width = 0, height = 0 }: CardNode) =>
+    Math.hypot(position.x + width / 2 - x, position.y + height / 2 - y);
+  return nodes.reduce((best, node) => {
+    const nearer =
+      far(node) - far(best) || node.position.y - best.position.y || node.position.x - best.position.x || (node.id < best.id ? -1 : 1);
+    return nearer < 0 ? node : best;
+  });
+}
 
 /**
- * All of the model. On a phone, where that would make it unreadable, its top left at a size that can be read, so that
- * nothing is cut off on both sides. It is worked out before the model is drawn, so that it is drawn once.
+ * All of the layer, if its names can then be read; or else all that is inside it; or else a card in the middle of that,
+ * at a readable size. It is worked out before the layer is drawn, so that it is drawn once.
  */
-export function openingViewport(nodes: CardNode[], { width, height, covered = 0 }: Size): Viewport {
-  if (covered > 0) {
-    const below = openingViewport(nodes, { width, height: height - covered });
-    return { ...below, y: below.y + covered };
-  }
-  if (nodes.length === 0 || width === 0) return { x: 0, y: 0, zoom: 1 };
-  const bounds = getNodesBounds(nodes);
-  const phone = window.matchMedia?.(PHONE).matches;
-  const padding = phone ? PHONE_PADDING : FIT.padding;
-  const whole = getViewportForBounds(bounds, width, height, MIN_ZOOM, FIT.maxZoom, padding);
-  if (!phone || whole.zoom >= READABLE) return whole;
-  // From what is inside: the stand-ins to its left are what is outside, and can be panned to.
+export function openingViewport(nodes: CardNode[], { width, height, covered = 0, under = 0 }: Size): Viewport {
+  const room = height - covered - under;
+  const below = ({ x, y, zoom }: Viewport): Viewport => ({ x, y: y + covered, zoom });
+  if (nodes.length === 0 || width === 0) return below({ x: 0, y: 0, zoom: 1 });
+  const fitted = (some: CardNode[]) => getViewportForBounds(getNodesBounds(some), width, room, MIN_ZOOM, FIT.maxZoom, FIT.padding);
+  const whole = fitted(nodes);
+  if (whole.zoom >= READABLE) return below(whole);
+  // What stands in for the outside can be panned to.
   const inside = nodes.filter(({ type }) => type === "card");
-  const left = inside.length > 0 ? getNodesBounds(inside).x : bounds.x;
-  const tall = bounds.height * CLOSE;
-  return {
+  if (inside.length === 0) return below(whole);
+  const within = fitted(inside);
+  if (within.zoom >= READABLE) return below(within);
+  const { position, width: wide = 0, height: tall = 0 } = middleOf(inside);
+  return below({
     zoom: CLOSE,
-    x: MARGIN - left * CLOSE,
-    y: (tall < height - MARGIN * 2 ? (height - tall) / 2 : MARGIN) - bounds.y * CLOSE,
-  };
+    x: width / 2 - (position.x + wide / 2) * CLOSE,
+    y: room / 2 - (position.y + tall / 2) * CLOSE,
+  });
 }

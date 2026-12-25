@@ -53,7 +53,7 @@ const EDITS = {
     })),
   connect: (graph: Graph, pick: number, n: number) =>
     on(at(graph.nodes, pick), (sourceId) => {
-      const edge = { id: id(n), type: "", name: "", properties: {}, sourceId, targetId: at(graph.nodes, pick + 1)! };
+      const edge = { id: id(n), type: "", name: "", color: null, pattern: null, properties: {}, sourceId, targetId: at(graph.nodes, pick + 1)! };
       return { op: "addEdge", edge };
     }),
   reconnect: (graph: Graph, pick: number) =>
@@ -122,7 +122,7 @@ function setUp(count: number, pauses: number[], keepaliveInOrder = false) {
   const server = modelServer();
   const seeded = [901, 902, 903].map((n): Operation => ({ op: "addNode", node: node(id(n)) }));
   const ends = { sourceId: id(901), targetId: id(902) };
-  seeded.push({ op: "addEdge", edge: { id: id(904), type: "", name: "", properties: {}, ...ends } });
+  seeded.push({ op: "addEdge", edge: { id: id(904), type: "", name: "", color: null, pattern: null, properties: {}, ...ends } });
   server.change({ batchId: id(900), sessionId: id(999), summary: "Seed", operations: seeded });
 
   let requests = 0;

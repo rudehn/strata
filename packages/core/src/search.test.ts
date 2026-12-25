@@ -44,6 +44,31 @@ describe("searching a model", () => {
     expect(ids(graphOf([named(1, written)]), typed)).toEqual([id(1)]);
   });
 
+  it("takes a word written with a hyphen and without it as the same, whichever way it is typed", () => {
+    const graph = graphOf([named(1, "Wi-Fi point"), named(2, "wifi extender"), named(3, "Wi\u2011Fi bridge"), named(4, "Wire")]);
+    const all = [id(3), id(2), id(1)];
+
+    expect(ids(graph, "wifi").sort()).toEqual([...all].sort());
+    expect(ids(graph, "wi-fi").sort()).toEqual([...all].sort());
+    expect(ids(graph, "WI-F").sort()).toEqual([...all].sort());
+    // Half way through typing the word.
+    expect(ids(graph, "wi-").sort()).toEqual([id(1), id(2), id(3), id(4)].sort());
+  });
+
+  it("ranks a name that starts with the word typed, however either is hyphenated", () => {
+    const graph = graphOf([named(1, "Guest wi-fi"), named(2, "Wi-Fi point")]);
+
+    expect(ids(graph, "wifi")).toEqual([id(2), id(1)]);
+  });
+
+  it("keeps a hyphen that joins no letters", () => {
+    const graph = graphOf([named(1, "Rack - 2"), named(2, "VLAN 10-20"), named(3, "Shelf 1020")]);
+
+    expect(ids(graph, "-")).toEqual([id(1), id(2)]);
+    expect(ids(graph, "1020")).toEqual([id(3)]);
+    expect(ids(graph, "10-20")).toEqual([id(2)]);
+  });
+
   it("finds a property by its name and value as they are shown", () => {
     const graph = graphOf([named(1, "A", { properties: { address: text("10.0.0.7") } })]);
 
@@ -216,8 +241,30 @@ describe("searching a model", () => {
   }, 60_000);
 });
 
+describe("a name with hyphens", () => {
+  const names = ["web-*", "app-(old)", "foo--bar", "db-{id}", "3-phase", "-verbose"];
+
+  it.each(names)("is found by itself: %s", (name) => {
+    expect(ids(graphOf([named(1, name)]), name)).toEqual([id(1)]);
+  });
+
+  it("is found as it is being typed, up to each of its letters", () => {
+    for (const name of names) {
+      const graph = graphOf([named(1, name)]);
+      for (let length = 1; length <= name.length; length++) expect(ids(graph, name.slice(0, length)), name.slice(0, length)).toEqual([id(1)]);
+    }
+  });
+});
+
 describe("where the text matched", () => {
   const hits = (value: string, query: string) => matchRanges(value, query).map(([from, to]) => value.slice(from, to));
+
+  it("marks a word with its hyphen when it was typed without, and the other way round", () => {
+    expect(hits("A Wi-Fi point", "wifi")).toEqual(["Wi-Fi"]);
+    expect(hits("A wifi point", "wi-fi")).toEqual(["wifi"]);
+    expect(hits("A Wi-Fi point", "fi po")).toEqual(["Fi", "po"]);
+    expect(hits("A Wi-Fi point", "wi-")).toEqual(["Wi"]);
+  });
 
   it("is found in the text as it is written", () => {
     expect(hits("The Café, again café", "cafe")).toEqual(["Café", "café"]);

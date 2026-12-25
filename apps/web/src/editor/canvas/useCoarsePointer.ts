@@ -9,4 +9,6 @@ function subscribe(changed: () => void) {
 }
 
 /** Whether the screen is mainly touched. */
-export const useCoarsePointer = () => useSyncExternalStore(subscribe, () => query()?.matches ?? false);
+export const isCoarse = () => query()?.matches ?? false;
+/** As isCoarse, and drawn again when that changes. */
+export const useCoarsePointer = () => useSyncExternalStore(subscribe, isCoarse);

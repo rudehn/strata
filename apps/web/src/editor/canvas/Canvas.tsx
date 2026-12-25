@@ -1,33 +1,44 @@
 import { ContextMenu, MenuItem, MenuSeparator } from "@rudehn/ui";
-import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow } from "@xyflow/react";
+import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow/react";
-import { Copy, CornerLeftUp, FolderInput, Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
+import { Copy, CornerLeftUp, FolderInput, List, Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { FocusEvent, MouseEvent, TouchEvent } from "react";
+import type { ComponentProps, FocusEvent, MouseEvent, TouchEvent } from "react";
+import { isMore } from "@strata/core";
 import type { LayerView } from "@strata/core";
 import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
 import type { Point } from "../actions.ts";
+import { ariaShortcuts, shortcut } from "../keys.ts";
+import type { ShortcutId } from "../keys.ts";
 import { bothOutside, viewOf } from "../layer.ts";
 import type { Selection } from "../store.ts";
+import { cardsInBox, inModel } from "./box.ts";
 import { useCommands } from "./commands.ts";
 import { ConnectionPreview } from "./ConnectionPreview.tsx";
 import { ArrowHeads, EdgeLine } from "./EdgeLine.tsx";
-import { boxesOf, cardsOf, isSelected, labelled, linesOf, MIN_ZOOM } from "./elements.ts";
+import { boxesOf, cardsOf, isSelected, keptEdges, linesOf, MIN_ZOOM, place } from "./elements.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 import { NodeCard } from "./NodeCard.tsx";
 import { placesOf, SNAP } from "./places.ts";
 import { onCanvas } from "./onCanvas.ts";
-import { openingViewport } from "./opening.ts";
+import { openingViewport, READABLE } from "./opening.ts";
 import type { Size } from "./opening.ts";
-import { coveredTop, reveal } from "../panel/usePanelPlacement.ts";
+import { reveal, roomOnCanvas } from "../panel/usePanelPlacement.ts";
 import { StandIn } from "./StandIn.tsx";
+import { MoreCard } from "./MoreCard.tsx";
+import { useKeptCard } from "./useKeptCard.ts";
 import { placeStandIns, STAND_IN } from "./standIns.ts";
 import { isPlacing, revealEnds, show } from "./focus.ts";
 import { useEditor } from "./ui.ts";
 import { useCoarsePointer } from "./useCoarsePointer.ts";
+import { AwayEnd } from "./AwayEnd.tsx";
+import { takeAlong } from "./takeAlong.ts";
+import { useCulled } from "./useCulled.ts";
+import { everyCard, keepCards } from "./everyCard.ts";
 import { useDrag } from "./useDrag.ts";
 import { useLabels } from "./useLabels.ts";
+import { useRoutes } from "./useRoutes.ts";
 import { useShortcuts } from "./useShortcuts.ts";
 import { useTouchGestures } from "./useTouchGestures.ts";
 
@@ -36,15 +47,29 @@ const ARIA_LABELS = {
   "edge.a11yDescription.default":
     "Press enter or space to select a connection. You can then press delete to remove it or escape to cancel.",
 };
-const NODE_TYPES = { card: NodeCard, standIn: StandIn };
+const NODE_TYPES = { card: NodeCard, standIn: StandIn, more: MoreCard, away: AwayEnd };
 const EDGE_TYPES = { line: EdgeLine };
 const MULTI_SELECT = ["Shift", "Meta", "Control"];
 const GRID: [number, number] = [SNAP, SNAP];
-// Up to this many nodes, all are drawn and a pan only moves them. Beyond it, only those in view are.
-const ALL_DRAWN = 600;
 
 /** What a menu was opened on. */
 type Target = { node: string } | { edge: string } | { at: Point };
+
+/** A thing in a menu that keys do too, which it says. */
+function Item({ keyed, children, ...props }: ComponentProps<typeof MenuItem> & { keyed: ShortcutId }) {
+  return (
+    <MenuItem {...props} aria-keyshortcuts={ariaShortcuts(keyed)}>
+      {children}
+      {/* Said by the attribute, and so not part of what the item is called. */}
+      <kbd aria-hidden="true" className="ml-auto pl-4 font-sans text-xs text-muted-foreground">
+        {shortcut(keyed)}
+      </kbd>
+    </MenuItem>
+  );
+}
+
+/** Whether it is the button on a card that says what is inside, which opens the node. */
+const isOpenButton = (target: EventTarget) => (target as Element).closest("[data-open-inside]") !== null;
 
 /** `set` with every change of a changeset's to what is selected. */
 function reselect(set: ReadonlySet<string>, changes: NodeChangeset | EdgeChangeset): ReadonlySet<string> | undefined {
@@ -56,6 +81,16 @@ function reselect(set: ReadonlySet<string>, changes: NodeChangeset | EdgeChanges
     else next.delete(change.id);
   }
   return next;
+}
+
+/**
+ * Whether these changes pick something in place of what was picked, as a plain click does. React Flow says to let go
+ * only of what it has, which in a large layer is not all that may be selected.
+ *
+ * @param several Whether a key is held that adds to the selection.
+ */
+function replaces(changes: NodeChangeset | EdgeChangeset, several: boolean, held: (id: string) => boolean): boolean {
+  return !several && changes.toArray().some((change) => change.type === "select" && change.selected && !held(change.id));
 }
 
 /** The selection with every connection of the line with this id in it, or out of it. */
@@ -81,6 +116,7 @@ export function Canvas() {
   const moving = useStore(ui, (state) => state.moving);
   const commands = useCommands();
   const flow = useReactFlow();
+  const { optionsStore, selectionStore, viewportStore } = useReactFlowStoreApi();
 
   const unseen = useStore(hidden, (state) => state.types);
   const view = viewOf(graph, layer, unseen);
@@ -97,19 +133,32 @@ export function Canvas() {
   const open = layer === null ? undefined : graph.nodes.get(layer);
   const naming = useStore(ui, (state) => state.naming);
   const onlySelectedDrag = useCoarsePointer();
+  const listing = useStore(ui, (state) => state.listing);
   const nodes = useMemo(
-    () => cardsOf(view, { selection, places, standIns, open, moving, naming, onlySelectedDrag }),
-    [view, selection, places, standIns, open, moving, naming, onlySelectedDrag],
+    () => cardsOf(view, { selection, places, standIns, open, moving, naming, onlySelectedDrag, listing }),
+    [view, selection, places, standIns, open, moving, naming, onlySelectedDrag, listing],
   );
-  const lines = useMemo(() => linesOf(graph, view, selection), [graph, view, selection]);
+  const lines = useMemo(() => linesOf(graph, view, selection, memory), [graph, view, selection, memory]);
   // The room there is, which how the model is first shown depends on.
   const room = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(false);
+  const attach = useCallback((element: HTMLDivElement | null) => {
+    room.current = element;
+    setMounted(element !== null);
+  }, []);
   const [size, setSize] = useState<Size | null>(null);
   const [opening, setOpening] = useState({ viewport: { x: 0, y: 0, zoom: 1 }, size: { width: 0, height: 0 } });
+  // Measured a drawing later than the first, by when the panel has closed or opened for what is selected here.
   useLayoutEffect(() => {
-    const { clientWidth: width, clientHeight: height } = room.current!;
-    setSize({ width, height, covered: coveredTop() });
-  }, []);
+    if (mounted) setSize(roomOnCanvas(room.current!));
+  }, [mounted]);
+  // Said on the canvas when it is too far out for names to be read. The button on a card then takes no pointer: the card
+  // is a few pixels of screen, and a click on it is a click on the card.
+  useEffect(() => {
+    const look = () => room.current?.toggleAttribute("data-far", viewportStore.getState().transform[2] < READABLE);
+    look();
+    return viewportStore.subscribe(look);
+  }, [viewportStore]);
   if (size && opening.size !== size) {
     setOpening({ viewport: memory.viewportOf(layer) ?? openingViewport(nodes, size), size });
   }
@@ -129,22 +178,38 @@ export function Canvas() {
     if (!target) return;
     requestAnimationFrame(() => show(flow, store.getState().graph, layer, hidden.getState().types, target));
   }
-  const labels = useLabels(view, lines, boxes, moving, opening);
-  const edges = useMemo(() => labelled(lines, labels), [lines, labels]);
+  const routes = useRoutes(view.lines, boxes, moving, opening);
+  const labels = useLabels(lines, boxes, moving, opening, routes);
+  const lead = useStore(ui, (state) => state.drag?.lead ?? null);
+  const [focusedNode, setFocusedNode] = useState<string | null>(null);
+  const focusedEdge = useStore(ui, (state) => state.focusedEdge);
+  useLayoutEffect(() => {
+    keepCards(nodes);
+    // None are left behind for whatever is open next.
+    return () => keepCards([]);
+  }, [nodes]);
+  const drawnNow = useCulled(nodes, lines, boxes, routes, { focusedNode, focusedEdge, naming, lead, moving }, opening);
+  const edges = useMemo(() => place(drawnNow.edges, routes, labels), [drawnNow.edges, routes, labels]);
   useShortcuts(commands, places);
+  const keepCard = useKeptCard(view);
 
-  // Another tab may move what is selected out of the layer, where it could be deleted without being seen.
+  // Another tab may move what is selected out of the layer, or add to a selected line, so that what is selected could be
+  // deleted without being seen.
+  const viewBefore = useRef(view);
   useEffect(() => {
+    const before = viewBefore.current;
+    viewBefore.current = view;
     const { selection, select } = store.getState();
     const nodes = [...selection.nodes].filter((id) => view.nodes.some((node) => node.id === id));
-    const drawn = new Set(view.lines.flatMap(({ edges }) => edges.map(({ id }) => id)));
-    const edges = [...selection.edges].filter((id) => drawn.has(id));
+    const edges = keptEdges(before, view, selection);
     if (nodes.length < selection.nodes.size || edges.length < selection.edges.size) {
       select({ nodes: new Set(nodes), edges: new Set(edges) });
     }
   }, [store, view]);
 
   const boxing = useRef(false);
+  // Whether the first click of the two that make a double click was on this canvas.
+  const clickedHere = useRef(false);
   // What had the keyboard when the window lost it, which gets it again when the window does.
   const leftWithWindow = useRef<Element>(null);
   const gestures = useTouchGestures(commands.openTarget);
@@ -154,18 +219,26 @@ export function Canvas() {
   const onNodesChange = useCallback(
     (changes: NodeChangeset<CardNode>) => {
       const { graph, selection, select } = store.getState();
-      const picked = reselect(selection.nodes, changes);
-      if (picked) select({ nodes: picked, edges: seen(viewOf(graph, layer, hidden.getState().types), selection) });
-
-      let next: Map<string, Point> | undefined;
-      for (const change of changes.toArray()) {
-        if (change.type !== "position" || !change.position || !ui.getState().dragging) continue;
-        next ??= new Map(ui.getState().moving);
-        next.set(change.id, change.position);
+      const several = optionsStore.getState().multiSelectionActive;
+      const anew = replaces(changes, several, (id) => selection.nodes.has(id));
+      // What a box takes is worked out below, from all the cards.
+      const picked = boxing.current ? null : reselect(anew ? new Set() : selection.nodes, changes);
+      if (picked) {
+        const edges = anew ? new Set<string>() : seen(viewOf(graph, layer, hidden.getState().types), selection);
+        select({ nodes: picked, edges });
       }
-      if (next) ui.setState({ moving: next });
+
+      const { drag } = ui.getState();
+      if (!drag) return;
+      const moved = changes
+        .toArray()
+        .flatMap((change) => (change.type === "position" && change.position ? [[change.id, change.position] as const] : []));
+      if (moved.length === 0) return;
+      const next = new Map(ui.getState().moving);
+      takeAlong(next, moved, drag, selection.nodes);
+      ui.setState({ moving: next });
     },
-    [store, ui, layer, hidden],
+    [store, ui, layer, hidden, optionsStore],
   );
 
   const onEdgesChange = useCallback(
@@ -175,19 +248,38 @@ export function Canvas() {
       if (boxing.current) return;
       const { graph, selection, select } = store.getState();
       const view = viewOf(graph, layer, hidden.getState().types);
+      const anew = replaces(changes, optionsStore.getState().multiSelectionActive, (id) => {
+        const line = view.lines.find((drawn) => drawn.id === id);
+        return line !== undefined && isSelected(line, selection);
+      });
       let edges: Set<string> | undefined;
       for (const change of changes.toArray()) {
         if (change.type !== "select") continue;
-        edges ??= seen(view, selection);
+        edges ??= anew ? new Set() : seen(view, selection);
         withLine(edges, view, change.id, change.selected);
       }
-      if (edges) select({ ...selection, edges });
+      if (edges) select({ nodes: anew ? new Set() : selection.nodes, edges });
     },
-    [store, layer, hidden],
+    [store, layer, hidden, optionsStore],
+  );
+
+  // React Flow looks for what is in a box only among the cards it has, so the box is followed and looked into here.
+  useEffect(
+    () =>
+      selectionStore.subscribe(({ userSelectionRect }) => {
+        if (!boxing.current || !userSelectionRect) return;
+        const taken = cardsInBox(everyCard(), inModel(userSelectionRect, viewportStore.getState().transform));
+        const { selection, select } = store.getState();
+        if (taken.length === selection.nodes.size && taken.every((id) => selection.nodes.has(id))) return;
+        select({ nodes: new Set(taken), edges: new Set() });
+      }),
+    [store, selectionStore, viewportStore],
   );
 
   function onSelectionStart() {
     boxing.current = true;
+    // A box starts from nothing. React Flow has let go of what it has; this lets go of the rest.
+    store.getState().select({ nodes: new Set(), edges: new Set() });
   }
 
   function onSelectionEnd() {
@@ -201,12 +293,21 @@ export function Canvas() {
 
   /** A click on nothing lets everything go, also what React Flow does not know to be selected. */
   function onPaneClick() {
+    ui.setState({ listing: null });
     store.getState().select({ nodes: new Set(), edges: new Set() });
   }
 
-  /** A stand-in cannot be selected, so a click on one is a click away from what is. */
-  function onNodeClick(_: MouseEvent, node: CardNode) {
-    if (node.type === "standIn") onPaneClick();
+  /**
+   * A stand-in cannot be selected, so a click on one is a click away from what is. A "more" card has what it stands for
+   * listed.
+   */
+  function onNodeClick(event: MouseEvent, node: CardNode) {
+    if (isOpenButton(event.target)) {
+      // Not the second click of two, which lands on whatever the first one brought there. With a key held that adds to
+      // the selection, the click is for that.
+      if (event.detail <= 1 && !event.shiftKey && !event.metaKey && !event.ctrlKey) commands.openNode(node.id);
+    } else if (node.type === "standIn") onPaneClick();
+    else if (isMore(node.id)) commands.list(node.id);
   }
 
   /** A connection dropped anywhere on a node goes to that node. */
@@ -227,14 +328,19 @@ export function Canvas() {
    */
   function onFocus(event: FocusEvent) {
     const element = event.target;
+    keepCard(element);
     const back = element === leftWithWindow.current;
     leftWithWindow.current = null;
-    if (!element.matches(".react-flow__node:focus-visible, .react-flow__edge:focus-visible")) return;
-    const id = element.getAttribute("data-id")!;
-    const line = element.matches(".react-flow__edge");
+    // The button on a card is the card's, as far as the view goes.
+    const holder = isOpenButton(element) ? element.closest(".react-flow__node")! : element;
+    // Drawn for as long as it has the keyboard, wherever the view goes.
+    setFocusedNode(holder.matches(".react-flow__node") ? holder.getAttribute("data-id") : null);
+    if (!element.matches(":focus-visible") || !holder.matches(".react-flow__node, .react-flow__edge")) return;
+    const id = holder.getAttribute("data-id")!;
+    const line = holder.matches(".react-flow__edge");
     if (line) ui.setState({ focusedEdge: id });
     // Not for a window come back to, which may have been left with the view somewhere else.
-    if (back || isPlacing() || ui.getState().dragging) return;
+    if (back || isPlacing() || ui.getState().drag) return;
     if (!line) return reveal(flow, id, true);
     const focused = view.lines.find((each) => each.id === id);
     if (focused) revealEnds(flow, focused);
@@ -243,6 +349,7 @@ export function Canvas() {
   function onBlur(event: FocusEvent) {
     // It is still the active element when it is the window that has lost the keyboard.
     leftWithWindow.current = event.target === document.activeElement ? event.target : null;
+    if (!leftWithWindow.current) setFocusedNode(null);
     ui.setState({ focusedEdge: null });
   }
 
@@ -275,57 +382,64 @@ export function Canvas() {
 
   function onDoubleClick(event: MouseEvent) {
     const element = event.target as Element;
+    // Two clicks of which the first opened this layer are no double click here, and neither are two on the button.
+    if (!clickedHere.current || isOpenButton(element)) return;
     if (commands.openTarget(element)) return;
     if (element.classList.contains("react-flow__pane")) {
       commands.addAt(flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }, { snapToGrid: false }));
     }
   }
 
-  const isStandIn = (id: string) => view.standIns.some((node) => node.id === id);
+  /** Whether the card is for what is outside the layer, a "more" card included. */
+  const isStandIn = (id: string) => isMore(id) || view.standIns.some((node) => node.id === id);
   const several = selection.nodes.size + selection.edges.size > 1;
   // Whether what the menu is about has nodes in it, which a connection opened on its own does not.
   const onEdge = "edge" in target && !view.lines.find(({ id }) => id === target.edge)?.edges.every(({ id }) => selection.edges.has(id));
   const ofNodes = !onEdge && ("node" in target ? !isStandIn(target.node) : selection.nodes.size > 0);
   const items =
-    "at" in target && !several ? (
+    "node" in target && isMore(target.node) ? (
+      <Item keyed="enter" icon={List} onClick={() => commands.openNode(target.node)}>
+        List connections
+      </Item>
+    ) : "at" in target && !several ? (
       <>
         <MenuItem icon={Plus} onClick={() => commands.addAt(target.at)}>
           Add node here
         </MenuItem>
         <MenuSeparator />
-        <MenuItem icon={SquareDashed} onClick={commands.selectAll}>
+        <Item keyed="selectAll" icon={SquareDashed} onClick={commands.selectAll}>
           Select all
-        </MenuItem>
-        <MenuItem icon={Maximize} onClick={commands.fit}>
+        </Item>
+        <Item keyed="fit" icon={Maximize} onClick={commands.fit}>
           Zoom to fit
-        </MenuItem>
+        </Item>
       </>
     ) : (
       <>
         {"node" in target && (!several || isStandIn(target.node)) && (
-          <MenuItem icon={SquareArrowOutDownRight} onClick={() => commands.openNode(target.node)}>
+          <Item keyed="open" icon={SquareArrowOutDownRight} onClick={() => commands.openNode(target.node)}>
             Open
-          </MenuItem>
+          </Item>
         )}
         {"node" in target && !several && !isStandIn(target.node) && (
           <>
-            <MenuItem icon={Pencil} onClick={() => commands.rename(target.node)}>
+            <Item keyed="enter" icon={Pencil} onClick={() => commands.rename(target.node)}>
               Rename
-            </MenuItem>
-            <MenuItem icon={Spline} onClick={() => commands.startConnecting(target.node)}>
+            </Item>
+            <Item keyed="connect" icon={Spline} onClick={() => commands.startConnecting(target.node)}>
               Connect to…
-            </MenuItem>
+            </Item>
             <MenuSeparator />
           </>
         )}
         {ofNodes && (
           <>
-            <MenuItem icon={Copy} onClick={commands.duplicate}>
+            <Item keyed="duplicate" icon={Copy} onClick={commands.duplicate}>
               Duplicate
-            </MenuItem>
-            <MenuItem icon={FolderInput} onClick={commands.startMoving}>
+            </Item>
+            <Item keyed="moveInto" icon={FolderInput} onClick={commands.startMoving}>
               Move into…
-            </MenuItem>
+            </Item>
             {layer !== null && (
               <MenuItem icon={CornerLeftUp} onClick={commands.moveOut}>
                 Move out
@@ -335,13 +449,13 @@ export function Canvas() {
           </>
         )}
         {"node" in target && isStandIn(target.node) ? (
-          <MenuItem icon={Spline} onClick={() => commands.startConnecting(target.node)}>
+          <Item keyed="connect" icon={Spline} onClick={() => commands.startConnecting(target.node)}>
             Connect to…
-          </MenuItem>
+          </Item>
         ) : (
-          <MenuItem icon={Trash2} variant="destructive" onClick={commands.deleteSelected}>
+          <Item keyed="delete" icon={Trash2} variant="destructive" onClick={commands.deleteSelected}>
             Delete
-          </MenuItem>
+          </Item>
         )}
       </>
     );
@@ -368,6 +482,9 @@ export function Canvas() {
         onTouchEndCapture={gestures.onTouchEndCapture}
         onTouchCancelCapture={gestures.cancel}
         onDoubleClick={onDoubleClick}
+        onMouseDownCapture={(event) => {
+          if (event.detail === 1) clickedHere.current = true;
+        }}
         // A second click would select whatever words are nearest.
         onMouseDown={(event) => {
           if (event.detail > 1 && !(event.target as Element).closest("input")) event.preventDefault();
@@ -376,11 +493,11 @@ export function Canvas() {
         onBlur={onBlur}
       >
         <ArrowHeads />
-        <div ref={room} className="size-full">
+        <div ref={attach} className="size-full">
           {size && opening.size === size && <ReactFlow<CardNode, LineEdge>
             aria-label="Canvas"
             ariaLabelConfig={ARIA_LABELS}
-            nodes={nodes}
+            nodes={drawnNow.nodes}
             edges={edges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
@@ -391,9 +508,10 @@ export function Canvas() {
             onPaneClick={onPaneClick}
             onNodeClick={onNodeClick}
             onConnectEnd={onConnectEnd}
-            onNodeDragStart={drag.onStart}
+            onNodeDragStart={(_, node) => drag.onStart(node.id, settled)}
             onNodeDragStop={drag.onStop}
-            onSelectionDragStart={drag.onStart}
+            // The box round several is what is held here, so any card of them will do.
+            onSelectionDragStart={(_, [first]) => first && drag.onStart(first.id, settled)}
             onSelectionDragStop={drag.onStop}
             connectionLineComponent={ConnectionPreview}
             connectionMode={ConnectionMode.Loose}
@@ -404,7 +522,6 @@ export function Canvas() {
             onInit={onInit}
             minZoom={MIN_ZOOM}
             maxZoom={2}
-            onlyRenderVisibleElements={nodes.length > ALL_DRAWN}
             zoomOnDoubleClick={false}
             // The keyboard is handled in useShortcuts, where Enter names and a held arrow is one change.
             disableKeyboardA11y

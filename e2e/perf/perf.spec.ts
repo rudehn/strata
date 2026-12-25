@@ -4,7 +4,7 @@ import os from "node:os";
 import { layerView } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, Operation } from "@strata/core";
 import type { Browser, CDPSession, Page } from "@playwright/test";
-import { expect, test } from "../fixtures.ts";
+import { expect, test, zoomToFit } from "../fixtures.ts";
 import { idOf, seeded } from "./seed.ts";
 
 // For a machine slower than the one the limits were set on.
@@ -292,6 +292,8 @@ test("500 nodes and 1,000 edges, all in view", async ({ page, browser, seed }) =
 
   const opened = await visits(browser, "500 nodes", RUNS, id, 500, 1000);
   await open(page, id, 500, 1000);
+  // A layer too large to be read opens in close. What follows is with all of it in view.
+  await zoomToFit(page);
 
   const pane = await emptyPoint(page);
   const panned = await frames(page, "500 nodes, panning", VIEW, () => drag(page, pane, { x: 400, y: 200 }));
@@ -303,9 +305,26 @@ test("500 nodes and 1,000 edges, all in view", async ({ page, browser, seed }) =
   record("500 nodes, JavaScript heap", [await heap(cdp)], (value) => `${value.toFixed(0)} MB`);
   await edits(page, "500 nodes");
 
-  // All 500 are too far off for any edge name, which show from a zoom of 0.35. So also in closer, with names.
+  // The layer's 1,000 lines are routed round its 500 cards: some pass under one, and so are drawn in pieces.
+  await open(page, id, 500, 1000);
+  await zoomToFit(page);
+  // Told by the solid ones: a pattern is cut into more parts than there are gaps.
+  const cut = await page
+    .locator('.react-flow__edge-path[data-pattern="solid"]')
+    .evaluateAll((paths) => paths.filter((path) => path.getAttribute("d")!.split("M").length > 2).length);
+  record("500 nodes, solid lines in pieces", [cut], String);
+  expect(cut, "lines in pieces, as they pass under a card").toBeGreaterThan(0);
+  const dragged = idOf("node", 250);
+  const draggedFrames = await frames(page, "500 nodes, dragging a node", cardOf(dragged), async () =>
+    drag(page, await middleOf(page, dragged), { x: 120, y: 80 }),
+  );
+  await saved(page);
+
+  // All 500 are too far off for any edge name, which show from a zoom of 0.5. So also in closer, with names.
   const near = await page.context().newPage();
   await open(near, id, 500, 1000);
+  // From all of it, so that the way in is the same whatever the model opened with.
+  await zoomToFit(near);
   while ((await zoomOf(near)) < 0.5) await wheel(near, 1, -40);
   const names = near.locator(".strata-edge-name");
   await expect(names.first()).toBeVisible();
@@ -320,6 +339,7 @@ test("500 nodes and 1,000 edges, all in view", async ({ page, browser, seed }) =
   expect.soft(median(opened.map(({ after }) => after)), "opening, ms").toBeLessThan(200 * SLACK);
   expect.soft(panned, "panning, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
   expect.soft(zoomed, "zooming, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
+  expect.soft(draggedFrames, "dragging a node, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
   expect.soft(pannedNear, "panning with names, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
   expect.soft(zoomedNear, "zooming with names, 95th percentile frame in ms").toBeLessThan(20 * SLACK);
 });
@@ -341,7 +361,8 @@ test("10,000 nodes and 20,000 edges", async ({ page, browser, request, seed }) =
 
   await visits(browser, "10,000 nodes", 3, id, 1, 1);
   await open(page, id, 1, 1);
-  // Zoom to fit, which the model opens with, shows all of it.
+  // Not zoomToFit, which gives the view a few seconds to come to rest: drawing this much takes longer.
+  await page.keyboard.press("Shift+Digit1");
   await expect(page.locator(".react-flow__node").nth(9999)).toBeAttached({ timeout: 120_000 });
   const cdp = await page.context().newCDPSession(page);
   record("10,000 nodes, JavaScript heap with everything drawn", [await heap(cdp)], (value) => `${value.toFixed(0)} MB`);
@@ -426,6 +447,7 @@ test("layers of 500 in a model of 10,000 nodes and 20,000 edges", async ({ page,
   const direct = await visits(browser, "layers, a layer of 500 from its address", RUNS, id, within.cards, within.lines, holder);
 
   await open(page, id, top.cards, top.lines);
+  await zoomToFit(page);
   const pannedTop = await frames(page, "layers, the top, panning", VIEW, async () => drag(page, await emptyPoint(page), { x: 400, y: 200 }));
   await frames(page, "layers, the top, dragging a node", cardOf(atTop), async () => drag(page, await middleOf(page, atTop), { x: 300, y: 150 }));
   const down: number[] = [];
@@ -445,6 +467,7 @@ test("layers of 500 in a model of 10,000 nodes and 20,000 edges", async ({ page,
 
   await toLayer(page, "o", inHolder, within);
   await page.waitForTimeout(1000);
+  await zoomToFit(page);
   const panned = await frames(page, "layers, inside, panning", VIEW, async () => drag(page, await emptyPoint(page), { x: 400, y: 200 }));
   await frames(page, "layers, inside, dragging a node", cardOf(inHolder), async () => drag(page, await middleOf(page, inHolder), { x: 300, y: 150 }));
 

@@ -165,22 +165,41 @@ function fresh(nodes: readonly GraphNode[], graph: Graph): readonly GraphNode[] 
   return now.every((node, index) => node === nodes[index]) ? nodes : now;
 }
 
+function freshMore(more: LayerView["more"], graph: Graph): LayerView["more"] {
+  const now = more.map((card) => {
+    const nodes = fresh(card.nodes, graph);
+    return nodes === card.nodes ? card : { ...card, nodes };
+  });
+  return now.every((card, index) => card === more[index]) ? more : now;
+}
+
+/**
+ * Whether which cards are left out of a side may have changed with no change but to nodes: between equals it goes by
+ * name. Where nothing is left out, no name bears on it.
+ */
+function reordered(view: LayerView, graph: Graph): boolean {
+  if (view.more.length === 0) return false;
+  const renamed = (node: GraphNode) => graph.nodes.get(node.id)!.name !== node.name;
+  return view.standIns.some(renamed) || view.more.some((card) => card.nodes.some(renamed));
+}
+
 /**
  * What the layer shows. It is worked out anew only when a node changes its container, comes or goes, a connection
- * changes, or a type of connection is hidden or shown: renaming and moving nodes, which happens far more often, only
- * swaps in their new selves.
+ * changes, a type of connection is hidden or shown, or a name that settles what is left out changes: other renaming and
+ * moving of nodes, which happens far more often, only swaps in their new selves.
  */
 export function viewOf(graph: Graph, layer: LayerId, hidden: ReadonlySet<string>): LayerView {
   const same = kept?.layer === layer && kept.edges === graph.edges && kept.hidden === hidden;
   if (same && kept!.nodes === graph.nodes) return kept!.view;
-  if (!same || !sameContainers(kept!.nodes, graph.nodes)) {
+  if (!same || !sameContainers(kept!.nodes, graph.nodes) || reordered(kept!.view, graph)) {
     kept = { layer, nodes: graph.nodes, edges: graph.edges, hidden, view: layerView(graph, layer, hidden) };
   } else {
     const { view } = kept!;
     const nodes = fresh(view.nodes, graph);
     const standIns = fresh(view.standIns, graph);
-    const unchanged = nodes === view.nodes && standIns === view.standIns;
-    kept = { ...kept!, nodes: graph.nodes, view: unchanged ? view : { ...view, nodes, standIns } };
+    const more = freshMore(view.more, graph);
+    const unchanged = nodes === view.nodes && standIns === view.standIns && more === view.more;
+    kept = { ...kept!, nodes: graph.nodes, view: unchanged ? view : { ...view, nodes, standIns, more } };
   }
   return kept.view;
 }

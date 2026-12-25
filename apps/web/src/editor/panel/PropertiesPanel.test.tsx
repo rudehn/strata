@@ -28,7 +28,7 @@ const node = (id: string, name: string, properties: Properties = {}): Operation 
 });
 const edge = (id: string, sourceId: string, targetId: string, name: string): Operation => ({
   op: "addEdge",
-  edge: { id, sourceId, targetId, type: "", name, properties: {} } satisfies GraphEdge,
+  edge: { id, sourceId, targetId, type: "", name, color: null, pattern: null, properties: {} } satisfies GraphEdge,
 });
 
 let server: ReturnType<typeof modelServer>;
@@ -386,7 +386,7 @@ describe("connections from inside", () => {
     hiddenTypes(server.document().id).getState().hide("cable");
     const { user } = show();
 
-    await user.click(within(list()).getByRole("button", { name: "From App to Web: browses" }));
+    await user.click(within(list()).getByRole("button", { name: "From App to Web: browses (cable)" }));
 
     expect(hiddenTypes(server.document().id).getState().types.has("cable")).toBe(false);
   });

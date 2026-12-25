@@ -1,7 +1,7 @@
 // That keys meant for a dialog or menu never act on the canvas, from the moment it is asked for until it is gone.
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures.ts";
+import { expect, test, zoomToFit } from "./fixtures.ts";
 import { seeded } from "./perf/seed.ts";
 import { card, cards, connection, edge, ID, node, openRack, RACK } from "./rack.ts";
 import type { Seeding } from "./rack.ts";
@@ -77,6 +77,7 @@ for (const size of [500, 10_000]) {
     await seed.change(id, operations);
     await page.goto(`/models/${id}`);
     await expect(cards(page)).toHaveCount(500, { timeout: 60_000 });
+    await zoomToFit(page);
     await cards(page).first().click();
     await expect(selected(page)).toHaveCount(1);
 
@@ -117,6 +118,7 @@ test.describe("on a phone", () => {
 
   test("the panel is no dialog: shortcuts work beside it", async ({ page, seed }) => {
     await openRack(page, seed);
+    await zoomToFit(page);
     await card(page, "Laptop").click();
     await expect(page.getByRole("complementary")).toBeVisible();
 
@@ -183,6 +185,8 @@ test("Tab to a card off the screen brings it into view", async ({ page, seed }) 
   await page.setViewportSize({ width: 700, height: 720 });
   expect(await inView(page, "Backup")).toBe(false);
 
+  // By way of the button on the Rack's own card.
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
 
   await expect(card(page, "Backup")).toBeFocused();
@@ -284,6 +288,8 @@ test.describe("when a row of the panel goes while it has the keyboard", () => {
     await card(page, "Router").click();
     await page.keyboard.press("c");
     await page.getByRole("option", { name: "Backup" }).click();
+    // What was made is what is selected: back to the Router, whose connections are to be listed.
+    await card(page, "Router").click();
     await row(page, "To Backup").focus();
 
     await page.keyboard.press("ControlOrMeta+z");

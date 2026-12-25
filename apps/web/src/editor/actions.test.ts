@@ -1,8 +1,8 @@
 import { applyBatch, emptyGraph, LIMITS } from "@strata/core";
 import type { Graph, GraphNode, Operation } from "@strata/core";
 import { addEdge, addNode, id } from "@strata/core/testFixtures";
-import { describe, expect, it } from "vitest";
-import { addNode as addCard, deletionOf, duplicate, moveInto } from "./actions.ts";
+import { describe, expect, it, vi } from "vitest";
+import { addNode as addCard, deletionOf, duplicate, moveInto, setLook, swapEnds } from "./actions.ts";
 import { randomId } from "../lib/randomId.ts";
 import { modelServer } from "./fakeModelServer.ts";
 import { createEditorStore } from "./store.ts";
@@ -79,6 +79,43 @@ describe("what deleting the selection does", () => {
 
   it("is nothing when nothing that is there is selected", () => {
     expect(deletionOf(nested, select([9], [99]))).toBeUndefined();
+  });
+});
+
+describe("choosing how connections look", () => {
+  const seven = [10, 11, 12, 13, 14, 15, 16];
+  const joined = () => open(addNode(1), addNode(2), ...seven.map((n) => addEdge(n, 1, 2)));
+  const colors = (now: Graph) => [...now.edges.values()].map(({ color }) => color);
+
+  it("sets all of them in one change, which one undo takes back", async () => {
+    const { server, store, now } = joined();
+
+    expect(setLook(store, seven.map(id), { color: "violet" })).toBeNull();
+
+    expect(colors(now())).toEqual(seven.map(() => "violet"));
+    await vi.waitFor(() => expect(server.log).toHaveLength(1));
+    expect(server.log[0]!.summary).toBe("Change the color of 7 connections");
+    await store.getState().undo();
+    expect(colors(now())).toEqual(seven.map(() => null));
+  });
+
+  it("lets them go by type again with null, and changes only those that differ", () => {
+    const { store, now } = joined();
+    setLook(store, [id(10)], { pattern: "dotted" });
+    expect(store.getState().undoLabel).toBe("Change the pattern of the connection from Node 1 to Node 2");
+
+    setLook(store, seven.map(id), { pattern: null });
+
+    expect(now().edges.get(id(10))!.pattern).toBeNull();
+    expect(store.getState().undoLabel).toBe("Change the pattern of the connection from Node 1 to Node 2");
+  });
+
+  it("is no change when they all look so already", () => {
+    const { store } = joined();
+
+    setLook(store, seven.map(id), { color: null });
+
+    expect(store.getState().canUndo).toBe(false);
   });
 });
 
@@ -373,4 +410,34 @@ describe("duplicating nodes", () => {
     expect(refused).toEqual(["That is too much to change at once. Nothing was changed."]);
     store.dispose();
   }, 30_000);
+});
+
+describe("swapping the ends of a connection", () => {
+  const typed = addEdge(10, 1, 2, { type: "power", name: "feeds", color: "red", pattern: "dotted", properties: { amps: { kind: "number", value: 2 } } });
+
+  function open(...operations: Operation[]) {
+    const server = modelServer(graph(...operations));
+    const tab = server.client();
+    return createEditorStore(server.document(), tab.api, () => {});
+  }
+
+  it("turns it round as one change that one undo takes back, and keeps everything else", async () => {
+    const store = open(addNode(1), addNode(2), typed);
+    const before = store.getState().graph.edges.get(id(10))!;
+
+    expect(swapEnds(store, id(10))).toBeNull();
+
+    const after = store.getState().graph.edges.get(id(10))!;
+    expect(after).toEqual({ ...before, sourceId: id(2), targetId: id(1) });
+    await store.getState().undo();
+    expect(store.getState().graph.edges.get(id(10))).toEqual(before);
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  it("does nothing to one from a node to itself, which has no ends to swap", () => {
+    const store = open(addNode(1), addEdge(10, 1, 1));
+
+    expect(swapEnds(store, id(10))).toBeNull();
+    expect(store.getState().canUndo).toBe(false);
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addNode, edge, id, node } from "./testFixtures.ts";
-import { asText, DEFAULT_NODE_SIZE, LIMITS, batchSchema, applyBatch, emptyGraph, operationSchema } from "./index.ts";
+import { asText, DEFAULT_NODE_SIZE, EDGE_COLORS, EDGE_PATTERNS, LIMITS, batchSchema, applyBatch, emptyGraph, operationSchema } from "./index.ts";
 import type { Properties } from "./index.ts";
 
 const accepts = (operation: unknown) => operationSchema.safeParse(operation).success;
@@ -160,6 +160,31 @@ describe("text", () => {
   it.each(["https://Example.com:443/A%20b?q=1#x", "mailto:someone@example.com"])("keeps the link %s as written", (value) => {
     const operation = withProperty({ kind: "link", value });
     expect(operationSchema.parse(operation)).toEqual(operation);
+  });
+
+  it("takes a connection sent without a color or a pattern as automatic", () => {
+    const { color, pattern, ...older } = edge(3, 1, 2);
+
+    expect(operationSchema.parse({ op: "addEdge", edge: older })).toEqual(addEdgeWith({ color, pattern }));
+  });
+
+  it("changes neither the color nor the pattern when a change does not name them", () => {
+    const renamed = { op: "updateEdge", id: id(3), set: { name: "reads" } };
+
+    expect(operationSchema.parse(renamed)).toStrictEqual(renamed);
+  });
+
+  it.each([...EDGE_COLORS.map((color) => ({ color })), ...EDGE_PATTERNS.map((pattern) => ({ pattern })), { color: null }])(
+    "accepts a connection with %j, and a change to it",
+    (look) => {
+      expect(accepts(addEdgeWith(look))).toBe(true);
+      expect(accepts({ op: "updateEdge", id: id(3), set: look })).toBe(true);
+    },
+  );
+
+  it.each([{ color: "blue" }, { color: "" }, { pattern: "wavy" }])("refuses a connection with %j", (look) => {
+    expect(accepts(addEdgeWith(look))).toBe(false);
+    expect(accepts({ op: "updateEdge", id: id(3), set: look })).toBe(false);
   });
 
   it("allows an empty node or edge name", () => {

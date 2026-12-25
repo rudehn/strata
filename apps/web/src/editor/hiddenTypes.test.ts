@@ -116,7 +116,7 @@ describe("which types of connection are hidden", () => {
       [
         { op: "removeEdge", id: id(10) },
         { op: "updateEdge", id: id(11), set: { type: "fibre" } },
-        { op: "addEdge", edge: { id: id(13), sourceId: id(2), targetId: id(1), type: "cooling", name: "", properties: {} } },
+        { op: "addEdge", edge: { id: id(13), sourceId: id(2), targetId: id(1), type: "cooling", name: "", color: null, pattern: null, properties: {} } },
       ],
       before,
     );

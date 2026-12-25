@@ -59,6 +59,12 @@ describe("where a change is that a layer does not show", () => {
     expect(changeElsewhere(joined, home, id(1))).toEqual({ layer: id(5) });
   });
 
+  it("counts a change of a line's type, color or pattern as shown", () => {
+    for (const set of [{ type: "power" }, { color: "teal" as const }, { pattern: "dashed" as const }]) {
+      expect(changeElsewhere(home, after({ op: "updateEdge", id: id(10), set }), null)).toBeNull();
+    }
+  });
+
   it("counts what only the panel shows as shown only while the panel is on it", () => {
     const described = after({ op: "updateNode", id: id(4), set: { description: "Old" } });
 

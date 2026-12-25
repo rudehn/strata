@@ -31,12 +31,21 @@ export interface GraphNode {
   height: number;
 }
 
+/** By name, so that each theme has its own shade. Blue is left for what is selected. */
+export const EDGE_COLORS = ["gray", "teal", "orange", "violet", "pink", "amber", "green", "red"] as const;
+export const EDGE_PATTERNS = ["solid", "dashed", "dotted", "dash-dot", "long-dashed"] as const;
+export type EdgeColor = (typeof EDGE_COLORS)[number];
+export type EdgePattern = (typeof EDGE_PATTERNS)[number];
+
 export interface GraphEdge {
   id: string;
   sourceId: string;
   targetId: string;
   type: string;
   name: string;
+  /** null is automatic, which goes by the type. */
+  color: EdgeColor | null;
+  pattern: EdgePattern | null;
   properties: Properties;
 }
 
@@ -152,6 +161,8 @@ const edgeFields = {
   targetId: idSchema,
   type: typeSchema,
   name: nameSchema,
+  color: z.enum(EDGE_COLORS).nullable(),
+  pattern: z.enum(EDGE_PATTERNS).nullable(),
 };
 
 export const nodeSchema: z.ZodType<GraphNode> = z.strictObject({
@@ -163,6 +174,9 @@ export const nodeSchema: z.ZodType<GraphNode> = z.strictObject({
 export const edgeSchema: z.ZodType<GraphEdge> = z.strictObject({
   id: idSchema,
   ...edgeFields,
+  // A tab opened before these fields sends neither. Not on edgeFields, where a change would get them too.
+  color: edgeFields.color.default(null),
+  pattern: edgeFields.pattern.default(null),
   properties: propertiesSchema,
 });
 

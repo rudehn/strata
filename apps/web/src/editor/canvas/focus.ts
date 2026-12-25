@@ -9,7 +9,7 @@ import { reveal, revealAll } from "../panel/usePanelPlacement.ts";
 import { useEditor } from "./ui.ts";
 
 const element = (id: string | undefined) =>
-  id === undefined ? null : document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`);
+  id === undefined ? null : document.querySelector<HTMLElement>(`.react-flow__node:not(.react-flow__node-away)[data-id="${id}"]`);
 
 /** The node's element, or else the canvas. */
 export const focusTarget = (id: string | undefined) =>
@@ -200,8 +200,8 @@ export function focusAfter(graph: Graph, gone: readonly string[], drawn: readonl
       return going.has(targetId) ? [sourceId] : [];
     }),
   );
-  // A stand-in is not somewhere to be left.
-  const left = drawn.filter(({ id, type }) => !going.has(id) && type !== "standIn");
+  // What is outside is not somewhere to be left.
+  const left = drawn.filter(({ id, type }) => !going.has(id) && type !== "standIn" && type !== "more");
   const near = left.filter(({ id }) => connected.has(id));
   const distance = ({ position }: Node) => Math.hypot(position.x - from.x, position.y - from.y);
   return (near.length > 0 ? near : left).toSorted((a, b) => distance(a) - distance(b))[0]?.id;

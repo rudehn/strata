@@ -31,6 +31,31 @@ export class Grid<T> {
     return keys;
   }
 
+  /** The squares within `reach` of the line from a to b, and hardly any others, however it slopes. */
+  strip(a: Point, b: Point, reach: number): number[] {
+    const size = this.#size;
+    const keys: number[] = [];
+    const [left, right] = a.x < b.x ? [a, b] : [b, a];
+    const dx = right.x - left.x;
+    const last = Math.floor((right.x + reach) / size);
+    for (let column = Math.floor((left.x - reach) / size); column <= last; column++) {
+      // The stretch of the line that is within reach of this column.
+      const from = dx === 0 ? 0 : Math.max(0, Math.min(1, (column * size - reach - left.x) / dx));
+      const to = dx === 0 ? 1 : Math.max(0, Math.min(1, ((column + 1) * size + reach - left.x) / dx));
+      const [y1, y2] = [left.y + (right.y - left.y) * from, left.y + (right.y - left.y) * to];
+      const bottom = Math.floor((Math.max(y1, y2) + reach) / size);
+      for (let row = Math.floor((Math.min(y1, y2) - reach) / size); row <= bottom; row++) keys.push(this.#key(column, row));
+    }
+    return keys;
+  }
+
+  /** What is in any of these squares, each once. */
+  within(keys: readonly number[]): Set<T> {
+    const found = new Set<T>();
+    for (const key of keys) for (const item of this.#cells.get(key) ?? []) found.add(item);
+    return found;
+  }
+
   /** The squares along a line through these points, and next to it where it passes close by. */
   along(points: readonly Point[]): number[] {
     const keys = new Set<number>();
@@ -71,9 +96,7 @@ export class Grid<T> {
 
   /** What is in the squares a box touches: all that could be in the box, and more, each once. */
   near(box: Rect): Set<T> {
-    const found = new Set<T>();
-    for (const key of this.cells(box)) for (const item of this.#cells.get(key) ?? []) found.add(item);
-    return found;
+    return this.within(this.cells(box));
   }
 }
 
