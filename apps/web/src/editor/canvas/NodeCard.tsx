@@ -119,8 +119,9 @@ export const NodeCard = memo(function NodeCard({ id, data, selected }: NodeProps
           <span className="flex gap-2 text-xs leading-4 text-muted-foreground">
             {node.type && <span className="truncate">{node.type}</span>}
             {data.inside && (
-              // A click on it is heard by the canvas, which is one listener rather than one for every card. To hit, it
-              // is larger than it looks, enough also where a large layer opens at three quarters, and too far out to be read it is not there to be hit at all.
+              // A click on it is heard by the canvas, which is one listener rather than one for every card. To hit, it is
+              // larger than it looks, enough also where a large layer opens at three quarters, and too far out to be read
+              // it is not there to be hit at all.
               <button
                 type="button"
                 data-open-inside
