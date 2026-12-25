@@ -13,7 +13,10 @@ export function graphOf({ name, description, nodes, edges }: ModelDocument): Gra
 
 function sameRecord<T extends GraphNode | GraphEdge>(a: T, b: T): boolean {
   if (a === b) return true;
-  return (Object.keys(a) as (keyof T & string)[]).every((field) => {
+  // A record may have gained a field since the one before it was kept, so as many are asked of it.
+  const fields = Object.keys(a) as (keyof T & string)[];
+  if (fields.length !== Object.keys(b).length) return false;
+  return fields.every((field) => {
     if (field !== "properties") return a[field] === b[field];
     const keys = Object.keys(a.properties);
     return (

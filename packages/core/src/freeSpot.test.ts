@@ -98,3 +98,29 @@ describe("a free place, among any cards", () => {
     );
   });
 });
+
+describe("a free place among lines", () => {
+  // A line runs along y = 432 from left to right, as between two cards far off.
+  const onLine = ({ y, height }: Rect) => y < 432 && y + height > 432;
+
+  it("keeps clear of them, where there is such a place nearby", () => {
+    const { x, y } = freeSpot({ x: 400, y: 400 }, SIZE, [], onLine);
+
+    expect(onLine(rect(x, y))).toBe(false);
+    expect(Math.hypot(x - 400, y - 400)).toBeLessThanOrEqual(64);
+  });
+
+  it("is on a line rather than far away, where there is none nearby", () => {
+    expect(freeSpot({ x: 400, y: 400 }, SIZE, [], () => true)).toEqual({ x: 400, y: 400 });
+    const beside = freeSpot({ x: 0, y: 0 }, SIZE, [rect(0, 0)], () => true);
+    expect(beside).toEqual(freeSpot({ x: 0, y: 0 }, SIZE, [rect(0, 0)]));
+  });
+
+  it("is free of cards as well as of lines", () => {
+    const below = rect(400, 472);
+    const found = freeSpot({ x: 400, y: 400 }, SIZE, [below], onLine);
+
+    expect(onLine(rect(found.x, found.y))).toBe(false);
+    expect(near(rect(found.x, found.y), below)).toBe(false);
+  });
+});

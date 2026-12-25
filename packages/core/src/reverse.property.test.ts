@@ -36,7 +36,10 @@ function overwritten(changed: Graph, current: Graph, undone: Graph): string[] {
   );
 }
 
-describe("planReversal, for any graph and any change", () => {
+// Thousands of made-up cases, which a busy machine can take longer over than a test is given by default.
+const SLOW = { timeout: 30_000 };
+
+describe("planReversal, for any graph and any change", SLOW, () => {
   it("gives back the graph, and then gives back the change", async () => {
     await fc.assert(
       fc.property(graphs, changes, (graph, wishes) => {

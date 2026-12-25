@@ -1,5 +1,5 @@
 // What the canvas is in the middle of, which is no part of the model.
-import type { LayerId, Point } from "@strata/core";
+import type { LayerId, MoreId, Point } from "@strata/core";
 import { createContext, useContext } from "react";
 import { createStore } from "zustand/vanilla";
 import type { hiddenTypes } from "../hiddenTypes.ts";
@@ -19,12 +19,25 @@ export interface CanvasUi {
   searching: { from: Element | null } | null;
   /** Where nodes are while a drag or a held arrow key moves them: not yet part of the model. */
   moving: ReadonlyMap<string, Point>;
-  /** Whether the pointer is moving nodes. */
-  dragging: boolean;
+  /** While the pointer is moving nodes: the card the drag is measured by, and where each card was when it began. */
+  drag: { lead: string; from: ReadonlyMap<string, Point> } | null;
+  /** What the panel lists that is not selected: what is behind a "more" card, or what the layer does not draw. */
+  listing: MoreId | "own" | null;
+  /**
+   * The connection that was gone to and is one of those of a line, now selected. It is marked in the panel's list for
+   * as long as `among` is what is selected, and takes the keyboard if the keyboard led there.
+   */
+  sought: { edge: string; among: ReadonlySet<string>; focus: boolean } | null;
   /** Whether the model's name and description were asked for, which shows them while nothing is selected. */
   details: boolean;
   /** Set to have the panel take the keyboard, as soon as it is there. */
   entering: boolean;
+  /** Set on coming to a layer with something selected, for the panel to open before the layer is fitted to its room. */
+  arrived: boolean;
+  /** A connection just made, both ends of which are to be brought into view once the panel has taken its room. */
+  made: string | null;
+  /** Whether the list of shortcuts is open. */
+  showingKeys: boolean;
   /** The edge that has the keyboard's focus. */
   focusedEdge: string | null;
   /** The node a connection being drawn would end on. */
@@ -39,9 +52,14 @@ export const resting = (): CanvasUi => ({
   asking: false,
   searching: null,
   moving: new Map(),
-  dragging: false,
+  drag: null,
+  listing: null,
+  sought: null,
   details: false,
   entering: false,
+  arrived: false,
+  made: null,
+  showingKeys: false,
   focusedEdge: null,
   target: null,
 });

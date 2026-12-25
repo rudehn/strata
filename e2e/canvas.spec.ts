@@ -268,7 +268,10 @@ test.describe("connecting", () => {
     await page.mouse.move(0, 0);
 
     await expect(dots).toHaveCSS("opacity", "0");
-    // The keyboard still shows them where it is.
+    // The keyboard still shows them where it is, once it has left the name of what was made.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await node(page, "Ledger").focus();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
     await expect(node(page, "Ledger")).toBeFocused();
@@ -302,7 +305,8 @@ test.describe("connecting", () => {
     await page.keyboard.press("Enter");
 
     await expect(dialog).toBeHidden();
-    await expect(node(page, "Ledger")).toBeFocused();
+    // What was made is selected, to be named.
+    await expect(page.getByRole("complementary").getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
     await reload(page);
     await expect(connection(page, "Ledger to Web")).toBeVisible();
   });
@@ -422,6 +426,36 @@ test.describe("selecting several", () => {
     expect(a.y).toBeGreaterThan(0);
     expect(b.y).toBe(a.y);
     expect((await seed.read(id)).revision).toBe(2);
+  });
+
+  test("a selected card dragged with Cmd or Ctrl held takes the rest along", async ({ page, seed }) => {
+    const id = await open(page, seed);
+    await node(page, "Web").click();
+    await node(page, "API").click({ modifiers: ["Shift"] });
+
+    const from = await middle(node(page, "Web"));
+    await page.keyboard.down("ControlOrMeta");
+    await drag(page, from, { x: from.x, y: from.y + 80 });
+    await page.keyboard.up("ControlOrMeta");
+
+    await reload(page);
+    const [a, b] = [await at(seed, id, WEB), await at(seed, id, API)];
+    expect(a.y).toBeGreaterThan(0);
+    expect(b.y).toBe(a.y);
+    expect((await seed.read(id)).revision).toBe(2);
+  });
+
+  test("a card that is not selected is dragged alone", async ({ page, seed }) => {
+    const id = await open(page, seed);
+    await node(page, "Web").click();
+    await node(page, "API").click({ modifiers: ["Shift"] });
+
+    const from = await middle(node(page, "Ledger"));
+    await drag(page, from, { x: from.x, y: from.y + 80 });
+
+    await reload(page);
+    expect((await at(seed, id, LEDGER)).y).toBeGreaterThan(240);
+    expect([(await at(seed, id, WEB)).y, (await at(seed, id, API)).y]).toEqual([0, 0]);
   });
 
   test("Shift-click adds to the selection and takes away from it", async ({ page, seed }) => {
@@ -918,7 +952,6 @@ test("edge names keep clear of the cards and of one another, and give the whole 
   ]);
   const names = page.locator(".strata-edge-name");
   await expect(names).toHaveCount(6);
-  await expect(names.filter({ hasText: "browses" })).toHaveAttribute("title", long);
 
   const boxes = await Promise.all((await names.all()).map(box));
   const cards = await Promise.all((await page.locator(".react-flow__node").all()).map(box));
@@ -928,6 +961,11 @@ test("edge names keep clear of the cards and of one another, and give the whole 
     expect(boxes.slice(index + 1).filter((other) => overlaps(one, other))).toEqual([]);
     expect(cards.filter((card) => overlaps(one, card))).toEqual([]);
   }
+
+  const cut = names.filter({ hasText: "browses" });
+  await cut.hover();
+  await expect(cut).toHaveClass(/whole/);
+  await expect.poll(() => whole(cut)).toBe(true);
 
   await names.filter({ hasText: "answers" }).click();
   await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
@@ -1067,7 +1105,12 @@ test("edge names leave arrowheads and loops in sight", async ({ page, seed }) =>
 });
 
 const whole = (name: Locator) =>
-  name.evaluate((element) => element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight);
+  name.evaluate((element) =>
+    [element, ...element.querySelectorAll("*")].every(
+      // A row that is not a box of its own has no size to overflow.
+      (part) => part.clientWidth === 0 || (part.scrollWidth <= part.clientWidth && part.scrollHeight <= part.clientHeight),
+    ),
+  );
 
 test("a name a little too long for its line takes two lines", async ({ page, seed }) => {
   await open(page, seed, [addNode(WEB, "Web", 0, 0), addNode(API, "API", 272, 0), addEdge(WEB, API, "browses the shop")]);
@@ -1088,7 +1131,7 @@ test("a name that is cut short shows whole when its connection is selected or in
   const name = page.locator(".strata-edge-name");
   const inSight = async () => {
     const at = await middle(name);
-    return page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, at);
+    return page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest(".strata-edge-name")?.className, at);
   };
   await expect.poll(() => whole(name)).toBe(false);
 
@@ -1100,6 +1143,31 @@ test("a name that is cut short shows whole when its connection is selected or in
   await expect.poll(() => whole(name)).toBe(false);
   await name.click();
   await expect.poll(() => whole(name)).toBe(true);
+});
+
+// What is kept of one model must not be taken for another's, or for what it was before the other was looked at.
+test("a connection says the new name of a card named just before another model was open", async ({ page, seed }) => {
+  const other = await seed.model("Depot");
+  await seed.change(other.id, [addNode(randomUUID(), "Crate", 0, 0)]);
+  const shop = await seed.model("Shop");
+  await seed.change(shop.id, SHOP);
+  // From one model to the other by way of the list, so that the browser's history holds both.
+  await page.goto(`/models/${other.id}`);
+  await expect(node(page, "Crate")).toBeVisible();
+  await page.getByRole("link", { name: /^Strata/ }).first().click();
+  await page.getByRole("link", { name: "Shop", exact: true }).click();
+  await expect(connection(page, "Web to API: calls")).toHaveCount(1);
+
+  await node(page, "Web").click();
+  const name = page.getByRole("complementary").getByRole("textbox", { name: "Name", exact: true });
+  await name.fill("Storefront");
+  // Back past the list, with the name still being typed.
+  await page.evaluate(() => history.go(-2));
+  await expect(node(page, "Crate")).toBeVisible();
+  await page.evaluate(() => history.go(2));
+
+  await expect(node(page, "Storefront")).toBeVisible();
+  await expect(connection(page, "Storefront to API: calls")).toHaveCount(1);
 });
 
 test("a connection is named by double-clicking it, or with Enter once it is selected", async ({ page, seed }) => {
@@ -1140,7 +1208,7 @@ test("a connection with the keyboard's focus is coloured to the tip of its arrow
   await open(page, seed);
   const connection = page.getByRole("group", { name: "Connection from Web to API: calls" });
   const line = connection.locator(".react-flow__edge-path");
-  await expect(line).toHaveAttribute("marker-end", "url(#strata-arrow)");
+  await expect(line).toHaveAttribute("marker-end", "url(#strata-arrow-gray)");
 
   await node(page, "Web").focus();
   await page.keyboard.press("Tab");

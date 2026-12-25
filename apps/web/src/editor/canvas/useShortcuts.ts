@@ -1,5 +1,5 @@
+import { isMore, positionOf } from "@strata/core";
 import type { Point } from "@strata/core";
-import { positionOf } from "@strata/core";
 import { useLayoutEffect, useRef } from "react";
 import type { Commands } from "./commands.ts";
 import { useEditor } from "./ui.ts";
@@ -46,7 +46,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
     function nudge(step: Point, by: number): boolean {
       const { graph, selection } = store.getState();
       // The pointer has the nodes while it drags them.
-      if (selection.nodes.size === 0 || ui.getState().dragging) return false;
+      if (selection.nodes.size === 0 || ui.getState().drag) return false;
       const moving = new Map(ui.getState().moving);
       for (const id of selection.nodes) {
         const node = graph.nodes.get(id);
@@ -66,8 +66,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
      * it, wherever the keyboard is for the moment.
      */
     function isCovered(): boolean {
-      const { connecting, movingInto, searching, asking } = ui.getState();
-      const asked = connecting !== null || movingInto !== null || searching !== null || asking;
+      const { connecting, movingInto, searching, asking, showingKeys } = ui.getState();
+      const asked = connecting !== null || movingInto !== null || searching !== null || asking || showingKeys;
       return asked || document.querySelector(OPEN_OVER) !== null;
     }
 
@@ -78,11 +78,14 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       return over !== null || target.closest(TYPED_IN) !== null;
     }
 
-    const isStandIn = (id: string) => layerOf(store.getState().graph, id) !== layer;
+    /** Whether the card is for what is outside the layer, a "more" card included. */
+    const isStandIn = (id: string) => isMore(id) || layerOf(store.getState().graph, id) !== layer;
 
     /** The stand-in with the keyboard's focus, or else the one node selected: what a letter is about. */
     function chosen(target: Element): string | undefined {
       const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+      // There is no one node to do anything with there.
+      if (focused && isMore(focused)) return undefined;
       if (focused && isStandIn(focused)) return focused;
       const { nodes } = store.getState().selection;
       return nodes.size === 1 ? [...nodes][0] : undefined;
@@ -93,8 +96,13 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       const { selection, select } = store.getState();
       const node = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
       const edge = target.closest<HTMLElement>(".react-flow__edge")?.dataset.id;
+      // What a "more" card stands for is listed. Pressed again with Enter, goes into the list.
+      if (node && isMore(node)) {
+        if (ui.getState().listing !== node) commands.list(node);
+        else if (key === "Enter") ui.setState({ entering: true });
+      }
       // A stand-in cannot be selected: Enter goes to where its node is.
-      if (node && isStandIn(node)) {
+      else if (node && isStandIn(node)) {
         if (key !== "Enter") return false;
         commands.openNode(node);
       } else if (node && !selection.nodes.has(node)) select({ nodes: new Set([node]), edges: new Set() });
@@ -143,8 +151,10 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       const onCanvas = target === document.body || target.closest("[data-canvas]") !== null;
       const key = event.key;
       const undoing = command && !event.altKey && key.toLowerCase() === "z";
+      // The list of shortcuts, which the panel has no use of its own for.
+      const asking = key === "?" && !command && !target.closest("[data-key-sink]");
       // In the panel, or where a field was taken away, letters mean nothing: only undo and redo are asked for.
-      if (!undoing && target.closest("[data-no-letters]")) return;
+      if (!undoing && !asking && target.closest("[data-no-letters]")) return;
       // These are about the selection, which is not what has the keyboard when a stand-in does.
       const aboutSelection = ["delete", "backspace", "e", "m"].includes(key.toLowerCase()) || key in ARROWS;
       let done = true;
@@ -152,7 +162,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       if (undoing) {
         stop();
         void (event.shiftKey ? commands.redo() : commands.undo());
-      } else if (command && !event.altKey && key.toLowerCase() === "a") commands.selectAll();
+      } else if (asking) ui.setState({ showingKeys: true });
+      else if (command && !event.altKey && key.toLowerCase() === "a") commands.selectAll();
       else if (command || event.altKey) return;
       else if (aboutSelection && focused && isStandIn(focused)) done = true;
       else if (event.shiftKey && event.code === "Digit1") commands.fit();
@@ -166,9 +177,9 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         else commands.openNode(node);
       } else if (key.toLowerCase() === "u" && !event.repeat) commands.up();
       else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
-      else if (key === "Escape" && ui.getState().dragging) ui.setState({ dragging: false, moving: new Map() });
+      else if (key === "Escape" && ui.getState().drag) ui.setState({ drag: null, moving: new Map() });
       else if (key === "Escape") {
-        ui.setState({ details: false });
+        ui.setState({ details: false, listing: null });
         store.getState().select({ nodes: new Set(), edges: new Set() });
       }
       else if (onCanvas && ARROWS[key]) done = nudge(ARROWS[key], event.shiftKey ? BIG_STEP : STEP);

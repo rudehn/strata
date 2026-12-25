@@ -24,6 +24,8 @@ const popover = (page: Page) => page.getByRole("dialog", { name: "Connections" }
 const box = (page: Page, type: string) => popover(page).getByRole("checkbox", { name: type, exact: true });
 const lines = (page: Page) => page.locator(".react-flow__edge");
 const panel = (page: Page) => page.getByRole("complementary");
+/** The Router's two lines into the Rack as one: a cabling one and one of no type. */
+const bothKinds = (page: Page) => page.getByRole("group", { name: "Connections from Router to Rack: cabling, no type", exact: true });
 // A short line lies under its own name, which is then what is clicked.
 const named = (page: Page, name: string) => page.locator(".strata-edge-name", { hasText: name });
 
@@ -107,12 +109,12 @@ test("connections drawn as one line count and show only those not hidden", async
   await openRack(page, seed, undefined, MODEL);
   await expect(combined(page, 3, "Laptop to Rack")).toHaveCount(0);
   await expect(combined(page, 2, "Laptop to Rack")).toHaveCount(1);
-  await expect(combined(page, 2, "Router to Rack")).toHaveCount(1);
+  await expect(bothKinds(page)).toHaveCount(1);
 
   await toggle(page, "cabling");
 
-  await expect(combined(page, 2, "Router to Rack")).toHaveCount(0);
-  await expect(connection(page, "Router to Switch inside Rack: uplink")).toHaveCount(1);
+  await expect(bothKinds(page)).toHaveCount(0);
+  await expect(connection(page, "Router to Rack / Switch: uplink")).toHaveCount(1);
   await named(page, "uplink").click();
   await expect(panel(page).getByRole("textbox", { name: "Name" })).toHaveValue("uplink");
 });
@@ -168,7 +170,7 @@ test("the deletion question says how many of the connections that go are hidden,
 
   // It comes back with its node, hidden as it was. The one of no type that went with it is drawn again.
   await expect(card(page, "Backup")).toHaveCount(1);
-  await expect(connection(page, "Database inside Rack to Backup: dumps")).toHaveCount(1);
+  await expect(connection(page, "Rack / Server / Database to Backup: dumps")).toHaveCount(1);
   await expect(connection(page, "Backup to Router: feeds")).toHaveCount(0);
   await expect(button(page)).toHaveAccessibleName("Connections, some hidden");
 
@@ -176,7 +178,7 @@ test("the deletion question says how many of the connections that go are hidden,
   await expect(card(page, "Backup")).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+z");
 
-  await expect(connection(page, "Database inside Rack to Backup: dumps")).toHaveCount(1);
+  await expect(connection(page, "Rack / Server / Database to Backup: dumps")).toHaveCount(1);
   await expect(connection(page, "Backup to Router: feeds")).toHaveCount(0);
   await expect(button(page)).toHaveAccessibleName("Connections, some hidden");
 });
@@ -223,11 +225,11 @@ test("undoing a change of type shows the type it had", async ({ page, seed }) =>
   // The list of types is still open, and everything else is out of reach behind it.
   await type.press("Escape");
   await toggle(page, "cabling");
-  await expect(combined(page, 2, "Router to Rack")).toHaveCount(0);
+  await expect(bothKinds(page)).toHaveCount(0);
 
   await page.keyboard.press("ControlOrMeta+z");
 
-  await expect(combined(page, 2, "Router to Rack")).toHaveCount(1);
+  await expect(bothKinds(page)).toHaveCount(1);
   await expect(button(page)).toHaveAccessibleName("Connections");
 });
 
@@ -242,7 +244,7 @@ test("making one of a hidden type shows that type again, as does changing the se
   await page.keyboard.press("Enter");
 
   await expect(connection(page, "Laptop to Backup")).toHaveCount(1);
-  await expect(connection(page, "Database inside Rack to Backup: dumps")).toHaveCount(1);
+  await expect(connection(page, "Rack / Server / Database to Backup: dumps")).toHaveCount(1);
   await expect(button(page)).toHaveAccessibleName("Connections");
 
   await toggle(page, "cabling");

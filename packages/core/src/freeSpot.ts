@@ -13,15 +13,23 @@ export const FAR = 1e8;
 const SQUARES = 64;
 // A search has no more spots than this to each side; one that goes farther takes them farther apart.
 const SPOTS = 256;
+// How much farther off a place is worth going to, to be on no line.
+const NEARBY = 256;
 // Above this width or height a search step by step takes too long, among many cards.
 const SEARCHED = 1024;
 
+type Size = { width: number; height: number };
+
 /**
- * Where among the spots up to `steps` to each side of `wanted` to go: the nearest free one. Of those as near as each
+ * Where among the spots up to `steps` to each side of `wanted` to go: the nearest free one that `accepts`. Of those as near as each
  * other, the one in the smallest square round `wanted`, and in that square below comes first, then right, as a list
  * is read.
  */
-function nearestOf(blocked: Uint8Array, steps: number): { column: number; row: number } | undefined {
+function nearestOf(
+  blocked: Uint8Array,
+  steps: number,
+  accepts?: (column: number, row: number) => boolean,
+): { column: number; row: number } | undefined {
   let best: { column: number; row: number } | undefined;
   let [distance, ring, turn] = [Infinity, Infinity, Infinity];
   for (let row = -steps, at = 0; row <= steps; row++) {
@@ -40,6 +48,7 @@ function nearestOf(blocked: Uint8Array, steps: number): { column: number; row: n
               ? (row + square) * 4 + 2
               : (column + square) * 4 + 3;
       if (far === distance && (square > ring || (square === ring && order > turn))) continue;
+      if (accepts && !accepts(column, row)) continue;
       [best, distance, ring, turn] = [{ column, row }, far, square, order];
     }
   }
@@ -53,7 +62,7 @@ function squaresOf({ x, y, width, height }: Rect): number {
   return across * (Math.floor((y + height) / CELL) - Math.floor(y / CELL) + 1);
 }
 
-const within = (value: number) => Math.min(FAR, Math.max(-FAR, value));
+const clamped = (value: number) => Math.min(FAR, Math.max(-FAR, value));
 
 /**
  * What cards have taken, each with its margin, looked up by where it is, as there may be very many. A model may hold
@@ -93,7 +102,7 @@ export class Spots {
   }
 
   /** Which of the spots up to `steps` to each side of `wanted` a card of this size cannot go to, row by row. */
-  #blocked(wanted: Point, { width, height }: { width: number; height: number }, steps: number, step: number) {
+  #blocked(wanted: Point, { width, height }: Size, steps: number, step: number) {
     const across = steps * 2 + 1;
     const blocked = new Uint8Array(across * across);
     const reach = steps * step;
@@ -119,11 +128,26 @@ export class Spots {
   }
 
   /**
+   * The free place nearest to `wanted` that `accepts`, if there is one less than `within` away.
+   */
+  nearby(wanted: Point, size: Size, within: number, accepts: (at: Point) => boolean): Point | undefined {
+    const from = { x: clamped(wanted.x), y: clamped(wanted.y) };
+    const steps = Math.ceil(within / STEP);
+    const at = (column: number, row: number) => ({ x: from.x + column * STEP, y: from.y + row * STEP });
+    const found = nearestOf(
+      this.#blocked(from, size, steps, STEP),
+      steps,
+      (column, row) => Math.hypot(column, row) * STEP < within && accepts(at(column, row)),
+    );
+    return found && at(found.column, found.row);
+  }
+
+  /**
    * The place nearest to `wanted`, its top left corner, where a card of this size keeps a margin to every other.
    * It looks in ever wider squares round it, up to those `reach` away, and far off at spots farther apart.
    */
-  nearest(wanted: Point, size: { width: number; height: number }, reach = Infinity): Point | undefined {
-    const from = { x: within(wanted.x), y: within(wanted.y) };
+  nearest(wanted: Point, size: Size, reach = Infinity): Point | undefined {
+    const from = { x: clamped(wanted.x), y: clamped(wanted.y) };
     if (this.#isFree({ ...from, ...size })) return from;
     const last = Math.min(SPOTS, Math.floor(reach / STEP));
     let steps = Math.min(8, last);
@@ -141,10 +165,18 @@ export class Spots {
   }
 }
 
-/** The place nearest to `wanted` where a card of this size keeps a margin to all that is taken. */
-export function freeSpot(wanted: Point, size: { width: number; height: number }, taken: readonly Rect[]): Point {
+/**
+ * The place nearest to `wanted` where a card of this size keeps a margin to all that is taken.
+ *
+ * @param crossed Whether a card there would be on a line. Such a place is taken only if none that is free of them is
+ * nearby.
+ */
+export function freeSpot(wanted: Point, size: Size, taken: readonly Rect[], crossed?: (card: Rect) => boolean): Point {
+  const spots = new Spots(taken);
   // Nothing is free only where cards cover all there is room for, and then it may as well be where it was wanted.
-  return new Spots(taken).nearest(wanted, size) ?? wanted;
+  const nearest = spots.nearest(wanted, size) ?? wanted;
+  const bare = (at: Point) => !crossed?.({ ...at, ...size });
+  return bare(nearest) ? nearest : (spots.nearby(wanted, size, NEARBY, bare) ?? nearest);
 }
 
 const apart = (a: Rect, b: Rect) =>
@@ -154,10 +186,10 @@ const apart = (a: Rect, b: Rect) =>
  * As freeSpot, for a whole arrangement of nodes moved or copied together, which can be very large. A large one goes
  * where it is wanted, or beside that, or else below everything.
  */
-export function roomFor(wanted: Point, size: { width: number; height: number }, taken: readonly Rect[]): Point {
+export function roomFor(wanted: Point, size: Size, taken: readonly Rect[], crossed?: (card: Rect) => boolean): Point {
   if (taken.length === 0) return wanted;
   const { width, height } = size;
-  if (width <= SEARCHED && height <= SEARCHED) return freeSpot(wanted, size, taken);
+  if (width <= SEARCHED && height <= SEARCHED) return freeSpot(wanted, size, taken, crossed);
   const { x, y } = wanted;
   const [across, down] = [snap(width + MARGIN * 2), snap(height + MARGIN * 2)];
   const beside = [wanted, { x, y: y + down }, { x: x + across, y }, { x: x - across, y }, { x, y: y - down }];

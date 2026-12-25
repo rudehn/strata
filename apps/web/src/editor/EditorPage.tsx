@@ -15,10 +15,12 @@ import { Canvas } from "./canvas/Canvas.tsx";
 import { useCommands } from "./canvas/commands.ts";
 import { ConnectDialog } from "./canvas/ConnectDialog.tsx";
 import { DeleteDialog } from "./canvas/DeleteDialog.tsx";
+import { LayerNotes } from "./canvas/LayerNotes.tsx";
 import { MoveDialog } from "./canvas/MoveDialog.tsx";
 import { loadLabelFont } from "./canvas/labels.ts";
 import { createUi, EditorContext, resting, useEditor } from "./canvas/ui.ts";
 import { EditorToolbar } from "./EditorToolbar.tsx";
+import { KeysDialog } from "./KeysDialog.tsx";
 import { hiddenTypes } from "./hiddenTypes.ts";
 import { nameOf } from "./actions.ts";
 import { createMemory, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
@@ -166,7 +168,7 @@ function useArrival(): void {
     } else if (!typing && (from === null || graph.nodes.has(from))) {
       document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
     }
-    ui.setState(resting());
+    ui.setState({ ...resting(), arrived: target !== undefined });
     store.getState().select(selectionOf(target));
   }, [store, ui, layer, memory]);
 }
@@ -180,8 +182,14 @@ function Workspace({ store }: { store: EditorStore }) {
       <EditorToolbar commands={commands} />
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1">
-          {/* Before the canvas, for the Tab key to come to it first. */}
-          <LostAlert modelId={modelId.toLowerCase()} />
+          {/*
+            What lies over the top of the canvas rather than pushing it down, one under the other. Before the canvas,
+            for the Tab key to come to it first. What is in view is kept clear of it: see coveredTop.
+          */}
+          <div data-over-canvas className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-start">
+            <LostAlert modelId={modelId.toLowerCase()} />
+            <LayerNotes />
+          </div>
           {/* Each layer has a canvas of its own. */}
           <Canvas key={layer ?? ""} />
         </div>
@@ -193,6 +201,7 @@ function Workspace({ store }: { store: EditorStore }) {
       <MoveDialog commands={commands} />
       <DeleteDialog commands={commands} />
       <SearchDialog commands={commands} />
+      <KeysDialog />
     </>
   );
 }

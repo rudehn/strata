@@ -114,14 +114,14 @@ for (const { dialog, from, on, key } of PICKERS) {
   });
 }
 
-test("C picks, and the keyboard comes back to the node", async ({ page, seed }) => {
+test("C picks, and the keyboard goes on to the name of what was made", async ({ page, seed }) => {
   await openRack(page, seed, ID.server);
   await card(page, "Web app").click();
 
   await page.keyboard.press("c");
   await page.getByRole("option", { name: "Backup" }).click();
 
-  await expect(card(page, "Web app")).toBeFocused();
+  await expect(page.getByRole("complementary").getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
 });
 
 test.describe("a stand-in with the keyboard", () => {

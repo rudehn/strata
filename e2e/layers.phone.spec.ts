@@ -1,6 +1,6 @@
 import { devices } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
-import { expect, expectAccessible, test } from "./fixtures.ts";
+import { expect, expectAccessible, test, zoomToFit } from "./fixtures.ts";
 import { card, deep, expectCrumbsApart, ID, openRack } from "./rack.ts";
 
 // The host rules in the config are Chromium's.
@@ -74,6 +74,7 @@ test("on a phone, five levels of long names fit the bar", async ({ page, seed })
 // just opened.
 test("on a phone, a card that is only under where the finger was shows no connection dots", async ({ page, seed }) => {
   await openRack(page, seed);
+  await zoomToFit(page);
   const laptop = card(page, "Laptop");
 
   await laptop.hover();

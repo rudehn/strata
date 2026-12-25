@@ -85,6 +85,18 @@ export const test = base.extend<{ problems: Problems; seed: Seed; language: Lang
   ],
 });
 
+/**
+ * Brings all of a layer into view, which one too large to read at once does not open with, and waits for the view to
+ * come to rest, the fit being animated.
+ */
+export async function zoomToFit(page: Page): Promise<void> {
+  await expect(page.getByRole("button", { name: "Add node" })).toBeVisible();
+  await page.keyboard.press("Shift+Digit1");
+  const view = page.locator(".react-flow__viewport");
+  let last: string | null = null;
+  await expect.poll(async () => last === (last = await view.getAttribute("style"))).toBe(true);
+}
+
 /** @param off Rules that do not fit what is on screen. */
 export async function expectAccessible(page: Page, off: string[] = []): Promise<void> {
   // A popup that is still fading in has less contrast than it will have.

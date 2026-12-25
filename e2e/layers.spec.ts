@@ -42,8 +42,8 @@ test.describe("what a layer shows", () => {
     const named = (name: string) => page.getByRole("group", { name, exact: true });
 
     await expect(named("Connection from Router to Rack")).toHaveCount(1);
-    await expect(named("Connection from Router to Switch inside Rack: uplink")).toHaveCount(1);
-    await expect(named("Connection from Database inside Rack to Backup: dumps")).toHaveCount(1);
+    await expect(named("Connection from Router to Rack / Switch: uplink")).toHaveCount(1);
+    await expect(named("Connection from Rack / Server / Database to Backup: dumps")).toHaveCount(1);
   });
 
   test("the count of what is inside is at the right of a card, where it cannot be read as a type", async ({ page, seed }) => {
@@ -63,8 +63,8 @@ test.describe("what a layer shows", () => {
     await expect(card(page, "Laptop")).not.toContainText("inside");
     await expect(combined(page, 2, "Laptop to Rack")).toBeVisible();
     // One on its own keeps its name.
-    await expect(connection(page, "Router to Switch inside Rack: uplink")).toBeVisible();
-    await expect(connection(page, "Database inside Rack to Backup: dumps")).toBeAttached();
+    await expect(connection(page, "Router to Rack / Switch: uplink")).toBeVisible();
+    await expect(connection(page, "Rack / Server / Database to Backup: dumps")).toBeAttached();
     await expect(page.locator(".react-flow__edge")).toHaveCount(3);
   });
 
@@ -225,6 +225,80 @@ test.describe("what a layer shows", () => {
   });
 });
 
+test.describe("what a line says", () => {
+  const [hub, port, group, pad, box] = Array.from({ length: 5 }, () => randomUUID()) as [string, string, string, string, string];
+  const typed = (sourceId: string, targetId: string, type: string, name = ""): Operation => ({
+    op: "addEdge",
+    edge: { id: randomUUID(), sourceId, targetId, type, name, color: null, pattern: null, properties: {} },
+  });
+  /** A Hub with a port, joined to one of the things in a Group, and by two kinds of connection to another node. */
+  const HUB: Operation[] = [
+    node(hub, "Hub", 0, 0),
+    node(port, "Port 1", 0, 0, hub),
+    node(group, "Group", 560, 0),
+    node(pad, "Pad", 0, 0, group),
+    node(box, "Box", 0, 240, group),
+    typed(port, pad, "cable", "Fiber"),
+    typed(hub, box, "radio"),
+  ];
+  const label = (page: Page, text: string) => page.locator(".strata-edge-name", { hasText: text });
+
+  test("a port joined to one of a group's things says so, under how it is joined", async ({ page, seed }) => {
+    await openRack(page, seed, undefined, [...HUB.slice(0, -1)]);
+    const line = label(page, "Fiber");
+
+    await expect(line.locator(".strata-edge-main")).toHaveText("Fiber");
+    await expect(line.locator(".strata-edge-ends")).toHaveText("Port 1 to Pad");
+    expect((await line.boundingBox())!.height).toBeCloseTo(31, 0);
+    await expect(connection(page, "Hub / Port 1 to Group / Pad: Fiber (cable)")).toBeAttached();
+  });
+
+  test("several are counted by type, and an end they do not share is not named", async ({ page, seed }) => {
+    await openRack(page, seed, undefined, HUB);
+
+    await expect(label(page, "cable, radio").locator(".strata-edge-main")).toHaveText("cable, radio");
+    await expect(label(page, "cable, radio").locator(".strata-edge-ends")).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Connections from Hub to Group: cable, radio" })).toBeAttached();
+  });
+
+  for (const how of ["pointing at it", "focus", "selecting it"] as const) {
+    test(`${how} shows the whole of a line's text`, async ({ page, seed }) => {
+      await openRack(page, seed, undefined, HUB.slice(0, -1));
+      const line = label(page, "Fiber");
+      await expect(line).not.toHaveClass(/whole/);
+      const group = connection(page, "Hub / Port 1 to Group / Pad: Fiber (cable)");
+
+      if (how === "pointing at it") await line.hover();
+      else if (how === "focus") await group.focus();
+      else await clickLine(group);
+
+      await expect(line).toHaveClass(/whole/);
+      await expect(line.locator(".strata-edge-main")).toHaveText("Fiber (cable)");
+      await expect(line.locator(".strata-edge-ends")).toHaveText("Hub / Port 1 to Group / Pad");
+    });
+  }
+
+  test("renaming a node deeper down is said on the line at once", async ({ page, seed }) => {
+    const model = await openRack(page, seed, undefined, HUB.slice(0, -1));
+    await expect(label(page, "Port 1 to Pad")).toBeVisible();
+
+    await seed.change(model, [{ op: "updateNode", id: port, set: { name: "WAN" } }]);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+    await expect(label(page, "WAN to Pad")).toBeVisible();
+  });
+
+  test("the panel heads the list of a selected line with what the line says", async ({ page, seed }) => {
+    await openRack(page, seed, undefined, [...HUB, typed(hub, pad, "radio")]);
+
+    await clickLine(page.getByRole("group", { name: "Connections from Hub to Group: radio ×2, cable" }));
+
+    const panel = page.getByRole("complementary", { name: "Selection" });
+    await expect(panel.locator("p").first()).toHaveText("radio ×2, cable");
+    await expect(panel).not.toContainText("3 connections");
+  });
+});
+
 test.describe("combined connections", () => {
   test("selecting one selects and lists them all, and deleting it asks first", async ({ page, seed }) => {
     const model = await openRack(page, seed);
@@ -278,7 +352,7 @@ test.describe("combined connections", () => {
   test("one connection to a deeper node is that connection, to name and delete", async ({ page, seed }) => {
     const model = await openRack(page, seed);
 
-    await connection(page, "Router to Switch inside Rack: uplink").focus();
+    await connection(page, "Router to Rack / Switch: uplink").focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
     const panel = page.getByRole("complementary", { name: "Connection" });
@@ -286,7 +360,7 @@ test.describe("combined connections", () => {
     await page.keyboard.type("cable");
     await page.keyboard.press("Enter");
 
-    await expect(connection(page, "Router to Switch inside Rack: cable")).toBeVisible();
+    await expect(connection(page, "Router to Rack / Switch: cable")).toBeVisible();
     await expect.poll(async () => (await seed.read(model)).edges.filter(({ name }) => name === "cable")).toHaveLength(1);
   });
 });
@@ -599,7 +673,7 @@ test.describe("the panel", () => {
     await page.getByRole("button", { name: /^Connections/ }).click();
     await page.getByRole("dialog", { name: "Connections" }).getByRole("checkbox", { name: "cabling" }).click();
     await page.keyboard.press("Escape");
-    await expect(connection(page, "Switch inside Rack to Backup: spare")).toHaveCount(0);
+    await expect(connection(page, "Rack / Switch to Backup: spare")).toHaveCount(0);
 
     await card(page, "Rack, 2 inside").click();
     await fromInside(page).getByRole("button", { name: "From Switch to Backup: spare" }).click();

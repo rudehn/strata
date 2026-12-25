@@ -43,6 +43,25 @@ describe("rankTypes", () => {
     ]);
   });
 
+  it("orders equally used types by name, numbers by their size and whatever the case", () => {
+    const names = ["type 10", "Zebra", "apple", "type 2"];
+
+    expect(rankTypes(names.flatMap((name) => some(1, name))).map((rank) => rank.type)).toEqual([
+      "apple",
+      "type 2",
+      "type 10",
+      "Zebra",
+    ]);
+  });
+
+  it("gives names that a reader takes for one the same order wherever it is worked out", () => {
+    const edges = [...some(1, "type 1"), ...some(1, "type 01")];
+
+    for (const given of [edges, edges.toReversed()]) {
+      expect(rankTypes(given).map((rank) => rank.type)).toEqual(["type 01", "type 1"]);
+    }
+  });
+
   it("does not count having no type as a second type", () => {
     const edges = [...some(2, "cable"), ...some(1, "")];
 

@@ -96,7 +96,7 @@ test("a connection is found, and chosen is selected where it is drawn on its own
   await expect(results(page)).toContainText("colour: Crème");
   await page.keyboard.press("Enter");
 
-  await expect(connection(page, "Switch to Database inside Server: patch")).toHaveClass(/selected/);
+  await expect(connection(page, "Switch to Server / Database: patch")).toHaveClass(/selected/);
   await expect(page.getByRole("complementary").getByRole("textbox", { name: "Name", exact: true })).toHaveValue("patch");
 });
 

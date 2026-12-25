@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { devices } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
-import { expect, expectAccessible, test } from "./fixtures.ts";
+import { expect, expectAccessible, test, zoomToFit } from "./fixtures.ts";
 import { card, cards, connection, edge, ID, node, openRack, RACK } from "./rack.ts";
 import type { Seeding } from "./rack.ts";
 
@@ -52,7 +52,8 @@ test.describe("connecting across layers", () => {
 
     await expect(connection(page, "Web app to Router")).toBeAttached();
     await expect(card(page, "Router, outside Server")).toBeVisible();
-    await expect(card(page, "Web app")).toBeFocused();
+    // What was made is selected, to be named.
+    await expect(page.getByRole("complementary").getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
     await expect(goThere(page)).toHaveCount(0);
     await expect.poll(async () => (await seed.read(model)).edges.length).toBe(6);
   });
@@ -414,6 +415,7 @@ test.describe("by touch", () => {
 
   test("a long press leads to duplicating and moving", async ({ page, seed }) => {
     const model = await openRack(page, seed);
+    await zoomToFit(page);
 
     await hold(card(page, "Router"));
     await item(page, "Duplicate").tap();
@@ -494,8 +496,10 @@ test.describe("more than can be saved at once", () => {
     test.setTimeout(120_000);
     const model = await crowded(seed, 26_000, () => ({}), true);
     await page.goto(`/models/${model}`);
+    await zoomToFit(page);
 
-    await card(page, "Depot, 26000 inside").click();
+    // On its name: a count this long puts the button that opens it as far as the middle of the card.
+    await card(page, "Depot, 26000 inside").click({ position: { x: 20, y: 10 } });
     await page.keyboard.press("Delete");
     await page.getByRole("dialog", { name: /^Delete/ }).getByRole("button", { name: "Delete" }).click();
 

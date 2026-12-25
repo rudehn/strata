@@ -1,9 +1,11 @@
 // When the panel opens, and moving the view so that it covers nothing that was picked.
-import { getViewportForBounds } from "@xyflow/react";
+import { getNodesBounds, getViewportForBounds } from "@xyflow/react";
 import type { ReactFlowInstance } from "@xyflow/react";
 import { useLayoutEffect, useState } from "react";
 import { MIN_ZOOM } from "../canvas/elements.ts";
 import { FIT } from "../canvas/fit.ts";
+import { cardOf, everyCard } from "../canvas/everyCard.ts";
+import type { Size } from "../canvas/opening.ts";
 import { afterPress, lastPress } from "../press.ts";
 
 // The panel's width, where it stands beside the canvas.
@@ -52,22 +54,33 @@ export function usePanelOpen(wanted: boolean, now: boolean): boolean {
   return open && wanted;
 }
 
-/** How much of the top of the canvas the alert about lost changes lies over. */
-export const coveredTop = () => document.querySelector<HTMLElement>("[data-lost]")?.offsetHeight ?? 0;
+/**
+ * How much of the top of the canvas is lain over: by the alert about lost changes and the notes of what the layer does
+ * not show, which stand one under the other.
+ */
+export const coveredTop = () => document.querySelector<HTMLElement>("[data-over-canvas]")?.offsetHeight ?? 0;
 
-/** Shows all of the model, below what lies over the top of the canvas. */
+/** Shows all of the model, clear of what lies over the canvas. */
 export function fitAll(flow: ReactFlowInstance): void {
-  const box = canvas()?.getBoundingClientRect();
-  const covered = coveredTop();
-  if (!box || covered === 0) return void flow.fitView({ ...FIT, duration: 200 });
-  const bounds = flow.getNodesBounds(flow.getNodes());
-  const view = getViewportForBounds(bounds, box.width, box.height - covered, MIN_ZOOM, FIT.maxZoom, FIT.padding);
-  void flow.setViewport({ ...view, y: view.y + covered }, { duration: 200 });
+  const sight = inSight();
+  const cards = everyCard();
+  if (!sight || cards.length === 0) return;
+  const { box, top, bottom } = sight;
+  const bounds = getNodesBounds([...cards]);
+  const view = getViewportForBounds(bounds, box.width, bottom - top, MIN_ZOOM, FIT.maxZoom, FIT.padding);
+  void flow.setViewport({ ...view, y: view.y + top - box.top }, { duration: 200 });
+}
+
+/** How much of the canvas there is, and of that what lies over its top and its bottom. */
+export function roomOnCanvas(element: HTMLElement): Size {
+  const { clientWidth: width, clientHeight: height } = element;
+  const sight = inSight();
+  return { width, height, covered: coveredTop(), under: sight ? sight.box.bottom - sight.bottom : 0 };
 }
 
 /**
  * The canvas, and what of it can be seen from top to bottom: on a phone the panel lies over the bottom of it, and the
- * alert about lost changes over the top.
+ * alert about lost changes and the layer's notes over the top.
  */
 function inSight(): { box: DOMRect; top: number; bottom: number } | undefined {
   const box = canvas()?.getBoundingClientRect();
@@ -82,9 +95,9 @@ export function revealAll(flow: ReactFlowInstance, ids: readonly string[]): void
   const sight = inSight();
   if (!sight) return;
   const { box, top, bottom } = sight;
-  const nodes = ids.flatMap((id) => flow.getInternalNode(id) ?? []);
+  const nodes = ids.flatMap((id) => cardOf(id) ?? []);
   if (nodes.length === 0) return;
-  const bounds = flow.getNodesBounds(nodes);
+  const bounds = getNodesBounds(nodes);
   const from = flow.flowToScreenPosition(bounds);
   const to = flow.flowToScreenPosition({ x: bounds.x + bounds.width, y: bounds.y + bounds.height });
   if (from.x >= box.left && to.x <= box.right && from.y >= top && to.y <= bottom) return;
@@ -98,13 +111,13 @@ export function revealAll(flow: ReactFlowInstance, ids: readonly string[]): void
  * @param anywhere Also from out of view on the other sides, for a node that was chosen without being pointed at.
  */
 export function reveal(flow: ReactFlowInstance, id: string, anywhere = false): void {
-  const node = flow.getInternalNode(id);
+  const node = cardOf(id);
   const sight = inSight();
   if (!node || !sight) return;
   const { box, top, bottom } = sight;
-  const { x, y } = node.internals.positionAbsolute;
+  const { x, y } = node.position;
   const from = flow.flowToScreenPosition({ x, y });
-  const to = flow.flowToScreenPosition({ x: x + (node.measured.width ?? 0), y: y + (node.measured.height ?? 0) });
+  const to = flow.flowToScreenPosition({ x: x + (node.width ?? 0), y: y + (node.height ?? 0) });
   /** How far to move along one side, never pushing the near edge out in order to bring the far one in. */
   function shift(start: number, end: number, min: number, max: number, near: boolean): number {
     if (end > max - MARGIN) return Math.min(0, Math.max(max - MARGIN - end, min + MARGIN - start));

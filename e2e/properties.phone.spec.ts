@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { devices } from "@playwright/test";
 import type { Operation, Properties } from "@strata/core";
-import { expect, test } from "./fixtures.ts";
+import { expect, test, zoomToFit } from "./fixtures.ts";
 
 // The host rules in the config are Chromium's.
 test.use({ ...devices["iPhone 15"], launchOptions: {} });
@@ -26,6 +26,7 @@ test("a tap shows a low sheet with everything in it, above which the node stays 
   await page.goto(`/models/${id}`);
   const api = page.getByRole("group", { name: "API, service" });
   const sheet = page.getByRole("complementary", { name: "Node" });
+  await zoomToFit(page);
 
   await api.tap();
 

@@ -1,12 +1,29 @@
+import { collator } from "./order.ts";
 import type { Graph, GraphEdge, GraphNode } from "./schema.ts";
 
 /** null is the top of the model. */
 export type LayerId = string | null;
 
+/** The side of a layer that a card for something outside it is on: what leads into the layer comes from the left. */
+export type Side = "left" | "right";
+
+/** The id of the card for what is left out of a side. A node's id is a UUID, so it is that of none. */
+export type MoreId = `more:${Side}`;
+export const isMore = (id: string): id is MoreId => id.startsWith("more:");
+
+export interface MoreCard {
+  id: MoreId;
+  /** What it stands for, the most connected first. */
+  nodes: readonly GraphNode[];
+}
+
+/** The most cards on one side. With more to show, one of them stands for the rest. */
+const MOST = 12;
+
 export interface LayerLine {
   /** The edge's own id, or `${sourceId}>${targetId}` when it stands for several. */
   id: string;
-  /** The cards it joins: a node of the layer or a stand-in. */
+  /** The cards it joins: a node of the layer, a stand-in or a "more" card. */
   sourceId: string;
   targetId: string;
   /** In the model's order; never empty. */
@@ -16,6 +33,12 @@ export interface LayerLine {
 export interface LayerView {
   nodes: readonly GraphNode[];
   standIns: readonly GraphNode[];
+  /** Cards that stand for the rest of what is outside on one side. Lines may end at their ids. */
+  more: readonly MoreCard[];
+  /** The side each stand-in and "more" card is on. */
+  sideOf: ReadonlyMap<string, Side>;
+  /** Connections of the open node itself to what is outside it, hidden types left out. They are not drawn. */
+  own: readonly GraphEdge[];
   lines: readonly LayerLine[];
   /** How many nodes are directly inside each node in `nodes` that has any. */
   inside: ReadonlyMap<string, number>;
@@ -36,22 +59,48 @@ export function layerView(graph: Graph, layer: LayerId, hiddenTypes?: ReadonlySe
   }
 
   const cardOf = cards(graph, layer);
-  const standIns = new Set<GraphNode>();
-  const lines: (LayerLine & { edges: GraphEdge[] })[] = [];
-  const combined = new Map<string, (typeof lines)[number]>();
+  // What the layer draws, found in one walk over the model: the connection and the cards at its ends. What stands in
+  // for something outside is only folded away once all of them have been counted.
+  const drawn: GraphEdge[] = [];
+  const ends: Card[] = [];
+  // How many connections of each card outside lead into the layer, and how many out of it.
+  const tallies = new Map<GraphNode, Tally>();
+  const tally = (node: GraphNode) => {
+    let found = tallies.get(node);
+    if (!found) tallies.set(node, (found = { into: 0, out: 0 }));
+    return found;
+  };
+  const own: GraphEdge[] = [];
   for (const edge of graph.edges.values()) {
     if (hiddenTypes?.has(edge.type)) continue;
     const source = cardOf(edge.sourceId);
     const target = cardOf(edge.targetId);
-    if (!source.inLayer && !target.inLayer) continue;
-    const sourceId = source.node.id;
-    const targetId = target.node.id;
+    if (source.inLayer) {
+      if (!target.inLayer) tally(target.node).out += 1;
+    } else if (target.inLayer) tally(source.node).into += 1;
+    else {
+      // Nothing is outside the top, so there the open node is null and no connection is its own.
+      if ((edge.sourceId === layer) !== (edge.targetId === layer)) own.push(edge);
+      continue;
+    }
+    drawn.push(edge);
+    ends.push(source, target);
+  }
+
+  const { standIns, more, sideOf, folded } = outsideOf(tallies, layer);
+  const lines: (LayerLine & { edges: GraphEdge[] })[] = [];
+  const combined = new Map<string, (typeof lines)[number]>();
+  for (const [at, edge] of drawn.entries()) {
+    let sourceId: string = ends[2 * at]!.node.id;
+    let targetId: string = ends[2 * at + 1]!.node.id;
+    if (folded.size > 0) {
+      sourceId = folded.get(sourceId) ?? sourceId;
+      targetId = folded.get(targetId) ?? targetId;
+    }
     const moved = sourceId !== edge.sourceId || targetId !== edge.targetId;
     // Within one card there is nothing to draw, unless the card is connected to itself.
     if (sourceId === targetId && moved) continue;
 
-    if (!source.inLayer) standIns.add(source.node);
-    if (!target.inLayer) standIns.add(target.node);
     // Only a moved end combines, so a connection between its own two ends stays on its own.
     const key = moved ? `${sourceId}>${targetId}` : null;
     const line = key === null ? undefined : combined.get(key);
@@ -65,7 +114,49 @@ export function layerView(graph: Graph, layer: LayerId, hiddenTypes?: ReadonlySe
     }
   }
 
-  return { nodes, standIns: [...standIns], lines, inside };
+  return { nodes, standIns, more, sideOf, own, lines, inside };
+}
+
+interface Tally {
+  into: number;
+  out: number;
+}
+
+interface Outside {
+  standIns: GraphNode[];
+  more: MoreCard[];
+  sideOf: Map<string, Side>;
+  /** The card that each node left out is behind. */
+  folded: Map<string, MoreId>;
+}
+
+/** What stands in for what is outside the layer, and on which side. */
+function outsideOf(tallies: ReadonlyMap<GraphNode, Tally>, layer: LayerId): Outside {
+  const outside: Outside = { standIns: [], more: [], sideOf: new Map(), folded: new Map() };
+
+  for (const side of ["left", "right"] as const) {
+    const there = [...tallies].filter(([, { into, out }]) => (into > out ? "left" : "right") === side);
+    for (const [node] of there) outside.sideOf.set(node.id, side);
+    if (there.length <= MOST) continue;
+    // The open node first, so that it is never left out, then the most connected, and by name between equals.
+    there.sort(
+      ([a, one], [b, other]) =>
+        Number(b.id === layer) - Number(a.id === layer) ||
+        other.into + other.out - one.into - one.out ||
+        collator.compare(a.name.trim(), b.name.trim()) ||
+        (a.id < b.id ? -1 : 1),
+    );
+    const id: MoreId = `more:${side}`;
+    const rest = there.slice(MOST - 1).map(([node]) => node);
+    for (const node of rest) {
+      outside.folded.set(node.id, id);
+      outside.sideOf.delete(node.id);
+    }
+    outside.more.push({ id, nodes: rest });
+    outside.sideOf.set(id, side);
+  }
+  for (const node of tallies.keys()) if (!outside.folded.has(node.id)) outside.standIns.push(node);
+  return outside;
 }
 
 /** A connection with one end somewhere inside a node and the other outside it. */

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { edge, id, node } from "./testFixtures.ts";
 import { connectionsFromInside, layerView, pathTo } from "./index.ts";
-import type { Graph, GraphEdge, LayerView } from "./index.ts";
+import type { Graph, GraphEdge, GraphNode, LayerView } from "./index.ts";
 
 // Nodes and edges are written as their numbers, which keeps each expectation on a line.
 type Parents = Record<number, number | null>;
 
-function model(parents: Parents, edges: GraphEdge[] = []): Graph {
+/** A graph whose maps a test may go on filling. */
+type Model = Graph & { nodes: Map<string, GraphNode>; edges: Map<string, GraphEdge> };
+
+function model(parents: Parents, edges: GraphEdge[] = []): Model {
   const nodes = Object.entries(parents).map(([n, parent]) =>
     node(Number(n), { parentId: parent === null ? null : id(parent) }),
   );
@@ -163,6 +166,165 @@ describe("hidden types", () => {
 
     expect(view(graph, 1, new Set(["member"]))).toEqual({ nodes: [2], standIns: [4], lines: ["2>4: 21"] });
     expect(view(graph, 1, new Set([""]))).toEqual({ nodes: [2], standIns: [3], lines: ["2>3: 20"] });
+  });
+});
+
+describe("the side a stand-in is on", () => {
+  const sides = (graph: Graph, layer: number, hidden?: ReadonlySet<string>) =>
+    Object.fromEntries([...layerView(graph, id(layer), hidden).sideOf].map(([each, side]) => [number(each), side]));
+  const parents: Parents = { 1: null, 2: 1, 3: 1, 4: null };
+
+  it("is the left when more of its connections lead into the layer than out of it", () => {
+    expect(sides(model(parents, [edge(20, 4, 2)]), 1)).toEqual({ 4: "left" });
+    expect(sides(model(parents, [edge(20, 4, 2), edge(21, 4, 3), edge(22, 2, 4)]), 1)).toEqual({ 4: "left" });
+  });
+
+  it("is the right otherwise, a tie included", () => {
+    expect(sides(model(parents, [edge(20, 2, 4)]), 1)).toEqual({ 4: "right" });
+    expect(sides(model(parents, [edge(20, 4, 2), edge(21, 2, 4)]), 1)).toEqual({ 4: "right" });
+  });
+
+  it("does not count hidden types", () => {
+    const graph = model(parents, [edge(20, 4, 2), edge(21, 2, 4, { type: "a" }), edge(22, 3, 4, { type: "a" })]);
+
+    expect(sides(graph, 1)).toEqual({ 4: "right" });
+    expect(sides(graph, 1, new Set(["a"]))).toEqual({ 4: "left" });
+  });
+});
+
+describe("what is left out of a side", () => {
+  // 1 is open and holds 2 and 3. Those from 100 on are outside it, at the top.
+  const inside: Parents = { 1: null, 2: 1, 3: 1 };
+  const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
+
+  /** A model with these outside, each with as many connections into 2 as is said, or out of it when negative. */
+  function crowd(counts: Record<number, number>, extra: GraphEdge[] = []): Model {
+    let next = 1000;
+    const edges = Object.entries(counts).flatMap(([n, count]) =>
+      range(0, Math.abs(count)).map(() => (count > 0 ? edge(next++, Number(n), 2) : edge(next++, 2, Number(n)))),
+    );
+    const outside = Object.fromEntries(Object.keys(counts).map((n) => [n, null]));
+    return model({ ...inside, ...outside }, [...edges, ...extra]);
+  }
+  const each = (from: number, count: number, connections = 1) =>
+    Object.fromEntries(range(from, count).map((n) => [n, connections]));
+  const folded = (graph: Graph, layer = 1) =>
+    Object.fromEntries(layerView(graph, id(layer)).more.map((card) => [card.id, card.nodes.map((n) => number(n.id))]));
+
+  it("shows all of 12 on a side", () => {
+    const view = layerView(crowd(each(100, 12)), id(1));
+
+    expect(view.more).toEqual([]);
+    expect(view.standIns).toHaveLength(12);
+  });
+
+  it("shows 11 of 13 and a card for the other 2", () => {
+    const graph = crowd(each(100, 13));
+    const view = layerView(graph, id(1));
+
+    expect(view.standIns.map((n) => number(n.id))).toEqual(range(100, 11));
+    expect(folded(graph)).toEqual({ "more:left": [111, 112] });
+    expect(view.sideOf.get("more:left")).toBe("left");
+  });
+
+  it("keeps the ones with the most connections, whichever way they lead", () => {
+    const graph = crowd({ ...each(100, 13), 111: 3, 112: 2 });
+
+    expect(folded(graph)).toEqual({ "more:left": [109, 110] });
+  });
+
+  it("goes by name between equals, with numbers in names counted as numbers", () => {
+    const graph = crowd(each(100, 13));
+    const names = ["9", "10", "2", "b", "A", "d", "c", "e", "f", "g", "h", "i", "j"];
+    for (const [i, name] of names.entries()) graph.nodes.set(id(100 + i), node(100 + i, { name }));
+
+    // 2, 9, 10, A, b, c, d, e, f, g, h; then i and j.
+    expect(folded(graph)).toEqual({ "more:left": [111, 112] });
+    graph.nodes.set(id(102), node(102, { name: "z" }));
+    expect(folded(graph)).toEqual({ "more:left": [112, 102] });
+  });
+
+  it("never folds the open node", () => {
+    const graph = crowd({ ...each(100, 13, 2) }, [edge(20, 1, 2)]);
+
+    const view = layerView(graph, id(1));
+
+    expect(view.standIns.map((n) => number(n.id))).toContain(1);
+    expect(view.standIns).toHaveLength(11);
+    expect(folded(graph)["more:left"]).toHaveLength(3);
+  });
+
+  it("folds each side on its own", () => {
+    const graph = crowd({ ...each(100, 13), ...each(200, 40, -1) });
+
+    expect(folded(graph)["more:left"]).toHaveLength(2);
+    expect(folded(graph)["more:right"]).toEqual(range(211, 29));
+  });
+
+  it("does not count what is hidden", () => {
+    const graph = crowd(each(100, 12), [edge(20, 150, 2, { type: "a" })]);
+    graph.nodes.set(id(150), node(150));
+
+    expect(layerView(graph, id(1)).more).toHaveLength(1);
+    expect(layerView(graph, id(1), new Set(["a"])).more).toEqual([]);
+  });
+
+  it("draws the lines of those left out to their card, together where they join the same", () => {
+    // 111 and 112 are folded, the rest having far more. Each of the two leads into 2; 111 also to 3, and 3 to it once.
+    const graph = crowd({ ...each(100, 11, 9), 111: 1, 112: 1 }, [edge(20, 111, 3), edge(21, 111, 3), edge(22, 3, 111)]);
+    const view = layerView(graph, id(1));
+    const toMore = view.lines
+      .filter((line) => line.sourceId === "more:left" || line.targetId === "more:left")
+      .map((line) => `${line.id.includes(">") ? line.id : number(line.id)}: ${line.edges.length}`);
+
+    expect(toMore).toEqual([`more:left>${id(2)}: 2`, `more:left>${id(3)}: 2`, "22: 1"]);
+  });
+
+  it("puts every connection that was drawn in exactly one line", () => {
+    const graph = crowd({ ...each(100, 30), ...each(200, 30, -2) }, [edge(20, 100, 3), edge(21, 3, 129), edge(22, 1, 3)]);
+
+    const view = layerView(graph, id(1));
+
+    const drawn = view.lines.flatMap((line) => line.edges.map((e) => e.id));
+    expect(drawn.sort()).toEqual([...graph.edges.keys()].sort());
+    const cards = new Set([...view.nodes, ...view.standIns, ...view.more].map((card) => card.id));
+    for (const line of view.lines) expect(cards.has(line.sourceId) && cards.has(line.targetId), line.id).toBe(true);
+    expect(new Set(view.lines.map((line) => line.id)).size).toBe(view.lines.length);
+  });
+
+  it("is the same whatever the order of the model's maps", () => {
+    const graph = crowd({ ...each(100, 30), ...each(200, 30, -2) });
+    const reversed = <T>(map: ReadonlyMap<string, T>) => new Map([...map].reverse());
+    const again = { ...graph, nodes: reversed(graph.nodes), edges: reversed(graph.edges) };
+
+    expect(folded(again)).toEqual(folded(graph));
+  });
+});
+
+describe("the open node's own connections", () => {
+  // 5 holds 1, which is open and holds 2. 3 and 4 are elsewhere.
+  const parents: Parents = { 5: null, 1: 5, 2: 1, 3: null, 4: 3 };
+  const own = (graph: Graph, layer: number | null, hidden?: ReadonlySet<string>) =>
+    layerView(graph, layer === null ? null : id(layer), hidden).own.map((e) => number(e.id));
+
+  it("are those to what is outside it, its containers included, hidden types left out", () => {
+    const graph = model(parents, [
+      edge(20, 1, 3),
+      edge(21, 4, 1),
+      edge(22, 1, 5),
+      edge(23, 1, 4, { type: "a" }),
+      edge(24, 1, 2),
+      edge(25, 2, 3),
+      edge(26, 1, 1),
+      edge(27, 3, 4),
+    ]);
+
+    expect(own(graph, 1)).toEqual([20, 21, 22, 23]);
+    expect(own(graph, 1, new Set(["a"]))).toEqual([20, 21, 22]);
+  });
+
+  it("are none at the top", () => {
+    expect(own(model(parents, [edge(20, 1, 3)]), null)).toEqual([]);
   });
 });
 
