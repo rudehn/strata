@@ -20,6 +20,7 @@ It is off until then, and everything else works without it.
 - Tell it to add, change, move or remove nodes and connections.
   What it would do is shown on the canvas as a proposal, and nothing changes until you choose "Accept".
   Later messages add to the same proposal, and "Discard" drops it.
+  Below the chat's answer, the proposal says what it does in each layer, and what every changed value would become.
 - Accepting is one change in the model, recorded as "Assistant", and one undo takes it back.
   If something the proposal sets or removes has changed since it was made, you are told, and can accept it anyway or ask again.
 - Follow the work: above each answer are the assistant's steps, and its thinking where the language model gives it.
@@ -27,6 +28,7 @@ It is off until then, and everything else works without it.
 - The assistant is told which layer is open and what is selected, so that "this" and "here" work.
   The selection can be left out.
 - A conversation belongs to one model and is kept in this browser until "New conversation".
+  So is a message that is typed and not yet sent, until it is sent.
 
 It works on the open model only, and has no web, file or terminal access.
 One message leads to at most 25 rounds of steps, and a proposal holds at most 500 operations.
@@ -182,7 +184,7 @@ The server reads these from the environment.
 | `AGENT_PROVIDER` | no | `anthropic`, or `openai-compatible` for a local or other server. Without it there is no chat. |
 | `AGENT_MODEL` | for `openai-compatible` | The language model's name. For `anthropic` it is `claude-opus-5-6` unless set. |
 | `AGENT_API_KEY` | for `anthropic` | The key. An `openai-compatible` server gets it too, if set. |
-| `AGENT_BASE_URL` | for `openai-compatible` | The server's address, with `http` or `https`. For `anthropic` it is Anthropic's own unless set. |
+| `AGENT_BASE_URL` | for `openai-compatible` | The server's address, with `http` or `https`. For `anthropic` it is Anthropic's own unless set, and one that is set has to end in `/v1`, such as `https://gateway.example/v1`. |
 
 A request under any other host name is refused, except the health check at `/api/health`.
 The server does not start with a setting that is missing or wrong, and names it.

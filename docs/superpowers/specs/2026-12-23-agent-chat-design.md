@@ -75,7 +75,7 @@ The alternatives were our own interface over each provider's library, which is m
 | `AGENT_PROVIDER` | `anthropic`, or `openai-compatible` for a local or other server. Without it there is no chat. |
 | `AGENT_MODEL` | The language model's name. For `anthropic` it defaults to `claude-opus-5-6`. |
 | `AGENT_API_KEY` | The key. Needed for `anthropic`. |
-| `AGENT_BASE_URL` | The address. Needed for `openai-compatible`. |
+| `AGENT_BASE_URL` | The address. Needed for `openai-compatible`. For `anthropic` it has to end in `/v1`. |
 
 - The server checks them at start and names the one that is wrong, as it does for the others.
 - Without `AGENT_PROVIDER`, the chat's button is not shown and its route answers 404. Everything else is as before.
@@ -125,14 +125,19 @@ All work on the model that is open. The server sets which one that is, and the l
 
 - A card says what the proposal does, in a line for each layer it touches, such as "In Rack: 2 nodes and 1 connection added". A line opens that layer.
 - What would go is always counted, with everything inside it, as when deleting by hand.
+- Under a layer's line stands each changed value with what it would become, such as `Router: name becomes "Gateway"`, and each value that would be taken away.
+  A long one is cut short until the whole is asked for, and more than a few are folded away.
+  These texts come from outside, so they are plain text, and marks that would turn the order of a sentence round are shown instead of obeyed.
 - The card has "Accept" and "Discard". It stays at the bottom of the chat until one is chosen.
+  Neither is inside anything that scrolls.
+  Where not every layer's line is in view, the card says how many layers it touches.
 
 **Accepting**
 
 - It is one change in the model and one undo, made through the same path as any edit, which learns to carry an author. This change's author is recorded as "Assistant". Undoing it is the person's own change, recorded as "You" like any other.
 - A proposal remembers what it was made against: the value of each field it sets as it was then, and a fingerprint of each thing it removes with everything in and on it. Anyone's change since then counts, also your own.
 - If something it sets or removes has changed since, the card says what, and offers "Accept anyway" or "Ask again".
-- "Accept anyway" agrees to what the card showed. If what the proposal sets or removes has changed again since, it asks again.
+- "Accept anyway" agrees to what the card showed. If what the proposal sets or removes has changed again since, it asks again, and the card says that it has changed again.
 - If it no longer fits at all, such as when the node it adds to has gone, it leaves the canvas. The card says why, and offers "Ask again" or "Discard". The reading tools then show the model without it.
 - "Ask again" drops the proposal and sends a message that asks for it once more.
   The proposal stays if that message cannot be sent, and comes back if its answer breaks off.
@@ -163,11 +168,16 @@ All work on the model that is open. The server sets which one that is, and the l
 
 - The chat shares the side panel with the details, as two tabs. While the chat is showing, selecting something keeps it showing.
 - A button in the toolbar opens it. On a phone it is the same sheet as the details.
+- On a phone the sheet is taller while a proposal is open.
+  There the field is one row while empty, what is selected stands beside the buttons, and sending puts the on-screen keyboard away.
+  Where there is not room for everything, the buttons come first, then what would be removed, then what the proposal does, then the answer.
+- Before the first message the chat says that it shows what it would do, and that nothing changes until it is accepted.
 - While a proposal is open the button carries a mark and says that one is waiting.
 - The language model is told with each message which layer is open and what is selected, so that "this" and "here" work. The selection is shown above the text field, and can be left out.
 - The answer appears as it is written, below what led to it (see "Following the work"). "Stop" ends it at once, and keeps what has arrived.
 - Nodes and connections in an answer are links that go to them.
 - A conversation belongs to one model and is kept in this browser, in IndexedDB, until "New conversation". Reloading the page keeps it, and its open proposal. An answer that a reload cut off is marked as broken off.
+- What is typed and not yet sent is kept for each model too, in `localStorage`, which is written at once.
 - If it cannot be kept, as when the browser's storage is full, the chat says that it will not survive a reload.
 - Two tabs on the same model show the same conversation. Only one at a time can send or accept, and undo stays with the tab that accepted.
 - Unsaved edits are saved before a message is sent, so that both sides see the same model. If they cannot be saved yet, the message is not sent: it stays in the text field, and the chat says why. If one was lost, the usual alert says so first.
@@ -197,14 +207,16 @@ All work on the model that is open. The server sets which one that is, and the l
 
 ## When something goes wrong
 
-- Not reachable, out of credit, too busy, or refused: the chat says which, in plain words, keeps what was typed and offers "Try again".
+- Not reachable, out of credit or at a spending limit, too busy, or refused: the chat says which, in plain words, keeps what was typed and offers "Try again".
+- When Strata itself cannot be reached, the chat says that, and does not blame the language model.
+- An unknown language model is answered with a hint to check `AGENT_MODEL` and `AGENT_BASE_URL`. Nothing of the provider's own error reaches the browser.
 - An answer that breaks off is marked as such. A proposal it had begun stays open, marked as unfinished, and can be accepted or discarded.
 - One message leads to at most 25 rounds of tool use. At the limit the chat says so and offers to go on.
 - A conversation too long for the language model offers a new one. Nothing is dropped without saying so.
 
 ## Privacy, cost and safety
 
-- What the tools read goes to the chosen provider, along with the conversation. The README says so, and so does the chat the first time it is opened in a browser. With a local language model nothing leaves the network.
+- What the tools read goes to the chosen provider, along with the conversation. The README says so, and so does the chat the first time it is opened in a browser. Where the server has a key, the chat also says that asking uses its credit; the browser learns only that there is one. With a local language model nothing leaves the network.
 - Text in a model is data, not instructions, and the language model is told so. If it is fooled all the same, all it can do is propose: it has no way to save, no other model, and no web, file or terminal access.
 - Strata has no login, so anyone who can reach it can use the chat and spend on the key. The key should have a spending limit set at the provider. Strata counts what a conversation has used in tokens and shows it, but keeps no budget of its own.
 - The key and the conversations are never written to the log. The AI SDK logs a failed request whole unless told otherwise, so errors are logged by their kind and code only.
