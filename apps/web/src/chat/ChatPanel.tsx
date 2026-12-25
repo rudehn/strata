@@ -176,7 +176,8 @@ export function ChatPanel() {
   const busy = status === "sending" || status === "answering";
 
   function note() {
-    const open = layer === null ? undefined : graph.nodes.get(layer);
+    // The layer may be one that only the proposal has.
+    const open = layer === null ? undefined : seen.nodes.get(layer);
     return { layer: open ? { id: open.id, name: nameOf(open) } : null, selected: chosen, more: 0 };
   }
 

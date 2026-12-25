@@ -8,6 +8,7 @@ import { nameOf } from "./actions.ts";
 import type { Commands } from "./canvas/commands.ts";
 import { useEditor } from "./canvas/ui.ts";
 import { pathOfLayer } from "./layer.ts";
+import { proposedOf, useProposal } from "./proposals.ts";
 
 const TITLE = "truncate text-base font-semibold tracking-tight";
 // How many containers there is room to name.
@@ -19,7 +20,9 @@ const SHORT = 8;
 export function Breadcrumbs({ commands }: { commands: Commands }) {
   const { store, modelId, layer } = useEditor();
   const model = useStore(store, (state) => state.graph.name);
-  const path = useStore(store, useShallow((state) => pathTo(state.graph, layer)));
+  // With what is proposed, which a layer may be.
+  const proposal = useProposal(modelId);
+  const path = useStore(store, useShallow((state) => pathTo(proposedOf(state.graph, proposal), layer)));
   const here = path.at(-1);
   if (!here) {
     return (

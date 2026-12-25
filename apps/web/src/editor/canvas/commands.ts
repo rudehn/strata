@@ -1,6 +1,6 @@
 // What can be done on the canvas, from the keyboard, the toolbar or a menu.
 import { useToast } from "@rudehn/ui";
-import { DEFAULT_NODE_SIZE, freeSpot, isMore, snap } from "@strata/core";
+import { DEFAULT_NODE_SIZE, freeSpot, isMore, layerView, snap } from "@strata/core";
 import type { LayerId, MoreId, Point, Rect } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
@@ -12,6 +12,7 @@ import { changeElsewhere } from "../elsewhere.ts";
 import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
 import type { Target } from "../layer.ts";
 import { useRefuse } from "../notices.ts";
+import { proposals, proposedOf } from "../proposals.ts";
 import { byKeyboard } from "../press.ts";
 import { coveredTop, fitAll } from "../panel/usePanelPlacement.ts";
 import { cardOf, everyCard } from "./everyCard.ts";
@@ -40,6 +41,13 @@ export function useCommands() {
     const unseen = () => hidden.getState().types;
     const viewAt = (at: LayerId) => viewOf(store.getState().graph, at, unseen());
     const reveal = (at: LayerId, target: Target) => show(flow, store.getState().graph, at, unseen(), target);
+    /** The model with what is proposed, where there are layers that the model does not have yet. */
+    const asProposed = () => proposedOf(store.getState().graph, proposals.getState()[modelId.toLowerCase()]);
+    /** Whether the layer on screen is one that there is only in the proposal, which nothing can be edited in. */
+    const onlyProposed = () => {
+      const layer = here();
+      return layer !== null && !store.getState().graph.nodes.has(layer);
+    };
 
     /** Makes the move in hand part of the model. */
     function settle(): void {
@@ -65,6 +73,7 @@ export function useCommands() {
 
     /** Adds a node with its corner there and starts naming it. */
     function add(corner: Point): string | undefined {
+      if (onlyProposed()) return undefined;
       const id = addNode(store, layer, corner);
       if (!id) return undefined;
       store.getState().select({ nodes: new Set([id]), edges: new Set() });
@@ -227,7 +236,8 @@ export function useCommands() {
     /** As goTo, for a message's button, whose target may have been deleted since. */
     function goThere(to: LayerId, target?: Target): void {
       const { graph } = store.getState();
-      if (target && !("node" in target ? graph.nodes.has(target.node) : graph.edges.has(target.edge))) return gone();
+      const there = (of: Target) => ("node" in of ? graph.nodes.has(of.node) : "edge" in of && graph.edges.has(of.edge));
+      if (target && !there(target)) return gone();
       goTo(to, target);
     }
 
@@ -315,6 +325,23 @@ export function useCommands() {
     }
 
     /** Goes to where a connection is drawn on its own, if it is anywhere, and selects it there. */
+    /** Goes to a node or a connection that only the proposal has, and brings it into view. */
+    function goToProposed(kind: "node" | "connection", id: string): void {
+      const proposed = asProposed();
+      if (kind === "node") {
+        const node = proposed.nodes.get(id);
+        return node ? goTo(node.parentId, { proposed: [id] }) : gone();
+      }
+      const edge = proposed.edges.get(id);
+      if (!edge) return gone();
+      const at = layerOfEdge(proposed, id, here(), unseen());
+      // Drawn also where its type is hidden.
+      const types = new Set(unseen());
+      types.delete(edge.type);
+      const line = layerView(proposed, at, types).lines.find(({ edges }) => edges.some((edge) => edge.id === id));
+      goTo(at, { proposed: line ? [line.sourceId, line.targetId] : [] });
+    }
+
     function goToEdge(id: string): void {
       goTo(layerOfEdge(store.getState().graph, id, here(), unseen()), { edge: id });
     }
@@ -413,6 +440,8 @@ export function useCommands() {
       showEdge,
       /** Goes to a node or a connection that a link names. */
       goToThing: (kind: "node" | "connection", id: string) => {
+        const { graph } = store.getState();
+        if (!(kind === "node" ? graph.nodes : graph.edges).has(id)) return goToProposed(kind, id);
         if (kind === "connection") showEdge(id);
         else goTo(layerOf(store.getState().graph, id), { node: id });
       },
@@ -422,8 +451,10 @@ export function useCommands() {
       /** Opens the layer above this one. */
       up: () => {
         const layer = here();
-        if (layer !== null) goTo(layerOf(store.getState().graph, layer));
+        if (layer !== null) goTo(layerOf(asProposed(), layer));
       },
+      /** Opens a node that is proposed, or a copy of one, to look at what would be in it. */
+      openProposed: (id: string) => goTo(id),
       enterLine,
       nameLine,
       nameConnection,
@@ -511,6 +542,7 @@ export function useCommands() {
       },
       /** Goes into the panel, which with nothing selected shows the model. */
       editDetails() {
+        if (onlyProposed() && store.getState().selection.nodes.size === 0) return;
         settle();
         const { nodes, edges } = store.getState().selection;
         ui.setState({ entering: true, listing: null, tab: "details", ...(nodes.size + edges.size === 0 && { details: true }) });

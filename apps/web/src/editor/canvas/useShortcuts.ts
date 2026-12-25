@@ -134,6 +134,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target instanceof Element ? event.target : document.body;
       const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+      // The keyboard is on the button that opens what is only proposed, about which no key does anything.
+      const onProposed = target.closest(".react-flow__node-ghost") !== null;
       const command = event.metaKey || event.ctrlKey;
       // Duplicate is the browser's own shortcut for a bookmark, which it must not get from anywhere in the editor.
       if (command && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "d") {
@@ -143,7 +145,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
           return;
         }
         event.preventDefault();
-        if (event.repeat || isCovered() || isTyped(event, target) || (focused && isStandIn(focused))) return;
+        if (event.repeat || isCovered() || isTyped(event, target) || onProposed || (focused && isStandIn(focused))) return;
         stop();
         commands.duplicate();
         return;
@@ -178,14 +180,14 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       } else if (asking) ui.setState({ showingKeys: true });
       else if (command && !event.altKey && key.toLowerCase() === "a") commands.selectAll();
       else if (command || event.altKey) return;
-      else if (aboutSelection && focused && isStandIn(focused)) done = true;
+      else if (aboutSelection && (onProposed || (focused && isStandIn(focused)))) done = true;
       else if (event.shiftKey && event.code === "Digit1") commands.fit();
       else if (key.toLowerCase() === "n" && !event.repeat) commands.addAtCentre();
       else if (key.toLowerCase() === "a" && !event.repeat) done = commands.ask();
       else if (key.toLowerCase() === "e" && !event.repeat) commands.editDetails();
       else if (key.toLowerCase() === "m" && !event.repeat) commands.startMoving();
       else if ((key.toLowerCase() === "c" || key.toLowerCase() === "o") && !event.repeat) {
-        const node = chosen(target);
+        const node = onProposed ? undefined : chosen(target);
         if (!node) done = false;
         else if (key.toLowerCase() === "c") commands.startConnecting(node);
         else commands.openNode(node);

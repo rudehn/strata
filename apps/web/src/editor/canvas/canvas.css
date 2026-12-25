@@ -202,6 +202,61 @@
     background: transparent;
   }
 
+  /* What a proposal draws over the model. It takes no pointer: what lies under it is used as ever. */
+  .strata-proposed-band {
+    fill: none;
+    stroke: color-mix(in oklab, var(--primary) 34%, transparent);
+    stroke-width: 11;
+    stroke-linecap: round;
+  }
+  .strata-line-removed {
+    opacity: 0.4;
+  }
+  .strata-line-sign circle {
+    fill: var(--background);
+    stroke: var(--primary-text);
+    stroke-width: 1.25;
+  }
+  .strata-line-sign {
+    color: var(--primary-text);
+  }
+  .strata-line-sign[data-sign="removed"] circle {
+    stroke: var(--destructive-text);
+  }
+  .strata-line-sign[data-sign="removed"] {
+    color: var(--destructive-text);
+  }
+  /* A name with a sign before it. */
+  .strata-edge-name.signed {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    column-gap: 0.25rem;
+    min-height: 1.125rem;
+  }
+  .strata-edge-sign {
+    width: 0.75rem;
+    height: 0.75rem;
+    flex: none;
+    color: var(--primary-text);
+  }
+  .strata-edge-sign[data-sign="removed"] {
+    color: var(--destructive-text);
+  }
+  .react-flow__edge.strata-proposed,
+  .react-flow__edge.strata-proposed *,
+  .strata-edge-name.strata-proposed {
+    pointer-events: none;
+    cursor: default;
+  }
+  .react-flow__node-ghost {
+    cursor: default;
+  }
+  .react-flow__node-ghost .react-flow__handle {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
   .react-flow__attribution {
     margin: 0 var(--space-1) var(--space-0\.5) 0;
     font-size: 0.625rem;

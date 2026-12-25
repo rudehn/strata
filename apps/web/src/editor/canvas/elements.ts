@@ -12,18 +12,24 @@ import { lineText } from "./lineWords.ts";
 import type { LineText } from "./lineWords.ts";
 import { STRAIGHT } from "./routes.ts";
 import type { Route, Routes } from "./routes.ts";
+import type { Mark, ProposedCard } from "./proposed.ts";
 import { STAND_IN } from "./standIns.ts";
 
 // Far enough out to see all of a model at the size limit.
 export const MIN_ZOOM = 0.02;
 
-/** A node of the layer, a stand-in for one outside it, or the card for those left out on one side. */
-export type CardNode = Node<{ inside?: number; count?: number }, "card" | "standIn" | "more" | "away">;
+/** A node of the layer, a stand-in for one outside it, the card for those left out on one side, or what is proposed. */
+export type CardNode = Node<
+  { inside?: number; count?: number; mark?: Mark; out?: boolean; ghost?: ProposedCard & { added: boolean } },
+  "card" | "standIn" | "more" | "away" | "ghost"
+>;
 export type LineData = Pick<LineText, "words" | "from" | "to"> & {
   offset: number;
   look: Look | "double";
   /** Only some of the connections it draws are selected: it is marked, and is not itself selected. */
   holds?: boolean;
+  /** What a proposal would do to it, "added" being a line that only the proposal draws. */
+  mark?: Mark | "added";
   /** Absent for a line that is straight and whole. */
   route?: Route;
   label?: Label;
@@ -77,11 +83,14 @@ interface Drawn {
   inside?: number;
   /** How many nodes a "more" card stands for. */
   count?: number;
+  mark?: Mark;
+  /** It would move out of the layer. */
+  out?: boolean;
 }
 
 /** The same object for a card that is drawn as before, so that React Flow leaves it alone. */
 function card(of: GraphNode | MoreCard, drawn: Drawn): CardNode {
-  const { type, label, size, position, selected, held, draggable, inside, count } = drawn;
+  const { type, label, size, position, selected, held, draggable, inside, count, mark, out } = drawn;
   const last = cards.get(of);
   if (
     last &&
@@ -92,6 +101,8 @@ function card(of: GraphNode | MoreCard, drawn: Drawn): CardNode {
     last.draggable === draggable &&
     last.data.inside === inside &&
     last.data.count === count &&
+    last.data.mark === mark &&
+    last.data.out === out &&
     last.position.x === position.x &&
     last.position.y === position.y
   ) {
@@ -101,7 +112,7 @@ function card(of: GraphNode | MoreCard, drawn: Drawn): CardNode {
   const next: CardNode = {
     id: of.id,
     type,
-    data: { inside, count },
+    data: { inside, count, mark, out },
     position,
     selected,
     dragging: held,
@@ -135,11 +146,28 @@ export interface CardState {
   naming: string | null;
   /** On a touch screen a swipe that starts on a node is meant for the view, unless the node has been picked first. */
   onlySelectedDrag: boolean;
+  /** What a proposal would do to the nodes, and which of them it draws a copy of here. */
+  proposed?: { marks: ReadonlyMap<string, Mark>; copied: ReadonlySet<string> };
 }
+
+/** What is said of a node that a proposal would do something to. */
+function marked(mark: Mark | undefined, copied: boolean): string | undefined {
+  if (mark === "removed") return "proposed to be removed";
+  if (mark === "moved") return copied ? "proposed to move" : "proposed to move out of this layer";
+  return mark && "proposed to change";
+}
+
+/** Down, then across: the order Tab goes in. */
+export const inReadingOrder = (a: { position: Point; id: string }, b: { position: Point; id: string }) =>
+  a.position.y - b.position.y || a.position.x - b.position.x || (a.id < b.id ? -1 : 1);
 
 /** In reading order, which is the order Tab goes in: down, then across, by where each card is when nothing moves. */
 export function cardsOf(view: LayerView, state: CardState): CardNode[] {
-  const { selection, places, standIns, open, moving, naming, onlySelectedDrag, listing } = state;
+  const { selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, proposed } = state;
+  const markOf = (id: string) => {
+    const mark = proposed?.marks.get(id);
+    return { mark, said: marked(mark, proposed?.copied.has(id) ?? false) };
+  };
   const outside = `outside ${open ? nameOf(open) : "this node"}`;
   const still = { held: false, draggable: false, size: STAND_IN };
   const at = (id: string) => standIns.get(id) ?? { x: 0, y: 0 };
@@ -152,8 +180,9 @@ export function cardsOf(view: LayerView, state: CardState): CardNode[] {
     .map((item) => {
       const { place: position } = item;
       if ("standIn" in item) {
-        const said = item.id === open?.id ? "the open node" : outside;
-        return card(item.standIn, { ...still, type: "standIn", selected: false, label: labelOf(item.standIn, said), position });
+        const { mark, said } = markOf(item.id);
+        const label = labelOf(item.standIn, [item.id === open?.id ? "the open node" : outside, said].filter(Boolean).join(", "));
+        return card(item.standIn, { ...still, type: "standIn", selected: false, label, position, mark });
       }
       if ("more" in item) {
         const count = item.more.nodes.length;
@@ -163,9 +192,12 @@ export function cardsOf(view: LayerView, state: CardState): CardNode[] {
       const { node } = item;
       const selected = selection.nodes.has(node.id);
       const inside = view.inside.get(node.id);
+      const { mark, said } = markOf(node.id);
       return card(node, {
         type: "card",
-        label: labelOf(node, inside ? `${inside} inside` : undefined),
+        label: labelOf(node, [inside ? `${inside} inside` : undefined, said].filter(Boolean).join(", ")),
+        mark,
+        out: mark === "moved" && !proposed?.copied.has(node.id),
         size: node,
         inside,
         position: moving.get(node.id) ?? position,
@@ -366,6 +398,66 @@ export function place(
     }
     const next = { ...edge, data: { ...edge.data!, route, label } };
     placed.set(edge, next);
+    return next;
+  });
+}
+
+const ghosts = new WeakMap<GraphNode, CardNode>();
+
+const GHOST_SAYS = { added: "proposed to be added", moved: "where it is proposed to move" };
+
+/**
+ * The cards of what is proposed, which take no pointer, selection or drag, and have the keyboard only by the button that
+ * opens one.
+ *
+ * @param added Whether the model has no such node yet.
+ */
+export function ghostCards(
+  cards: readonly ProposedCard[],
+  added: (node: GraphNode) => boolean,
+  open: GraphNode | undefined,
+): CardNode[] {
+  return cards.map((drawn) => {
+    const { id, node, kind, box, inside } = drawn;
+    const isNew = added(node);
+    const outside = `outside ${open ? nameOf(open) : "this node"}`;
+    const said =
+      kind === "outside"
+        ? [outside, isNew ? GHOST_SAYS.added : "for a proposed connection"].join(", ")
+        : [inside ? `${inside} inside` : undefined, GHOST_SAYS[kind]].filter(Boolean).join(", ");
+    const label = labelOf(node, said);
+    const last = ghosts.get(node);
+    const was = last?.data.ghost;
+    if (
+      was?.id === id &&
+      was.kind === kind &&
+      was.inside === inside &&
+      was.added === isNew &&
+      was.box.x === box.x &&
+      was.box.y === box.y &&
+      last!.ariaLabel === label
+    ) {
+      return last!;
+    }
+    const size = { width: box.width, height: box.height };
+    const next: CardNode = {
+      id,
+      type: "ghost",
+      data: { ghost: { ...drawn, added: isNew } },
+      position: { x: box.x, y: box.y },
+      ...size,
+      measured: size,
+      handles: handlesOf(size),
+      selectable: false,
+      draggable: false,
+      focusable: false,
+      connectable: false,
+      style: { pointerEvents: "none" },
+      ariaLabel: label,
+      // Without one, a card that takes no focus is given no role, and may then not be named.
+      ariaRole: "group",
+    };
+    ghosts.set(node, next);
     return next;
   });
 }

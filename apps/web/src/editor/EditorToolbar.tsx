@@ -24,7 +24,9 @@ const SAVE_STATES: Record<SaveState, { text: string; rest?: string; icon: typeof
 
 /** The model's name, whether it is saved, and what can be done to it. */
 export function EditorToolbar({ commands }: { commands: Commands }) {
-  const { store, ui } = useEditor();
+  const { store, ui, layer } = useEditor();
+  // A layer that only the proposal has is for looking at.
+  const proposed = useStore(store, (state) => layer !== null && !state.graph.nodes.has(layer));
   const details = useStore(ui, (state) => state.details);
   const chat = useChatSettings();
   const saveState = useStore(store, (state) => state.saveState);
@@ -81,7 +83,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
         <Toolbar label="Editing" className="shrink-0 gap-1 max-sm:w-full max-sm:flex-nowrap max-sm:justify-between max-sm:gap-0 max-sm:*:min-w-0 max-sm:*:focus-visible:-outline-offset-2">
           <Tooltip content="Add node" shortcut={shortcut("addNode")} side="bottom">
             {/* With the chat's button beside it, a narrow window has no room for the words. */}
-            <Button variant="outline" size="sm" onClick={commands.addAtCentre} className={cn("max-sm:aspect-square max-sm:px-0", chat && "max-md:aspect-square max-md:px-0")}>
+            <Button variant="outline" size="sm" aria-disabled={proposed} onClick={commands.addAtCentre} className={cn("max-sm:aspect-square max-sm:px-0", chat && "max-md:aspect-square max-md:px-0")}>
               <Plus aria-hidden="true" />
               <span className={cn("max-sm:sr-only", chat && "max-md:sr-only")}>Add node</span>
             </Button>
@@ -115,7 +117,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
             </Tooltip>
           )}
           <Tooltip content="Edit details" shortcut={shortcut("details")} side="bottom">
-            <Button variant="ghost" size="icon" aria-label="Details" onClick={toggleDetails}>
+            <Button variant="ghost" size="icon" aria-label="Details" aria-disabled={proposed} onClick={toggleDetails}>
               <PanelRight aria-hidden="true" />
             </Button>
           </Tooltip>

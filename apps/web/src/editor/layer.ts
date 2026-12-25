@@ -5,8 +5,11 @@ import type { Viewport } from "@xyflow/react";
 import { nameOf } from "./actions.ts";
 import type { Selection } from "./store.ts";
 
-/** Something to select, and to bring into view: a node, with others of its layer if it is one of several. */
-export type Target = { node: string; with?: readonly string[] } | { edge: string };
+/**
+ * Something to select, and to bring into view: a node, with others of its layer if it is one of several. What is only
+ * proposed cannot be selected, and is only brought into view.
+ */
+export type Target = { node: string; with?: readonly string[] } | { edge: string } | { proposed: readonly string[] };
 
 /** What the editor remembers of its layers for as long as the page is open. None of it is drawn. */
 export function createMemory() {

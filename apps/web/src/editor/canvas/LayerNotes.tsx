@@ -1,7 +1,7 @@
 // What the layer does not draw, said at the top left of the canvas: connections of the open node itself, which belong to
 // the layer above, and the types that are hidden.
 import { Button } from "@rudehn/ui";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
 import { viewOf } from "../layer.ts";
@@ -26,13 +26,14 @@ const NOTE =
 
 export function LayerNotes() {
   const { store, layer, hidden } = useEditor();
+  const proposed = useStore(store, (state) => layer !== null && !state.graph.nodes.has(layer));
   const commands = useCommands();
   const graph = useStore(store, (state) => state.graph);
   const unseen = useStore(hidden, (state) => state.types);
   const own = viewOf(graph, layer, unseen).own.length;
   // In the order of the "Connections" list. A type the model has no connection of hides nothing.
   const off = [...ranksOf(graph.edges).keys()].filter((type) => unseen.has(type));
-  if (own === 0 && off.length === 0) return null;
+  if (own === 0 && off.length === 0 && !proposed) return null;
 
   function showAll(): void {
     hidden.getState().showAll();
@@ -42,6 +43,12 @@ export function LayerNotes() {
 
   return (
     <div data-layer-notes className="flex max-w-full flex-col items-start gap-1 p-2">
+      {proposed && (
+        <p role="status" data-proposed-note className={`${NOTE} gap-2 border-dashed border-primary-text pr-2`}>
+          <Plus aria-hidden="true" className="size-3.5 shrink-0 text-primary-text" />
+          <span className="min-w-0 wrap-anywhere">Proposed - accept it to edit</span>
+        </p>
+      )}
       {off.length > 0 && (
         <div className={`${NOTE} gap-2 pr-0.5`}>
           <span className="min-w-0 wrap-anywhere">{listed(off)} hidden</span>
