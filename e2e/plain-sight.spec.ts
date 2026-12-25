@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
-import { expect, expectAccessible, test } from "./fixtures.ts";
+import { atRest, expect, expectAccessible, test } from "./fixtures.ts";
 import { card, connection, edge, ID, node, openRack, RACK } from "./rack.ts";
 
 const panel = (page: Page) => page.getByRole("complementary");
@@ -346,10 +346,13 @@ test.describe("the toolbar and its menus", () => {
 
     const shown = () =>
       list.evaluate((list) => {
-        const end = list.getBoundingClientRect().top + list.clientHeight;
+        // Both ends from where they are painted: a popup still growing into place paints smaller than it is laid out.
+        const end = list.getBoundingClientRect().bottom;
         const cut = [...list.children].find((row) => row.getBoundingClientRect().bottom > end + 1)!.getBoundingClientRect();
         return { part: (end - cut.top) / cut.height, more: list.scrollHeight > list.clientHeight };
       });
+    // The popup grows into place as it opens, and is measured once it has.
+    await atRest(page);
     await expect.poll(async () => (await shown()).part).toBeGreaterThan(0.3);
     expect((await shown()).part).toBeLessThan(0.7);
     expect((await shown()).more).toBe(true);
@@ -371,6 +374,8 @@ test.describe("the toolbar and its menus", () => {
     await page.getByRole("button", { name: /^Connections/ }).click();
     const list = page.getByRole("list", { name: "Types shown" });
     const at = () => list.evaluate((list) => list.scrollTop);
+    // A click on what is still growing into place is tried again, scrolled another way, which would move the list.
+    await atRest(page);
     await list.evaluate((list) => (list.scrollTop = list.scrollHeight));
     const before = await at();
     expect(before).toBeGreaterThan(100);
