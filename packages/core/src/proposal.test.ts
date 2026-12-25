@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addEdge, addNode, applied, edge, id, node, quickest } from "./testFixtures.ts";
-import { BASELINE_LIMITS, batchSchema, EDGE_FIELDS, emptyGraph, extendProposal, MODEL_FIELDS, NODE_FIELDS, PROPOSAL_LIMIT, proposalSchema, proposalSummary, standingOf } from "./index.ts";
+import { BASELINE_LIMITS, batchSchema, EDGE_FIELDS, emptyGraph, extendProposal, isMade, MODEL_FIELDS, NODE_FIELDS, PROPOSAL_LIMIT, proposalSchema, proposalSummary, standingOf } from "./index.ts";
 import type { Graph, Operation, Proposal } from "./index.ts";
 
 const build = (...operations: Operation[]): Graph => applied(emptyGraph("Shop"), operations).graph;
@@ -440,4 +440,47 @@ describe("a proposal for a large model", () => {
   function node4(): Operation {
     return { op: "addNode", node: node(50_000) };
   }
+});
+
+describe("isMade", () => {
+  const made = proposal(shop, [
+    addNode(4, { name: "Backup", properties: { size: { kind: "number", value: 2 } } }),
+    { op: "addEdge", edge: edge(12, 3, 4) },
+    { op: "updateNode", id: id(2), set: { name: "Vault" }, properties: { size: { kind: "number", value: 4 } } },
+    { op: "updateEdge", id: id(11), set: { name: "copies to" } },
+    { op: "updateModel", set: { description: "Notes" } },
+  ]);
+
+  it("is not so while any of it is still to be done", () => {
+    expect(isMade(shop, made)).toBe(false);
+    for (const operation of made.operations) {
+      const without = made.operations.filter((each) => each !== operation && each.op !== "addEdge");
+      expect(isMade(changed(shop, ...without), made)).toBe(false);
+    }
+  });
+
+  it("is so once all of it is in the graph, whatever else has changed", () => {
+    const current = changed(shop, ...made.operations);
+    expect(isMade(current, made)).toBe(true);
+    expect(isMade(changed(current, addNode(9)), made)).toBe(true);
+  });
+
+  it("is not so once something it set is something else", () => {
+    const current = changed(shop, ...made.operations, set(4, { name: "Tape" }));
+    expect(isMade(current, made)).toBe(false);
+  });
+
+  it("is so for a removal once the thing is gone", () => {
+    const gone = proposal(shop, [remove(1), remove(3)]);
+    expect(isMade(shop, gone)).toBe(false);
+    expect(isMade(changed(shop, remove(1)), gone)).toBe(false);
+    expect(isMade(changed(shop, remove(1), remove(3)), gone)).toBe(true);
+  });
+
+  it("counts a property that is taken away as made once it is absent", () => {
+    const graph = changed(shop, { op: "updateNode", id: id(2), properties: { size: { kind: "number", value: 1 } } });
+    const taken = proposal(graph, [{ op: "updateNode", id: id(2), properties: { size: null } }]);
+    expect(isMade(graph, taken)).toBe(false);
+    expect(isMade(shop, taken)).toBe(true);
+  });
 });

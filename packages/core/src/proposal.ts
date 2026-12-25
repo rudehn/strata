@@ -361,6 +361,40 @@ export function standingOf(graph: Graph, { operations, baseline }: Proposal): St
   return changes.length === 0 ? { state: "fits", ...accepted } : { state: "changed", ...accepted, changes };
 }
 
+/** Whether what one operation would do is already so. */
+function holds(graph: Graph, operation: Operation): boolean {
+  // A record is as it would be added when every field and property of it is.
+  const same = (record: GraphNode | GraphEdge | undefined, wanted: GraphNode | GraphEdge) =>
+    record !== undefined && changesTo(record, wanted) === undefined;
+  switch (operation.op) {
+    case "addNode":
+      return same(graph.nodes.get(operation.node.id), operation.node);
+    case "addEdge":
+      return same(graph.edges.get(operation.edge.id), operation.edge);
+    case "removeNode":
+      return !graph.nodes.has(operation.id);
+    case "removeEdge":
+      return !graph.edges.has(operation.id);
+    default: {
+      const set = fieldsSet([operation]);
+      const wanted = (field: string): unknown => {
+        if (field.startsWith(PROPERTY)) {
+          return operation.op === "updateModel" ? null : operation.properties?.[field.slice(PROPERTY.length)];
+        }
+        return (operation.set as Record<string, unknown>)[field];
+      };
+      return set.every(({ kind, id, field }) => sameValue(valueIn(graph, kind, id, field), wanted(field)));
+    }
+  }
+}
+
+/**
+ * Whether the graph already is as the proposal would have it, as after accepting it was cut short before that was
+ * noted.
+ */
+export const isMade = (graph: Graph, { operations }: Proposal): boolean =>
+  operations.every((operation) => holds(graph, operation));
+
 export interface Counts {
   added: number;
   changed: number;
