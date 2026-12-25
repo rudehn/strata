@@ -361,7 +361,8 @@ test("10,000 nodes and 20,000 edges", async ({ page, browser, request, seed }) =
 
   await visits(browser, "10,000 nodes", 3, id, 1, 1);
   await open(page, id, 1, 1);
-  await zoomToFit(page);
+  // Not zoomToFit, which gives the view a few seconds to come to rest: drawing this much takes longer.
+  await page.keyboard.press("Shift+Digit1");
   await expect(page.locator(".react-flow__node").nth(9999)).toBeAttached({ timeout: 120_000 });
   const cdp = await page.context().newCDPSession(page);
   record("10,000 nodes, JavaScript heap with everything drawn", [await heap(cdp)], (value) => `${value.toFixed(0)} MB`);
