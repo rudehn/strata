@@ -97,10 +97,22 @@ export async function zoomToFit(page: Page): Promise<void> {
   await expect.poll(async () => last === (last = await view.getAttribute("style"))).toBe(true);
 }
 
+/** Waits for whatever is fading or sliding in to be there. What goes on for good, as a spinner does, is left to. */
+export async function atRest(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+        .map((animation) => animation.finished),
+    ),
+  );
+}
+
 /** @param off Rules that do not fit what is on screen. */
 export async function expectAccessible(page: Page, off: string[] = []): Promise<void> {
   // A popup that is still fading in has less contrast than it will have.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+  await atRest(page);
   const { violations } = await new AxeBuilder({ page }).disableRules(off).analyze();
   expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) }))).toEqual([]);
 }

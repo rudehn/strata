@@ -1,7 +1,7 @@
 // The card of a proposal in the chat: what it says, and accepting and discarding it, with a scripted language model.
 import { devices } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { expect, expectAccessible, test } from "./fixtures.ts";
+import { atRest, expect, expectAccessible, test } from "./fixtures.ts";
 import { gate } from "./language.ts";
 import type { Language, Piece } from "./language.ts";
 import { ask, card, conversation, DISK, field, open, panel, RACK, ROUTER, short } from "./chatting.ts";
@@ -47,7 +47,7 @@ async function toldNext(page: Page, language: Language, text = "And now?"): Prom
 
 /** A picture of what is on screen, once nothing is still fading or sliding in. */
 async function picture(page: Page, name: string): Promise<void> {
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
+  await atRest(page);
   await page.screenshot({ path: `/tmp/strata-accept/${name}.png` });
 }
 
@@ -486,6 +486,26 @@ function walksTheStates(scheme: "light" | "dark", prefix: string): void {
   await button(page, "and 3 more").click();
   await button(page, "Show fewer").scrollIntoViewIfNeeded();
   await shot("many-whole", "Show fewer");
+  await button(page, "Discard").click();
+
+  await propose(page, language, BACKUP, "Once more.");
+  const error = { code: "not-found", message: "Something this was about has been deleted." };
+  await page.route("**/changes", (route) => route.fulfill({ status: 422, json: { error } }));
+  await button(page, "Accept").click();
+  await shot("not-made", /^Not made: Something/);
+
+  // Saved by the server, which the page never hears of.
+  await page.unroute("**/changes");
+  await page.route("**/changes", async (route) => void (await route.fetch()));
+  page.on("dialog", (dialog) => void dialog.accept());
+  const before = (await seed.read(id)).nodes.length;
+  await button(page, "Accept").click();
+  await shot("saving", "Saving what you accepted...");
+  await expect.poll(async () => (await seed.read(id)).nodes.length).toBeGreaterThan(before);
+  await page.unroute("**/changes");
+  await page.reload();
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await shot("made", /already has all of this/);
   });
 }
 
