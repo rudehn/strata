@@ -1,7 +1,7 @@
 // The chat about the model that is open: the conversation, and the field that messages are written in.
 import { Button, Dialog, DialogClose } from "@rudehn/ui";
 import { ArrowDown } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { nameOf } from "../editor/actions.ts";
 import { useCommands } from "../editor/canvas/commands.ts";
@@ -16,6 +16,7 @@ import { unitsOf } from "./announce.ts";
 import { openChat } from "./chatStore.ts";
 import type { ChatState, NotDone, Said } from "./chatStore.ts";
 import { Composer } from "./Composer.tsx";
+import { useFollowing } from "./following.ts";
 import { brokenText, eventText, LIMIT_REACHED, Messages, standing, turnsOf } from "./Messages.tsx";
 import { toldBefore } from "./privacy.ts";
 import { ProposalCard } from "./ProposalCard.tsx";
@@ -33,9 +34,6 @@ const NOT_DONE: Record<NotDone, string> = {
   replaced: "Nothing was done, because another tab had changed the conversation.",
   gone: "The proposal was not accepted, because the model had been deleted.",
 };
-
-// Nearer the end than this counts as at it.
-const AT_END = 24;
 
 // What was opened or folded by hand stays so for as long as the chat lives, whether or not it is on screen.
 const folded = new WeakMap<object, ReadonlyMap<string, boolean>>();
@@ -100,51 +98,6 @@ function Announcer({ messages, status, notDone }: Pick<ChatState, "messages" | "
       {notDone && <p>{NOT_DONE[notDone]}</p>}
     </div>
   );
-}
-
-/** Keeps the end in view as more arrives, unless the person has scrolled up to read. */
-function useFollowing(messages: readonly Said[], extra: unknown) {
-  const list = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
-  const [atEnd, setAtEnd] = useState(true);
-  // Where it stood when last seen to scroll.
-  const scrolled = useRef(0);
-
-  const toEnd = () => {
-    const element = list.current;
-    if (element) element.scrollTop = element.scrollHeight;
-  };
-  useLayoutEffect(() => {
-    if (following.current) toEnd();
-  }, [messages, extra]);
-  // The list itself changes too: the field under it grows, or a phone's keyboard opens.
-  useEffect(() => {
-    const observer = new ResizeObserver(() => {
-      if (following.current) toEnd();
-    });
-    observer.observe(list.current!);
-    return () => observer.disconnect();
-  }, []);
-
-  return {
-    list,
-    atEnd,
-    onScroll: () => {
-      const { scrollHeight, scrollTop, clientHeight } = list.current!;
-      const below = scrollHeight - scrollTop - clientHeight;
-      // Any way up is the person's, unless it is the end that has come up, as when a section folds.
-      const up = scrollTop < scrolled.current;
-      scrolled.current = scrollTop;
-      following.current = below < 1.5 || (!up && below < AT_END);
-      setAtEnd(following.current);
-    },
-    /** Goes to the end, and stays there again. */
-    follow: () => {
-      following.current = true;
-      setAtEnd(true);
-      toEnd();
-    },
-  };
 }
 
 export function ChatPanel() {
