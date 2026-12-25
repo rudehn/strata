@@ -90,6 +90,23 @@ test.describe("\"inside\" on a card", () => {
     await expect(page).toHaveURL(new RegExp(`/models/${model}$`));
   });
 
+  test("is at least 24 px to hit, both ways, where a layer too large to be read opens", async ({ page, seed }) => {
+    const [west, mid, east] = [randomUUID(), randomUUID(), randomUUID()];
+    await openRack(page, seed, undefined, [
+      node(west, "West", -3000, 0),
+      node(mid, "Middle", 0, 0),
+      node(east, "East", 3000, 0),
+      node(randomUUID(), "Held", 0, 0, mid),
+    ]);
+    const { x, y } = await middle(inside(page, "Middle, 1 inside"));
+    await expect(page.locator(".react-flow__viewport")).toHaveAttribute("style", /scale\(0\.75\)/);
+
+    for (const [dx, dy] of [[0, -11.5], [0, 11.5], [-11.5, 0], [11.5, 0]]) {
+      const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest("button")?.textContent, [x + dx!, y + dy!]);
+      expect(hit, `${dx}, ${dy}`).toBe("1 inside");
+    }
+  });
+
   test("is at least 24 px to hit", async ({ page, seed }) => {
     await openRack(page, seed);
     const button = inside(page, "Rack, 2 inside");
@@ -230,6 +247,49 @@ test.describe("a connection just made", () => {
     await expect(nameField(page)).toBeFocused();
   });
 
+  test("that joins a line already there marks the line, and what is done in the panel reaches it alone", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+
+    // Into the Rack, where the uplink goes too.
+    await connect(page, "Router", "Database");
+
+    const line = page.getByRole("group", { name: "2 connections from Router to Rack", exact: true });
+    await expect(line.locator(".react-flow__edge-path")).toHaveAttribute("marker-end", /selected/);
+    await expect(line.locator(".react-flow__edge-path")).toHaveCSS("stroke-width", "2px");
+    // Not the line's selection, by which Delete on the canvas would take all it stands for.
+    await expect(page.locator(".react-flow__edge.selected")).toHaveCount(0);
+    await panel(page).getByRole("button", { name: "Delete" }).click();
+    await expect.poll(async () => (await seed.read(model)).edges.length).toBe(5);
+    expect((await seed.read(model)).edges.map((each) => each.name)).toContain("uplink");
+  });
+
+  test("is taken back by undo at once, the name not yet typed in, and the canvas has the keyboard", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+    await connect(page, "Router", "Backup");
+    await expect(nameField(page)).toBeFocused();
+
+    await page.keyboard.press("ControlOrMeta+z");
+
+    await expect(connection(page, "Router to Backup")).toHaveCount(0);
+    await expect(page.locator("[data-canvas]")).toBeFocused();
+    await expect.poll(async () => (await seed.read(model)).edges.length).toBe(5);
+  });
+
+  test("keeps undo for its name once something has been typed there", async ({ page, seed }) => {
+    const model = await openRack(page, seed);
+    await connect(page, "Router", "Backup");
+    await expect(nameField(page)).toBeFocused();
+
+    await page.keyboard.type("x");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.waitForTimeout(500);
+
+    await expect(connection(page, "Router to Backup")).toBeVisible();
+    await expect(nameField(page)).toBeFocused();
+    await expect.poll(async () => (await seed.read(model)).edges.length).toBe(6);
+  });
+
   const HUB = randomUUID();
   const screens = Array.from({ length: 14 }, () => randomUUID());
   const spare = randomUUID();
@@ -299,6 +359,41 @@ test.describe("the toolbar and its menus", () => {
 
     await page.setViewportSize({ width: 1440, height: 1200 });
     await expect.poll(() => list.evaluate((list) => list.scrollHeight - list.clientHeight)).toBeLessThanOrEqual(0);
+  });
+
+  test("a list of types keeps its place when one of them is ticked", async ({ page, seed }) => {
+    const typed = Array.from({ length: 20 }, (_, n): Operation => ({
+      op: "addEdge",
+      edge: { id: randomUUID(), sourceId: ID.router, targetId: ID.backup, type: `kind ${n + 1}`, name: "", color: null, pattern: null, properties: {} },
+    }));
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await openRack(page, seed, undefined, [...RACK.slice(0, 8), ...typed]);
+    await page.getByRole("button", { name: /^Connections/ }).click();
+    const list = page.getByRole("list", { name: "Types shown" });
+    const at = () => list.evaluate((list) => list.scrollTop);
+    await list.evaluate((list) => (list.scrollTop = list.scrollHeight));
+    const before = await at();
+    expect(before).toBeGreaterThan(100);
+
+    await list.getByRole("checkbox").last().click();
+
+    await expect(list.getByRole("checkbox").last()).not.toBeChecked();
+    expect(await at()).toBe(before);
+  });
+
+  test("the Connections button says itself once, and its dot stands clear of the word", async ({ page, seed }) => {
+    await openRack(page, seed);
+    const button = page.getByRole("button", { name: /^Connections/ });
+    await button.hover();
+    await page.waitForTimeout(1000);
+    await expect(page.getByText("Connections", { exact: true }).filter({ visible: true })).toHaveCount(1);
+
+    await button.click();
+    await page.getByRole("checkbox", { name: "No type" }).click();
+    await page.keyboard.press("Escape");
+
+    const [word, dot] = await Promise.all([box(button.locator("span").first()), box(button.locator("[data-some-hidden]"))]);
+    expect(dot.x - (word.x + word.width)).toBeGreaterThanOrEqual(3);
   });
 
   test("menus show the key for each thing that has one", async ({ page, seed }) => {

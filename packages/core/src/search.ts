@@ -50,8 +50,9 @@ function foldLetter(letter: string): string {
 // A word is the same written with a hyphen or without it, as "wi-fi" is: one between two letters, or a letter and a
 // digit, is dropped. What joins two numbers, or nothing, says something of its own.
 const JOINING = /(?<=[\p{L}\p{M}])-(?=[\p{L}\p{N}])|(?<=\p{N})-(?=\p{L})/gu;
-// Of what is typed, also one that the other letter has yet to follow or has just been taken from.
-const TYPED = /(?<=[\p{L}\p{M}])-|-(?=\p{L})/gu;
+// Of what is typed, also one at the end of a word, which what joins it has yet to follow, and one at the start of a
+// word before a letter, taken from the word it was in.
+const TYPED = new RegExp(`${JOINING.source}|(?<=[\\p{L}\\p{M}\\p{N}])-(?=\\s|$)|(?<=^|\\s)-(?=\\p{L})`, "gu");
 
 const letterwise = (text: string) => text.replace(BEYOND, foldLetter).toLowerCase();
 

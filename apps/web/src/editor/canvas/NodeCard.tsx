@@ -120,12 +120,12 @@ export const NodeCard = memo(function NodeCard({ id, data, selected }: NodeProps
             {node.type && <span className="truncate">{node.type}</span>}
             {data.inside && (
               // A click on it is heard by the canvas, which is one listener rather than one for every card. To hit, it
-              // is larger than it looks, and too far out to be read it is not there to be hit at all.
+              // is larger than it looks, enough also where a large layer opens at three quarters, and too far out to be read it is not there to be hit at all.
               <button
                 type="button"
                 data-open-inside
                 title="Open"
-                className="relative -my-px -mr-1.5 ml-auto shrink-0 cursor-pointer rounded-sm border border-border px-1.5 leading-4 after:absolute after:-inset-x-px after:top-1/2 after:h-6 after:-translate-y-1/2 hover:bg-secondary-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:after:h-11 in-data-far:pointer-events-none"
+                className="relative -my-px -mr-1.5 ml-auto shrink-0 cursor-pointer rounded-sm border border-border px-1.5 leading-4 after:absolute after:top-1/2 after:left-1/2 after:h-8 after:w-full after:min-w-8 after:-translate-x-1/2 after:-translate-y-1/2 hover:bg-secondary-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:after:h-15 pointer-coarse:after:min-w-15 in-data-far:pointer-events-none"
               >
                 {data.inside} inside
               </button>

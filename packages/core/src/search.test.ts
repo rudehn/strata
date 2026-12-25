@@ -241,6 +241,21 @@ describe("searching a model", () => {
   }, 60_000);
 });
 
+describe("a name with hyphens", () => {
+  const names = ["web-*", "app-(old)", "foo--bar", "db-{id}", "3-phase", "-verbose"];
+
+  it.each(names)("is found by itself: %s", (name) => {
+    expect(ids(graphOf([named(1, name)]), name)).toEqual([id(1)]);
+  });
+
+  it("is found as it is being typed, up to each of its letters", () => {
+    for (const name of names) {
+      const graph = graphOf([named(1, name)]);
+      for (let length = 1; length <= name.length; length++) expect(ids(graph, name.slice(0, length)), name.slice(0, length)).toEqual([id(1)]);
+    }
+  });
+});
+
 describe("where the text matched", () => {
   const hits = (value: string, query: string) => matchRanges(value, query).map(([from, to]) => value.slice(from, to));
 

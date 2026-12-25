@@ -16,9 +16,26 @@ interface Props {
 
 export function NameField({ value, what, parse }: Props) {
   const draft = useDraft({ stored: value, what, parse, oneLine: true });
+  const [typed, setTyped] = useState(false);
   return (
     <Field label="Name" error={draft.error ?? undefined} className="max-w-none">
-      <Textarea {...draft.props} autoGrow rows={1} maxRows={GROWS} className="strata-field font-medium wrap-anywhere" />
+      <Textarea
+        {...draft.props}
+        // Empty and not typed in, it has nothing to undo, and the key for that is the model's: see useShortcuts.
+        data-untouched={(draft.text === "" && !typed) || undefined}
+        onChange={(event) => {
+          setTyped(true);
+          draft.props.onChange(event);
+        }}
+        onFocus={() => {
+          setTyped(false);
+          draft.props.onFocus();
+        }}
+        autoGrow
+        rows={1}
+        maxRows={GROWS}
+        className="strata-field font-medium wrap-anywhere"
+      />
     </Field>
   );
 }

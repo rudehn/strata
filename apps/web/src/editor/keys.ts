@@ -37,13 +37,13 @@ export type ShortcutId = (typeof SHORTCUTS)[number]["id"];
 const byId = new Map<ShortcutId, Shortcut>(SHORTCUTS.map((shortcut) => [shortcut.id, shortcut]));
 
 // As a keyboard has them printed.
-const MAC_NAMES: Record<string, string> = { "Mod+": "⌘", Backspace: "⌫", Delete: "Del" };
-const NAMES: Record<string, string> = { "Mod+": "Ctrl+", Delete: "Del" };
+const MAC_NAMES: Record<string, string> = { "Shift+Mod+": "Shift+⌘", "Mod+": "⌘", Backspace: "⌫", Delete: "Del" };
+const NAMES: Record<string, string> = { "Shift+Mod+": "Ctrl+Shift+", "Mod+": "Ctrl+", Delete: "Del" };
 
 /** Keys as people read them, such as "⌘K" or "Ctrl+K". */
 export function written(keys: string, mac = MAC): string {
   const names = mac ? MAC_NAMES : NAMES;
-  return keys.replace(/Mod\+|Backspace|Delete/, (name) => names[name] ?? name);
+  return keys.replace(/Shift\+Mod\+|Mod\+|Backspace|Delete/, (name) => names[name] ?? name);
 }
 
 /** The usual keys for this, as people read them. */

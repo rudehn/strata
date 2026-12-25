@@ -25,6 +25,8 @@ export type CardNode = Node<{ inside?: number; count?: number }, "card" | "stand
 export type LineData = Pick<LineText, "words" | "from" | "to"> & {
   offset: number;
   look: Look | "double";
+  /** Only some of the connections it draws are selected: it is marked, and is not itself selected. */
+  holds?: boolean;
   /** Absent for a line that is straight and whole. */
   route?: Route;
   label?: Label;
@@ -304,6 +306,7 @@ function makeLines(graph: Graph, names: object, view: LayerView, selection: Sele
     const text = textOf(graph, names, line, view);
     const offset = offsets.get(id)!;
     const selected = isSelected(line, selection);
+    const holds = !selected && edges.some(({ id }) => selection.edges.has(id));
     const look = lineLook(edges, ranks);
     const last = lines.get(first);
     const same = last !== undefined && saysTheSame(last.data!, text);
@@ -313,6 +316,7 @@ function makeLines(graph: Graph, names: object, view: LayerView, selection: Sele
       last.source === sourceId &&
       last.target === targetId &&
       last.selected === selected &&
+      last.data!.holds === holds &&
       last.data!.offset === offset &&
       sameLook(last.data!.look, look) &&
       last.ariaLabel === text.spoken
@@ -327,7 +331,7 @@ function makeLines(graph: Graph, names: object, view: LayerView, selection: Sele
       source: sourceId,
       target: targetId,
       selected,
-      data: { words, from, to, offset, look },
+      data: { words, from, to, offset, look, holds },
       ariaLabel: text.spoken,
       // In place of React Flow's word for it, which is read out.
       domAttributes: { "aria-roledescription": "connection" },

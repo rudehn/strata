@@ -121,6 +121,17 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       return event.key === "/" && !isTyped(event, target) && !target.closest("[data-key-sink]");
     }
 
+    /** Undoes or redoes. Asked for in the panel of what that takes away, the keyboard goes back to the canvas. */
+    function undo(redo: boolean, target: Element): void {
+      const about = target.closest("[data-no-letters]") ? store.getState().selection : null;
+      void (redo ? commands.redo() : commands.undo()).then(() => {
+        const { graph } = store.getState();
+        const gone = about && ([...about.edges].some((id) => !graph.edges.has(id)) || [...about.nodes].some((id) => !graph.nodes.has(id)));
+        // A frame on, by when the panel has gone and put the keyboard where no key means anything.
+        if (gone) requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true }));
+      });
+    }
+
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target instanceof Element ? event.target : document.body;
       const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
@@ -148,10 +159,12 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         commands.search();
         return;
       }
-      if (isCovered() || isTyped(event, target)) return;
+      const undoing = command && !event.altKey && event.key.toLowerCase() === "z";
+      // A field with nothing in it to take back leaves the key to the model, as one just come to for a new connection.
+      const passed = undoing && target.closest("[data-untouched]") !== null;
+      if (isCovered() || (isTyped(event, target) && !passed)) return;
       const onCanvas = target === document.body || target.closest("[data-canvas]") !== null;
       const key = event.key;
-      const undoing = command && !event.altKey && key.toLowerCase() === "z";
       // The list of shortcuts, which the panel has no use of its own for.
       const asking = key === "?" && !command && !target.closest("[data-key-sink]");
       // In the panel, or where a field was taken away, letters mean nothing: only undo and redo are asked for.
@@ -162,7 +175,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
 
       if (undoing) {
         stop();
-        void (event.shiftKey ? commands.redo() : commands.undo());
+        undo(event.shiftKey, target);
       } else if (asking) ui.setState({ showingKeys: true });
       else if (command && !event.altKey && key.toLowerCase() === "a") commands.selectAll();
       else if (command || event.altKey) return;
