@@ -52,6 +52,11 @@
     stroke: var(--gray-11);
   }
 
+  /* Too far out to read, dots a px or two long all but vanish, so a dotted line is drawn unbroken. */
+  [data-far] .strata-line[data-pattern="dotted"] {
+    stroke-dasharray: none;
+  }
+
   /* Selected, in focus, or holding a selected connection among others: blue and wider, in the same pattern. */
   :is(.react-flow__edge.selected, .react-flow__edge:focus-visible, .react-flow__edge:has([data-held]), .strata-edge-over.selected) .strata-line {
     stroke: var(--ring);

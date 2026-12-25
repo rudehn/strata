@@ -524,6 +524,20 @@ describe("a type that stands in for a name", () => {
   });
 });
 
+describe("where a line only says where it ends", () => {
+  it("is left unsaid rather than put on a card", () => {
+    // One card over all of the line, and well to either side of it.
+    const nodes = new Map([
+      ["a", rect(0, 0)],
+      ["b", rect(600, 0)],
+      ["over", { x: 184, y: -200, width: 416, height: 464 }],
+    ]);
+    const small = { ...named("1", "a", "b", "to Hub"), named: false, small: true };
+
+    expect(placeLabels(nodes, [small]).get("1")!.width).toBe(0);
+  });
+});
+
 describe("a name on a routed line", () => {
   const lines = (edges: readonly Named[]) => edges.map(({ id, sourceId, targetId }) => ({ id, sourceId, targetId }));
 
