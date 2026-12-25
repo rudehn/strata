@@ -71,20 +71,34 @@ function neighboursOf(graph: Graph, asked: ReadonlySet<string>): Map<string, str
   return neighbours;
 }
 
-/** Places the nodes of one layer among those that stay where they are. */
+/**
+ * Where the nodes of one layer of `before` were that are no longer there in `graph`, or elsewhere. While that is only
+ * proposed, the canvas still draws them there.
+ */
+function leftBehind(graph: Graph, before: readonly GraphNode[]): Rect[] {
+  const drawn = placesOf(before, new Map());
+  return before.flatMap((node) => {
+    const now = graph.nodes.get(node.id);
+    if (now && now.parentId === node.parentId && now.x === node.x && now.y === node.y) return [];
+    return [{ ...node, ...positionOf(node, drawn) }];
+  });
+}
+
+/** Places the nodes of one layer among those that stay where they are, and keeps off what is taken besides. */
 function placeInLayer(
   nodes: readonly GraphNode[],
   there: readonly GraphNode[],
+  taken: readonly Rect[],
   neighbours: ReadonlyMap<string, string[]>,
 ): Map<string, Point> {
   const drawn = placesOf(there, new Map());
   const cards = new Map<string, Rect>(there.map((node) => [node.id, { ...node, ...positionOf(node, drawn) }]));
-  const spots = new Spots([...cards.values()]);
+  const spots = new Spots([...cards.values(), ...taken]);
 
   // The column beside what is there, for those that are near nothing. What is too far off to go beside is not.
   let right = -Infinity;
   let top = Infinity;
-  for (const { x, y, width } of cards.values()) {
+  for (const { x, y, width } of [...cards.values(), ...taken]) {
     if (x + width <= FAR && Math.abs(y) <= FAR) [right, top] = [Math.max(right, x + width), Math.min(top, y)];
   }
   const beside = right < -FAR ? { x: 0, y: 0 } : { x: snap(right + GAP), y: snap(top) };
@@ -158,8 +172,12 @@ function placeInLayer(
   return places;
 }
 
-/** Gives every node in `ids` a free place in its layer, near what it connects to there. */
-export function placeNodes(graph: Graph, ids: readonly string[]): Operation[] {
+/**
+ * Gives every node in `ids` a free place in its layer, near what it connects to there.
+ *
+ * @param before The model that `graph` is proposed for, whose places count as taken too.
+ */
+export function placeNodes(graph: Graph, ids: readonly string[], before?: Graph): Operation[] {
   const asked = new Set(ids.filter((id) => graph.nodes.has(id)));
   const layers = new Map<LayerId, { nodes: GraphNode[]; there: GraphNode[] }>();
   for (const id of asked) {
@@ -172,8 +190,15 @@ export function placeNodes(graph: Graph, ids: readonly string[]): Operation[] {
     if (!asked.has(node.id)) layers.get(node.parentId)?.there.push(node);
   }
   const neighbours = neighboursOf(graph, asked);
-  return [...layers.values()].flatMap(({ nodes, there }) =>
-    [...placeInLayer(nodes, there, neighbours)].flatMap(([id, { x, y }]): Operation[] => {
+  const was = new Map<LayerId, GraphNode[]>();
+  for (const node of before?.nodes.values() ?? []) {
+    if (!layers.has(node.parentId)) continue;
+    const found = was.get(node.parentId);
+    if (found) found.push(node);
+    else was.set(node.parentId, [node]);
+  }
+  return [...layers].flatMap(([layer, { nodes, there }]) =>
+    [...placeInLayer(nodes, there, leftBehind(graph, was.get(layer) ?? []), neighbours)].flatMap(([id, { x, y }]): Operation[] => {
       const node = graph.nodes.get(id)!;
       return node.x === x && node.y === y ? [] : [{ op: "updateNode", id, set: { x, y } }];
     }),

@@ -182,4 +182,23 @@ describe("placeNodes", () => {
       expect(cards.filter((other) => other !== card && overlapping(card, other))).toEqual([]);
     }
   });
+
+  it.each([
+    ["removed", { op: "removeNode" as const, id: id(2) }],
+    ["moved into another", { op: "updateNode" as const, id: id(2), set: { parentId: id(1), x: 0, y: 0 } }],
+  ])("keeps off where a node was that is only proposed to be %s", (_, operation) => {
+    // Right of the first is where the second is, and where the new one would go without it.
+    const before = build(addNode(1, { x: 0, y: 0 }), addNode(2, { x: 248, y: 0 }));
+    const proposed = applied(before, [operation, isNew(3)]).graph;
+    const at = applied(proposed, placeNodes(proposed, [id(3)], before)).graph.nodes.get(id(3))!;
+    expect(overlapping(at as Rect, before.nodes.get(id(2)) as Rect)).toBe(false);
+  });
+
+  it("keeps off where a removed node without a position of its own was drawn", () => {
+    const before = build(addNode(1, unplaced));
+    const proposed = applied(before, [{ op: "removeNode", id: id(1) }, isNew(2)]).graph;
+    const at = applied(proposed, placeNodes(proposed, [id(2)], before)).graph.nodes.get(id(2))!;
+    const drawn = place(before, [1])(1);
+    expect(overlapping(at as Rect, { ...before.nodes.get(id(1))!, ...drawn })).toBe(false);
+  });
 });

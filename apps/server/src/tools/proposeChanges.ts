@@ -385,6 +385,7 @@ export function proposeChanges(workspace: Workspace): Tool<z.infer<typeof input>
         const places = placeNodes(
           applied.graph,
           [...made.unplaced].filter((id) => applied.graph.nodes.has(id)),
+          view.base,
         );
         const operations = [...made.operations, ...places];
         const placedGraph = applyBatch(applied.graph, places);
