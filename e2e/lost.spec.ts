@@ -183,6 +183,8 @@ test("a model deleted and restored with nothing unsaved claims no loss", async (
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.getByRole("main").getByRole("link", { name: "Open the trash" }).click();
   await page.getByRole("button", { name: /^Restore/ }).click();
+  // The list of models is read once, as it opens, so is not to be opened before the model is back.
+  await expect(page.getByRole("button", { name: /^Restore/ })).toHaveCount(0);
   await page.getByRole("link", { name: "Strata" }).click();
   await page.getByRole("link", { name: "Home" }).click();
 
@@ -200,6 +202,8 @@ test("a restored model keeps what was lost, without saying it is deleted", async
   await expect(page.getByRole("heading", { name: "This model is in the trash" })).toBeVisible();
   await page.getByRole("main").getByRole("link", { name: "Open the trash" }).click();
   await page.getByRole("button", { name: /^Restore/ }).click();
+  // The list of models is read once, as it opens, so is not to be opened before the model is back.
+  await expect(page.getByRole("button", { name: /^Restore/ })).toHaveCount(0);
   await page.getByRole("link", { name: "Strata" }).click();
   await page.getByRole("link", { name: "Home" }).click();
 
