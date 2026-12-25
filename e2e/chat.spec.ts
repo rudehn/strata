@@ -53,17 +53,17 @@ test("keeps showing while things are selected, and says what a message is about"
   expect(JSON.stringify(language.requests[1]!.body.messages.at(-1))).toContain("Nothing is selected.");
 });
 
-test("says once what goes to whom", async ({ page, seed }) => {
+test("says once what goes to whom", async ({ page, seed, stack }) => {
   const id = await open(page, seed);
   await page.keyboard.press("a");
 
-  await expect(conversation(page)).toContainText(/goes to 127\.0\.0\.1/);
+  await expect(conversation(page)).toContainText(`goes to ${stack.sentTo}`);
   await expect(conversation(page)).toContainText("uses the key's credit");
 
   await page.goto(`/models/${id}`);
   await chatButton(page).click();
   await expect(field(page)).toBeVisible();
-  await expect(conversation(page)).not.toContainText("goes to 127.0.0.1");
+  await expect(conversation(page)).not.toContainText(`goes to ${stack.sentTo}`);
 });
 
 test("says why a message was not sent, and keeps it", async ({ page, seed, problems }) => {
@@ -379,13 +379,13 @@ test("asks again for the settings, when they cannot be had at first", async ({ p
   await expect(chatButton(page)).toBeVisible();
 });
 
-test("says again what goes to whom, when that is someone else", async ({ page, seed }) => {
+test("says again what goes to whom, when that is someone else", async ({ page, seed, stack }) => {
   await page.addInitScript(() => localStorage.setItem("strata.chat.privacy-seen", "another.example"));
   await open(page, seed);
 
   await chatButton(page).click();
 
-  await expect(conversation(page)).toContainText("goes to 127.0.0.1");
+  await expect(conversation(page)).toContainText(`goes to ${stack.sentTo}`);
 });
 
 test("closes by the button that opened it", async ({ page, seed }) => {

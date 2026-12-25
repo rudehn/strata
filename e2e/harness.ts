@@ -28,6 +28,8 @@ export interface Stack {
   stop(): Promise<void>;
   /** What answers in the chat, or undefined where the server was started without a chat. */
   language: Language | undefined;
+  /** Where the app says that what is written goes: the language model's host and port, as the server reaches it. */
+  sentTo: string | undefined;
 }
 
 /** What to run for the server, and with what environment. It runs until it is sent SIGTERM. */
@@ -134,6 +136,7 @@ export async function startStack({ chat = true } = {}): Promise<Stack> {
   const tables = ["models", "nodes", "edges", "changes"];
   return {
     language,
+    sentTo: languageUrl && new URL(languageUrl).host,
     url: `http://localhost:${port}`,
     namedUrl: `http://${TEST_HOST}:${port}`,
     async reset() {

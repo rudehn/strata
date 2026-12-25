@@ -8,6 +8,54 @@ You draw it on a canvas, and it saves as you work.
 
 ![The same model inside the gateway, in the dark theme: its switch and radios, joined to faded stand-ins for what is outside.](docs/images/editor-dark.png)
 
+## Chat
+
+With a language model set up (see [settings](#settings)), the editor has a chat about the model that is open.
+It is off until then, and everything else works without it.
+
+![A made-up home network with the chat open: the assistant has proposed a backup disk inside the server, shown dashed on the canvas, with "Accept" and "Discard" below its answer.](docs/images/chat-light.png)
+
+- Ask a question about the model.
+  Nodes and connections that an answer names are links that go to them.
+- Tell it to add, change, move or remove nodes and connections.
+  What it would do is shown on the canvas as a proposal, and nothing changes until you choose "Accept".
+  Later messages add to the same proposal, and "Discard" drops it.
+- Accepting is one change in the model, recorded as "Assistant", and one undo takes it back.
+  If something the proposal sets or removes has changed since it was made, you are told, and can accept it anyway or ask again.
+- Follow the work: above each answer are the assistant's steps, and its thinking where the language model gives it.
+  "Stop" ends an answer.
+- The assistant is told which layer is open and what is selected, so that "this" and "here" work.
+  The selection can be left out.
+- A conversation belongs to one model and is kept in this browser until "New conversation".
+
+It works on the open model only, and has no web, file or terminal access.
+One message leads to at most 25 rounds of steps, and a proposal holds at most 500 operations.
+The [design](docs/superpowers/specs/2026-12-23-agent-chat-design.md) has the details.
+
+### What is sent to whom
+
+Your browser talks to the Strata server only, and the server talks to the provider you set up.
+The key stays on the server.
+With each message the provider receives:
+
+- the whole conversation so far, with what the assistant read from the model in it: names, types, descriptions and properties,
+- which layer is open and what is selected, by name,
+- what became of its proposals, and the open proposal as far as it reads it.
+
+The chat says where this goes the first time it is opened in a browser.
+The provider does not receive the whole model unless the assistant reads all of it.
+With a language model that runs on your own network, nothing leaves it.
+
+With `anthropic`, what is sent goes to Anthropic.
+The default language model, `claude-opus-5-6`, requires that Anthropic keep requests for 30 days, unless your organization has an arrangement that says otherwise; see [API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention).
+
+**Anyone who can reach Strata can use the chat, and spend on your key.**
+Set a spending limit at the provider before you give it a key.
+For Anthropic, do that under [spend limits](https://platform.claude.com/spending/spend-limits) in the Claude Console, for the organization or for a workspace that only Strata's key is in.
+Strata shows how many tokens a conversation has used, and keeps no budget of its own.
+
+The key and the conversations are never written to the server's log.
+
 ## Layers
 
 Any node can hold other nodes, to any depth: a server holds its disks and a virtual machine, which holds its containers.
@@ -45,18 +93,19 @@ A line bends round a card in its way, or else passes under it with a gap, so tha
 
 ## State of the project
 
-The editor exists, with layers, search and hiding connections by type.
+The editor exists, with layers, search, hiding connections by type and the chat.
+The chat has been tested with a scripted language model only: the [trial](docs/trial.md) with a real one is still to be done.
 A history panel is not built.
 
-Agent access is not built either: there is no MCP server, automatic layout or live updating between windows.
+There is no MCP server for agents outside Strata, no automatic layout and no live updating between windows.
 The REST API that the web app uses is the only programmatic way in.
 
-The [design](docs/superpowers/specs/2026-12-21-strata-design.md) describes all of it, and [layers](docs/superpowers/specs/2026-12-22-layers-design.md) the second version.
+The [design](docs/superpowers/specs/2026-12-21-strata-design.md) describes all of it, [layers](docs/superpowers/specs/2026-12-22-layers-design.md) the second version, and [agent chat](docs/superpowers/specs/2026-12-23-agent-chat-design.md) the chat.
 
 ## Security
 
 **Strata has no login.**
-Anyone who can reach it can read, change and delete every model.
+Anyone who can reach it can read, change and delete every model, and use the chat if there is one, which spends on your key.
 Run it on a private network, such as a VPN, and never expose it to the internet.
 
 The server answers only to the host names in `ALLOWED_HOSTS` and refuses changes sent from other websites.
@@ -78,6 +127,11 @@ services:
     environment:
       DATABASE_URL: postgres://strata:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/strata
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost:8080}
+      # For the chat, which is off while AGENT_PROVIDER is empty. See "Settings".
+      AGENT_PROVIDER: ${AGENT_PROVIDER:-}
+      AGENT_MODEL: ${AGENT_MODEL:-}
+      AGENT_API_KEY: ${AGENT_API_KEY:-}
+      AGENT_BASE_URL: ${AGENT_BASE_URL:-}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -125,8 +179,47 @@ The server reads these from the environment.
 | `DATABASE_URL` | yes | The Postgres connection string. |
 | `ALLOWED_HOSTS` | yes | Every host name people use to reach the server, comma-separated, with the port where the address has one, such as `strata.example:8080,localhost:8080`. |
 | `PORT` | no | The port to listen on, 8080 unless set. |
+| `AGENT_PROVIDER` | no | `anthropic`, or `openai-compatible` for a local or other server. Without it there is no chat. |
+| `AGENT_MODEL` | for `openai-compatible` | The language model's name. For `anthropic` it is `claude-opus-5-6` unless set. |
+| `AGENT_API_KEY` | for `anthropic` | The key. An `openai-compatible` server gets it too, if set. |
+| `AGENT_BASE_URL` | for `openai-compatible` | The server's address, with `http` or `https`. For `anthropic` it is Anthropic's own unless set. |
 
 A request under any other host name is refused, except the health check at `/api/health`.
+The server does not start with a setting that is missing or wrong, and names it.
+
+### Chat with Claude
+
+Add this to `.env` next to `compose.yaml`, and run `docker compose up -d` again:
+
+```sh
+AGENT_PROVIDER=anthropic
+AGENT_API_KEY=your-key
+```
+
+### Chat with a language model of your own
+
+Any server with an OpenAI-compatible API will do, with a language model that can call tools.
+This is for one that listens on port 11434 of the machine that runs Docker:
+
+```sh
+AGENT_PROVIDER=openai-compatible
+AGENT_MODEL=your-model-name
+AGENT_BASE_URL=http://host.docker.internal:11434/v1
+```
+
+Inside the container, `localhost` is the container itself.
+On Linux, `host.docker.internal` is known only with this under the `app` service, and the language model's server has to listen on an address that containers can reach, not on `127.0.0.1` alone:
+
+```yaml
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+```
+
+### Notes for whoever runs it
+
+- A very large conversation, with a request near the limit of 32 MB, can take up to about 1.3 GB of memory for a moment.
+  Mind that if the container has a memory limit.
+- A slow language model that sends nothing for about 300 seconds may be cut off.
 
 ## Keyboard shortcuts
 
@@ -140,6 +233,7 @@ A request under any other host name is refused, except the health check at `/api
 | `M` | Move the selected nodes into another node, or to the top |
 | `⌘D` | Duplicate the selected nodes, with what is inside them |
 | `E` | Edit details of the selection, or of the open node or the model |
+| `A` | Open the chat and ask, where there is a chat |
 | `Enter` | Name the selected node or connection, or open a stand-in |
 | `Space` | Select the node or connection that has the focus |
 | `Tab`, `Shift+Tab` | Move the focus between nodes and connections |
@@ -167,7 +261,8 @@ Everything is in Postgres, in four tables: `models`, `nodes`, `edges` and `chang
 The app keeps nothing on its own disk.
 
 Every edit is recorded in `changes` with what it did and when, which is what undo works from.
-There are no accounts, so every change is recorded as "You".
+There are no accounts, so every change is recorded as "You", except an accepted proposal of the chat, which is recorded as "Assistant".
+Conversations are not in the database: each browser keeps its own, and a backup does not hold them.
 Models in the trash for over 30 days are removed for good, with their history, when the server starts and once a day after that.
 The server brings the database's tables up to date by itself when it starts.
 
@@ -261,4 +356,7 @@ GITHUB_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GITHUB_T
 STRATA_IMAGE=strata:local npm run e2e --workspace @strata/e2e
 ```
 
-The code is in `packages/core` (the model and the operations that change it, used by both sides), `apps/server` (the REST API, which also serves the web app) and `apps/web` (the editor).
+The chat needs a language model in development too: set it in `.env`, as [`.env.example`](.env.example) shows.
+The tests use a scripted one, and need no key.
+
+The code is in `packages/core` (the model and the operations that change it, used by both sides), `packages/agent` (the only part that knows which language model is asked), `apps/server` (the REST API and the chat's tools, which also serves the web app) and `apps/web` (the editor).

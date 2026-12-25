@@ -1,6 +1,7 @@
 # Agent chat: asking about a model, and proposed changes
 
-**Status:** approved by the owner on 2026-12-23.
+**Status:** approved by the owner on 2026-12-23; built on 2026-12-24.
+The [trial](../../trial.md) with a real language model is open.
 It extends the [main design](2026-12-21-strata-design.md) and [layers](2026-12-22-layers-design.md), and wins where they differ.
 It replaces two statements of the main design: that a chat box and a model provider stay outside the app, and that agents write directly without a review step.
 
