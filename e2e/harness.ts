@@ -2,7 +2,9 @@
 // from this checkout, or the container image that STRATA_IMAGE names, run as locked down as it is meant to be.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import pg from "pg";
@@ -114,6 +116,27 @@ async function startServer({ file, args, env }: Command): Promise<() => Promise<
   };
 }
 
+/** Whether an interface of this machine that is up has an address it is still checking nobody else has. */
+async function addressPending(): Promise<boolean> {
+  // Only Linux says, and only there are a container's interfaces the browser's own.
+  const addresses = await readFile("/proc/net/if_inet6", "utf8").catch(() => "");
+  for (const line of addresses.split("\n")) {
+    const [, , , , flags, name] = line.trim().split(/\s+/);
+    // Tentative, and not given up on as taken.
+    if (!name || (Number.parseInt(flags!, 16) & 0x48) !== 0x40) continue;
+    if ((await readFile(`/sys/class/net/${name}/operstate`, "utf8").catch(() => "down")).trim() !== "down") return true;
+  }
+  return false;
+}
+
+/**
+ * Waits until the interfaces that containers bring have their addresses. On Linux one comes a second or two after its
+ * container has started, and Chromium then drops whatever it is loading, with net::ERR_NETWORK_CHANGED.
+ */
+async function networkAtRest(): Promise<void> {
+  while (await addressPending()) await setTimeout(50);
+}
+
 export async function startStack({ chat = true } = {}): Promise<Stack> {
   const network = IMAGE ? await new Network().start() : undefined;
   const postgres = new PostgreSqlContainer("postgres:16.15-alpine");
@@ -132,6 +155,8 @@ export async function startStack({ chat = true } = {}): Promise<Stack> {
       : fromCheckout(serverSettings(container.getConnectionUri(), port, languageUrl)),
   );
   await database.connect();
+  // Every container the run starts is up now, and no page is open yet.
+  await networkAtRest();
   // In an order that satisfies the foreign keys.
   const tables = ["models", "nodes", "edges", "changes"];
   return {
