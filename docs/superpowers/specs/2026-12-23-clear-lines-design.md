@@ -61,7 +61,7 @@ For a line with a card in its way:
 ## Lines that do not come along
 
 - A connection of the open node itself to something outside it is not drawn inside it, as today: it belongs to the layer above.
-- The canvas then says so in a quiet line at its top left: "3 connections of Tailscale itself are not shown here". Pressing it lists them in the panel, each of which can be gone to.
+- The canvas then says so in a quiet line at its top left: "2 connections of Pantry itself are not shown here". Pressing it lists them in the panel, each of which can be gone to.
 - Hidden types are not counted in it.
 
 ## Lines and cards
