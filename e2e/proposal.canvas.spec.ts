@@ -321,6 +321,7 @@ for (const scheme of ["light", "dark"] as const) {
 for (const scheme of ["light", "dark"] as const) {
   test(`is told apart and accessible in the ${scheme} theme`, async ({ page, seed, language }) => {
     await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, seed);
     await propose(page, language);
     await closePanel(page);
