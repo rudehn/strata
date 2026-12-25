@@ -220,6 +220,7 @@ test("opens a layer that only it has, to look at, and leaves it when it is gone"
 
   // Gone with the conversation, it leaves to the nearest container that there is.
   await panel(page).getByRole("button", { name: "New conversation" }).click();
+  await page.getByRole("button", { name: "Start anew" }).click();
   await expect(page).toHaveURL(new RegExp(`/models/${id}$`));
   await expect(page.getByText("“Backup box” is no longer there")).toBeVisible();
   await expect(ghosts(page)).toHaveCount(0);

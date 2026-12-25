@@ -131,6 +131,10 @@ All work on the model that is open. The server sets which one that is, and the l
 - A proposal remembers what it was made against: the value of each field it sets as it was then, and a fingerprint of each thing it removes with everything in and on it. Anyone's change since then counts, also your own.
 - If something it sets or removes has changed since, the card says what, and offers "Accept anyway" or "Ask again".
 - If it no longer fits at all, such as when the node it adds to has gone, it leaves the canvas. The card says why, and offers "Ask again" or "Discard". The reading tools then show the model without it.
+- "Ask again" drops the proposal and sends a message that asks for it once more.
+  The proposal stays if that message cannot be sent, and comes back if its answer breaks off.
+- Accepting that was cut short after the server had saved it, as by a reload, leaves the proposal open although the model has all of it.
+  The card then says so, and offers only "Mark as accepted".
 - It counts as accepted once the server has saved it. If the server refuses it, the chat says that it was not made.
 - If the model cannot be read when "Accept" is chosen, nothing changes and the chat says that the server cannot be reached.
 - Accepting, discarding and undoing are told to the language model with the next message, so that it knows what became of its proposal.

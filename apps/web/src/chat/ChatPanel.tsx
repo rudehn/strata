@@ -1,5 +1,5 @@
 // The chat about the model that is open: the conversation, and the field that messages are written in.
-import { Button } from "@rudehn/ui";
+import { Button, Dialog, DialogClose } from "@rudehn/ui";
 import { ArrowDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
@@ -16,15 +16,17 @@ import { unitsOf } from "./announce.ts";
 import { openChat } from "./chatStore.ts";
 import type { ChatState, NotDone, Said } from "./chatStore.ts";
 import { Composer } from "./Composer.tsx";
-import { brokenText, LIMIT_REACHED, Messages, standing, turnsOf } from "./Messages.tsx";
+import { brokenText, eventText, LIMIT_REACHED, Messages, standing, turnsOf } from "./Messages.tsx";
 import { toldBefore } from "./privacy.ts";
+import { ProposalCard } from "./ProposalCard.tsx";
+import { connectionName } from "./proposalWords.ts";
 import { resolverOf } from "./resolve.ts";
 import "./chat.css";
 
 const NOT_DONE: Record<NotDone, string> = {
   held: "Your message was not sent, because your edits could not be saved yet.",
   lost: "Your message was not sent, because an edit was lost.",
-  elsewhere: "That was not kept or sent, because another tab went on with the conversation.",
+  elsewhere: "That was not done, because another tab had gone on with the conversation.",
   unreachable: "The proposal was not accepted, because the server could not be reached.",
   changed: "The proposal was not accepted, because the model had changed what it sets.",
   broken: "The proposal was not accepted, because it no longer fitted the model.",
@@ -37,11 +39,6 @@ const AT_END = 24;
 
 // What was opened or folded by hand stays so for as long as the chat lives, whether or not it is on screen.
 const folded = new WeakMap<object, ReadonlyMap<string, boolean>>();
-
-const connectionName = (graph: Graph, id: string) => {
-  const edge = graph.edges.get(id)!;
-  return edge.name.trim() || `${nameOf(graph.nodes.get(edge.sourceId))} to ${nameOf(graph.nodes.get(edge.targetId))}`;
-};
 
 /** What is selected, as a message is told it. */
 function chosenOf(graph: Graph, { nodes, edges }: Selection) {
@@ -89,11 +86,17 @@ function Announcer({ messages, status, notDone }: Pick<ChatState, "messages" | "
   const [from, setFrom] = useState({ key, count: units.length });
   if (from.key !== key) setFrom({ key, count: 0 });
   const said = from.key === key ? units.slice(from.count) : [];
+  // What has become of proposals since the conversation was first there to be seen.
+  const events = messages.flatMap((each) => each.events ?? []);
+  const [before, setBefore] = useState(messages.length > 0 ? events.length : null);
+  if (before === null && messages.length > 0) setBefore(events.length);
+  if (before !== null && events.length < before) setBefore(events.length);
   return (
     <div role="log" aria-live="polite" className="sr-only">
       {said.map((unit, at) => (
         <p key={`${key} ${at}`}>{unit}</p>
       ))}
+      {before !== null && events.slice(before).map((event, at) => <p key={`event ${at}`}>{eventText(event)}</p>)}
       {notDone && <p>{NOT_DONE[notDone]}</p>}
     </div>
   );
@@ -195,12 +198,25 @@ export function ChatPanel() {
     (isCoarse() ? list : field).current?.focus({ preventScroll: true });
   }
 
+  /** While it is asked whether the open proposal may go. */
+  const [asking, setAsking] = useState(false);
+  // Where the question was asked from, and after it is agreed to, nowhere.
+  const askedFrom = useRef<HTMLElement | null>(null);
+
   function startAnew(): void {
+    askedFrom.current = null;
+    setAsking(false);
     folded.delete(chat);
     setFolds(new Map());
     chat.getState().startAnew();
     follow();
-    field.current?.focus();
+    keepHere();
+  }
+
+  function wantAnew(): void {
+    if (!proposal) return startAnew();
+    askedFrom.current = document.activeElement as HTMLElement;
+    setAsking(true);
   }
 
   const tokens = tokensOf(messages);
@@ -210,7 +226,7 @@ export function ChatPanel() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm">
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-10 flex-1 flex-col">
         <div
           ref={list}
           onScroll={onScroll}
@@ -252,7 +268,7 @@ export function ChatPanel() {
               follow();
               void chat.getState().goOn();
             }}
-            onStartAnew={startAnew}
+            onStartAnew={wantAnew}
           />
           {tokens && <p className="text-xs text-muted-foreground">{tokens}</p>}
         </div>
@@ -267,8 +283,32 @@ export function ChatPanel() {
           </Button>
         )}
       </div>
-      {/* Where the open proposal's card goes. */}
-      <div data-slot="proposal" className="shrink-0 px-4 empty:hidden" />
+      {/* Gives way before what is under it does, and scrolls as a whole only where even its buttons do not fit. */}
+      <div data-slot="proposal" className="flex min-h-0 flex-col overflow-y-auto px-4 empty:hidden">
+        {proposal ? (
+          <ProposalCard
+            open={proposal}
+            graph={graph}
+            status={status}
+            layer={layer}
+            onAccept={(anyway) => void chat.getState().accept(anyway)}
+            onDiscard={() => chat.getState().discard()}
+            onAskAgain={() => {
+              follow();
+              void chat.getState().askAgain(note());
+            }}
+            onOpenLayer={(to, ids) => commands.goTo(to, { proposed: ids })}
+            onGo={commands.goToThing}
+            onGone={keepHere}
+          />
+        ) : (
+          status === "accepting" && (
+            <p role="status" className="py-2 text-muted-foreground">
+              Saving what you accepted...
+            </p>
+          )
+        )}
+      </div>
       {(notDone || notKept || status === "elsewhere") && (
         <div className="flex shrink-0 flex-col gap-1 border-t border-border px-4 pt-2 text-warning-text">
           {notDone && <p>{NOT_DONE[notDone]}</p>}
@@ -292,13 +332,29 @@ export function ChatPanel() {
         aside={
           // Its words stand under the field's edge.
           status === "idle" && messages.length > 0 && !tooLong ? (
-            <Button variant="ghost" size="sm" className="-ml-3" onClick={startAnew}>
+            <Button variant="ghost" size="sm" className="-ml-3" onClick={wantAnew}>
               New conversation
             </Button>
           ) : null
         }
       />
       <Announcer messages={messages} status={status} notDone={notDone} />
+      <Dialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Start a new conversation?"
+        description="The open proposal goes with this one. Nothing of it has been added to the model."
+        // Once begun, whichever button asked has gone.
+        finalFocus={() => askedFrom.current ?? (isCoarse() ? list.current : field.current)}
+        footer={
+          <>
+            <DialogClose>Cancel</DialogClose>
+            <Button variant="destructive" autoFocus onClick={startAnew}>
+              Start anew
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }

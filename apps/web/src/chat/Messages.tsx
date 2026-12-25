@@ -1,10 +1,11 @@
 // The conversation: what was asked, what led to each answer, the answer, and how it ended.
 import { Button } from "@rudehn/ui";
+import { Check, CircleAlert, Redo2, Undo2, X } from "lucide-react";
 import type { Part } from "@strata/agent/client";
 import { Answer } from "./Answer.tsx";
 import type { Links } from "./Answer.tsx";
 import type { ChatState, Said } from "./chatStore.ts";
-import type { Broken } from "./conversations.ts";
+import type { Aftermath, Broken } from "./conversations.ts";
 import { Work } from "./Work.tsx";
 import type { WorkProps } from "./Work.tsx";
 
@@ -50,6 +51,14 @@ export function brokenText(broken: Broken): string {
       return "The answer failed.";
   }
 }
+
+/** What became of a proposal, as the conversation says it. */
+export function eventText({ what, reason }: Aftermath): string {
+  if (what === "not-made") return reason ? `Not made: ${reason}` : "Not made.";
+  return { accepted: "Accepted", discarded: "Discarded", undone: "Undone", redone: "Redone" }[what];
+}
+
+const EVENT_SIGNS = { accepted: Check, discarded: X, undone: Undo2, redone: Redo2, "not-made": CircleAlert };
 
 export const LIMIT_REACHED = "The assistant reached the limit of 25 rounds of steps.";
 
@@ -129,6 +138,18 @@ export function Messages(props: MessagesProps) {
                 )}
               </div>
             )}
+            {[...(asked.events ?? []), ...(answer?.events ?? [])].map((event, nth) => {
+              const Sign = EVENT_SIGNS[event.what];
+              return (
+                <p
+                  key={nth}
+                  className={`flex gap-1.5 text-xs ${event.what === "not-made" ? "text-warning-text" : "text-muted-foreground"}`}
+                >
+                  <Sign aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+                  <span className="min-w-0 wrap-anywhere">{eventText(event)}</span>
+                </p>
+              );
+            })}
           </li>
         );
       })}
