@@ -7,6 +7,32 @@ import { at, card, CARDS, empty, ids, movedByArrow, open, SMALL, view } from "./
 type Point = { x: number; y: number };
 type Canvas = { x: number; y: number; width: number; height: number };
 
+/**
+ * The box as it is drawn at the moment it is let go: its corners in the model, and its lower right one on the screen.
+ * The view goes on under a pointer held at the edge, so where the box ends cannot be read beforehand.
+ */
+async function boxLetGo(page: Page): Promise<() => Promise<{ from: Point; to: Point; corner: Point }>> {
+  const box = await page.evaluateHandle(() => {
+    const none = () => ({ x: NaN, y: NaN });
+    const taken = { from: none(), to: none(), corner: none() };
+    // Ahead of the app's own handler, which takes the box away.
+    window.addEventListener(
+      "pointerup",
+      () => {
+        const drawn = document.querySelector(".react-flow__selection")!.getBoundingClientRect();
+        const canvas = document.querySelector(".react-flow")!.getBoundingClientRect();
+        const { a: zoom, e, f } = new DOMMatrix(getComputedStyle(document.querySelector(".react-flow__viewport")!).transform);
+        const inModel = (x: number, y: number) => ({ x: (x - canvas.x - e) / zoom, y: (y - canvas.y - f) / zoom });
+        const corner = { x: drawn.right, y: drawn.bottom };
+        Object.assign(taken, { from: inModel(drawn.left, drawn.top), to: inModel(corner.x, corner.y), corner });
+      },
+      { capture: true, once: true },
+    );
+    return taken;
+  });
+  return () => box.jsonValue();
+}
+
 /** Moves the pointer there, and holds it until `far` says that the view has gone far enough under it. */
 async function hold(page: Page, at: Point, far: (now: { x: number; y: number }) => boolean): Promise<void> {
   await page.mouse.move(at.x, at.y, { steps: 8 });
@@ -78,13 +104,19 @@ for (const { what, keys, chosen, gesture } of GESTURES) {
       await page.mouse.down();
       const end = await gesture(page, canvas);
       await page.mouse.move(end.x, end.y, { steps: 8 });
-      const ended = await flowAt(end);
+      const letGo = await boxLetGo(page);
       await page.mouse.up();
       for (const key of keys) await page.keyboard.up(key);
 
+      // It reaches from where it was begun, wherever the view has gone, to the pointer.
+      const { from, to, corner: held } = await letGo();
+      expect(from.x).toBeCloseTo(started.x, 0);
+      expect(from.y).toBeCloseTo(started.y, 0);
+      expect(held.x).toBeCloseTo(end.x, 0);
+      expect(held.y).toBeCloseTo(end.y, 0);
       const inBox = ids.slice(0, count).filter((_, i) => {
         const { x, y } = at(i);
-        return x >= started.x && y >= started.y && x + 184 <= ended.x && y + 64 <= ended.y;
+        return x >= from.x && y >= from.y && x + 184 <= to.x && y + 64 <= to.y;
       });
       expect(inBox.length).toBeGreaterThan(1);
       expect(await movedByArrow(page, seed, id)).toEqual(inBox);
