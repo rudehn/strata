@@ -4,10 +4,10 @@ import type { Operation } from "@strata/core";
 import { devices } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { finger } from "./finger.ts";
-import { expect, expectAccessible, test, zoomToFit } from "./fixtures.ts";
+import { atRest, expect, expectAccessible, test, zoomToFit } from "./fixtures.ts";
 import type { Language } from "./language.ts";
 import type { Seeding } from "./rack.ts";
-import { ask, conversation, field, panel } from "./chatting.ts";
+import { ask, chatButton, conversation, field, panel } from "./chatting.ts";
 
 const [RACK, DISK, ROUTER, PRINTER, LAMP, SCANNER] = Array.from({ length: 6 }, () => randomUUID());
 const [FEEDS, SERVES, SCANS] = Array.from({ length: 3 }, () => randomUUID());
@@ -76,6 +76,28 @@ async function closePanel(page: Page): Promise<void> {
 }
 
 const BACKUP = "Backup box, server, 3 inside, proposed to be added";
+
+test("puts what would replace a node beside it, not over it", async ({ page, seed, language }) => {
+  await open(page, seed);
+  await propose(page, language, [
+    { do: "remove_node", node: PRINTER },
+    { do: "remove_node", node: SCANNER },
+    { do: "add_node", as: "new:shelf", inside: null, name: "New shelf" },
+  ]);
+  const shelf = group(page, "New shelf, proposed to be added");
+  await expect(shelf).toBeVisible();
+  await closePanel(page);
+  await zoomToFit(page);
+  await atRest(page);
+  const is = (await shelf.boundingBox())!;
+  for (const gone of [PRINTER!, SCANNER!]) {
+    const was = (await card(page, gone).boundingBox())!;
+    const apart = is.x >= was.x + was.width || was.x >= is.x + is.width || is.y >= was.y + was.height || was.y >= is.y + is.height;
+    expect(apart, "covers what it would replace").toBe(true);
+  }
+  await expect(shelf).toBeInViewport({ ratio: 0.99 });
+  await page.screenshot({ path: "/tmp/strata-accept/replaced-light.png" });
+});
 
 test("draws each kind of change over the model, without the view moving", async ({ page, seed, language }) => {
   const id = await open(page, seed);
@@ -213,7 +235,7 @@ test("opens a layer that only it has, to look at, and leaves it when it is gone"
 
   // Asked from here, the assistant is told that this is what is open.
   language.says([{ text: "Here it is." }]);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await chatButton(page).click();
   await ask(page, "What is in here?");
   await expect(conversation(page)).toContainText("Here it is.");
   expect(JSON.stringify(language.requests.at(-1)!.body.messages.at(-1))).toContain("Backup box");
@@ -461,7 +483,7 @@ test.describe("on a phone", () => {
       [{ call: "propose_changes", input: { changes: [{ do: "add_node", as: "new:tray", inside: ROUTER, name: "Tray", x: 0, y: 0 }] } }],
       [{ text: "Proposed." }],
     );
-    await page.getByRole("button", { name: "Chat", exact: true }).tap();
+    await chatButton(page).tap();
     await ask(page, "Add a tray.");
     await expect(conversation(page)).toContainText("Proposed.");
     await panel(page).getByRole("button", { name: "Close" }).tap();
@@ -479,7 +501,7 @@ test.describe("on a phone", () => {
       await page.emulateMedia({ colorScheme: scheme });
       await open(page, seed);
       language.says([{ call: "propose_changes", input: { changes: CHANGES } }], [{ text: "Proposed." }]);
-      await page.getByRole("button", { name: "Chat", exact: true }).tap();
+      await chatButton(page).tap();
       await ask(page, "Set up a backup.");
       await expect(conversation(page)).toContainText("Proposed.");
       await panel(page).getByRole("button", { name: "Close" }).tap();

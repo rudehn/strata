@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { atRest, expect, expectAccessible, test } from "./fixtures.ts";
 import { gate } from "./language.ts";
 import type { Language, Piece } from "./language.ts";
-import { ask, card, conversation, DISK, field, open, panel, RACK, ROUTER, short } from "./chatting.ts";
+import { ask, chatButton, card, conversation, DISK, field, open, panel, RACK, ROUTER, short } from "./chatting.ts";
 
 // The panel is an aside beside the page's main part, as before.
 const RULES = ["region"];
@@ -275,9 +275,9 @@ test("can be finished after a reload in the middle of accepting it", async ({ pa
 
   await page.unroute("**/changes");
   await page.reload();
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await chatButton(page).click();
 
-  await expect(proposalCard(page)).toContainText("The model already has all of this, so there is nothing left to add.");
+  await expect(proposalCard(page)).toContainText("The model already has all of this, so there is nothing left to do.");
   await expect(button(page, "Discard")).toHaveCount(0);
   await button(page, "Mark as accepted").click();
 
@@ -462,6 +462,8 @@ function walksTheStates(scheme: "light" | "dark", prefix: string): void {
   await panel(page).getByRole("button", { name: "New conversation" }).click();
   const dialog = page.getByRole("dialog").or(page.getByRole("alertdialog"));
   await expect(dialog.getByRole("button", { name: "Start anew" })).toBeVisible();
+  // Visible, as tests count it, from the start of its fade.
+  await expect(dialog).toHaveCSS("opacity", "1");
   await picture(page, `${prefix}ask-anew-${scheme}`);
   await expectAccessible(page, RULES);
   await dialog.getByRole("button", { name: "Start anew" }).click();
@@ -504,8 +506,13 @@ function walksTheStates(scheme: "light" | "dark", prefix: string): void {
   await expect.poll(async () => (await seed.read(id)).nodes.length).toBeGreaterThan(before);
   await page.unroute("**/changes");
   await page.reload();
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  await chatButton(page).click();
   await shot("made", /already has all of this/);
+  // The question before a new conversation does not say that nothing of it is in the model.
+  await panel(page).getByRole("button", { name: "New conversation" }).click();
+  await expect(dialog).toContainText("The model already has all of it.");
+  await expect(dialog).not.toContainText("Nothing of it");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
   });
 }
 
@@ -525,7 +532,7 @@ test.describe("on a phone", () => {
       await page.emulateMedia({ colorScheme: scheme });
       const id = await open(page, seed);
       language.says([calls(BACKUP)], [{ text: "I put a backup disk in Rack." }]);
-      await page.getByRole("button", { name: "Chat", exact: true }).tap();
+      await chatButton(page).tap();
       await ask(page, "Add a backup disk.");
       await expect(button(page, "Accept")).toBeVisible();
       await expect(conversation(page)).toContainText("I put a backup disk in Rack.");
@@ -549,3 +556,64 @@ test.describe("on a phone", () => {
     });
   }
 });
+
+test.describe("on a phone of 390 by 844", () => {
+  const { userAgent, deviceScaleFactor } = devices["Pixel 7"];
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent, deviceScaleFactor });
+
+  test("shows what accepting anyway would do before it is pressed", async ({ page, seed, language }) => {
+    const id = await open(page, seed);
+    await chatButton(page).tap();
+    // Much has changed, so that the list of it alone is longer than the card has room for.
+    const added = Array.from({ length: 6 }, (_, at) => ({ do: "add_node", as: `new:${at}`, inside: null, name: `Spare ${at}` }));
+    await propose(page, language, [
+      { do: "change_node", node: short(ROUTER), name: "Gateway", description: "At the door." },
+      { do: "remove_node", node: short(RACK) },
+      ...added,
+    ]);
+    await seed.change(id, [
+      { op: "updateNode", id: ROUTER, set: { name: "Modem" } },
+      { op: "updateNode", id: DISK, set: { name: "Old disk" } },
+    ]);
+    await button(page, "Accept").tap();
+    await expect(button(page, "Accept anyway")).toBeVisible();
+
+    for (const seen of [
+      proposalCard(page).getByText("Changed in the model since this was proposed:"),
+      proposalCard(page).getByText("Accepting it anyway would do this:"),
+      button(page, /^At the top:/),
+      proposalCard(page).getByText(/would be removed in all/),
+      button(page, "Accept anyway"),
+    ]) {
+      await expect(seen).toBeInViewport({ ratio: 0.99 });
+    }
+    await picture(page, "phone-anyway-light");
+    // The card says it, so it is not said again under it, where there is no room to.
+    const again = panel(page).locator("p", { hasText: "The proposal was not accepted, because the model had changed" });
+    expect((await again.first().locator("..").boundingBox())!.height).toBeLessThanOrEqual(1);
+    await expect(panel(page).getByRole("button", { name: "New conversation" })).toBeInViewport({ ratio: 0.99 });
+    await picture(page, "phone-anyway-light");
+    await expectAccessible(page, RULES);
+  });
+});
+
+test("says on the chat's button that a proposal is waiting, with the chat closed", async ({ page, seed, language }) => {
+  await open(page, seed);
+  await expect(chatButton(page)).toHaveAccessibleName("Chat");
+  await propose(page, language);
+  await panel(page).getByRole("button", { name: "Close" }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(chatButton(page)).toHaveAccessibleName("Chat, a proposal is waiting");
+  // A mark that is seen, and not a change of color.
+  await expect(chatButton(page).locator("[data-waiting]")).toBeVisible();
+  await picture(page, "waiting-mark-light");
+  await expectAccessible(page, RULES);
+
+  await page.reload();
+  await expect(chatButton(page)).toHaveAccessibleName("Chat, a proposal is waiting");
+  await chatButton(page).click();
+  await button(page, "Discard").click();
+  await expect(chatButton(page)).toHaveAccessibleName("Chat");
+  await expect(chatButton(page).locator("[data-waiting]")).toHaveCount(0);
+});
+

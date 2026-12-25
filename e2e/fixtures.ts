@@ -99,14 +99,16 @@ export async function zoomToFit(page: Page): Promise<void> {
 
 /** Waits for whatever is fading or sliding in to be there. What goes on for good, as a spinner does, is left to. */
 export async function atRest(page: Page): Promise<void> {
-  await page.evaluate(() =>
-    Promise.allSettled(
+  await page.evaluate(async () => {
+    // What has just appeared starts to fade a frame or two later.
+    for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
+    await Promise.allSettled(
       document
         .getAnimations()
         .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
         .map((animation) => animation.finished),
-    ),
-  );
+    );
+  });
 }
 
 /** @param off Rules that do not fit what is on screen. */

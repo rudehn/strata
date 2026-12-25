@@ -11,6 +11,7 @@ import { useChatSettings } from "../editor/chatSettings.ts";
 import { graphFor } from "../editor/layer.ts";
 import { proposedOf } from "../editor/proposals.ts";
 import type { Selection } from "../editor/store.ts";
+import { isMade } from "@strata/core";
 import type { Graph } from "@strata/core";
 import { unitsOf } from "./announce.ts";
 import { openChat } from "./chatStore.ts";
@@ -131,6 +132,7 @@ export function ChatPanel() {
 
   const chosen = leftOut ? [] : chosenOf(graph, selection);
   const busy = status === "sending" || status === "answering";
+  const saidByCard = notDone === "changed" && proposal !== null;
 
   function note() {
     // The layer may be one that only the proposal has.
@@ -263,7 +265,12 @@ export function ChatPanel() {
         )}
       </div>
       {(notDone || notKept || status === "elsewhere") && (
-        <div className="flex shrink-0 flex-col gap-1 border-t border-border px-4 pt-2 text-warning-text">
+        <div
+          className={`flex shrink-0 flex-col gap-1 border-t border-border px-4 pt-2 text-warning-text ${
+            // The card says it, and a phone's sheet has no room to say it twice.
+            saidByCard && !notKept && status !== "elsewhere" ? "max-sm:sr-only" : ""
+          }`}
+        >
           {notDone && <p>{NOT_DONE[notDone]}</p>}
           {status === "elsewhere" && <p>Another tab is busy with this conversation.</p>}
           {notKept && <p>This conversation could not be kept in this browser, and will not survive a reload.</p>}
@@ -296,7 +303,11 @@ export function ChatPanel() {
         open={asking}
         onOpenChange={setAsking}
         title="Start a new conversation?"
-        description="The open proposal goes with this one. Nothing of it has been added to the model."
+        description={`The open proposal goes with this one. ${
+          proposal && isMade(graph, proposal.proposal)
+            ? "The model already has all of it."
+            : "Nothing of it has been added to the model."
+        }`}
         // Once begun, whichever button asked has gone.
         finalFocus={() => askedFrom.current ?? (isCoarse() ? list.current : field.current)}
         footer={

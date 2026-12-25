@@ -93,9 +93,9 @@ describe("what has changed since a proposal was made", () => {
   });
 
   it("says of what would go that it, or something in or on it, is not as it was", () => {
-    expect(since([remove(1)], [addNode(4, { parentId: id(1) })])).toEqual(["Rack, to be removed, or something in or on it"]);
+    expect(since([remove(1)], [addNode(4, { parentId: id(1) })])).toEqual(["Rack, which would be removed: it or something in it has changed"]);
     expect(since([{ op: "removeEdge", id: id(11) }], [{ op: "updateEdge", id: id(11), set: { name: "copies" } }])).toEqual([
-      "copies, to be removed",
+      "copies, which would be removed: it has changed",
     ]);
   });
 

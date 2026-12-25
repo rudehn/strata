@@ -3,7 +3,8 @@
 // the model until it is accepted.
 import { AnswerFailed, readAnswer, restore, userMessage } from "@strata/agent/client";
 import type { Message } from "@strata/agent/client";
-import { isMade, standingOf } from "@strata/core";
+import { isMade, sameStakes, standingOf } from "@strata/core";
+import type { Graph } from "@strata/core";
 import type { ChatNote, ProposalUpdate } from "@strata/core";
 import { createStore } from "zustand/vanilla";
 import type { StoreApi } from "zustand/vanilla";
@@ -50,7 +51,11 @@ export interface ChatState {
   goOn(): Promise<void>;
   /** Drops the open proposal and asks for it once more. It stays when the message does not go. */
   askAgain(note: Omit<ChatNote, "news">): Promise<void>;
-  accept(anyway?: boolean): Promise<void>;
+  /**
+   * @param anyway The model as it was shown, to accept although it had changed. It does so only while what the
+   * proposal overwrites and removes is still as it was there.
+   */
+  accept(anyway?: Graph): Promise<void>;
   discard(): void;
   startAnew(): void;
 }
@@ -518,7 +523,7 @@ export function createChat(modelId: string, editor: EditorStore) {
       if (open) await send("Propose that again, for the model as it is now.", note, false, open);
     },
 
-    async accept(anyway = false) {
+    async accept(anyway) {
       const seen = conversation.proposal;
       if (store.getState().status !== "idle" || !seen) return;
       store.setState({ notDone: null });
@@ -537,7 +542,9 @@ export function createChat(modelId: string, editor: EditorStore) {
         }
         const standing = standingOf(current.getState().graph, open.proposal);
         if (standing.state === "broken") return refuse("broken");
-        if (standing.state === "changed" && !anyway) return refuse("changed");
+        // Anyway is for what was shown, and no more.
+        const agreed = anyway && sameStakes(anyway, current.getState().graph, open.proposal);
+        if (standing.state === "changed" && !agreed) return refuse("changed");
         const refusal = await new Promise<Error | { message: string } | null>((done) => {
           const error = current.getState().edit("Accept proposal", standing.operations, undefined, {
             author: "Assistant",

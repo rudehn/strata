@@ -361,6 +361,26 @@ export function standingOf(graph: Graph, { operations, baseline }: Proposal): St
   return changes.length === 0 ? { state: "fits", ...accepted } : { state: "changed", ...accepted, changes };
 }
 
+/**
+ * Whether accepting would overwrite and remove the same in `fresh` as in `shown`, so that what someone agreed to for
+ * the one holds for the other.
+ */
+export function sameStakes(shown: Graph, fresh: Graph, { operations, baseline }: Proposal): boolean {
+  const fields = Object.keys(baseline.fields).every((key) => {
+    const { kind, id, field } = parts(key);
+    return sameValue(valueIn(shown, kind, id, field), valueIn(fresh, kind, id, field));
+  });
+  const marks = (graph: Graph) => {
+    const there = Object.keys(baseline.removed).filter((key) => {
+      const { kind, id } = parts(key);
+      return kind !== "model" && recordIn(graph, kind, id) !== undefined;
+    });
+    return marksOf(graph, operations, there);
+  };
+  const [before, now] = [marks(shown), marks(fresh)];
+  return fields && before.size === now.size && [...before].every(([key, mark]) => now.get(key) === mark);
+}
+
 /** Whether what one operation would do is already so. */
 function holds(graph: Graph, operation: Operation): boolean {
   // A record is as it would be added when every field and property of it is.

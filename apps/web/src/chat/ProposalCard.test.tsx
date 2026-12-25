@@ -66,7 +66,7 @@ describe("the card of a proposal", () => {
     await userEvent.click(button("Show"));
     expect(calls.onOpenLayer).toHaveBeenLastCalledWith(null, [id(3)]);
     await userEvent.click(button("Accept"));
-    expect(calls.onAccept).toHaveBeenLastCalledWith(false);
+    expect(calls.onAccept).toHaveBeenLastCalledWith();
     await userEvent.click(button("Discard"));
     expect(calls.onDiscard).toHaveBeenCalledOnce();
     absent("Ask again");
@@ -123,13 +123,14 @@ describe("the card of a proposal", () => {
 
   it("lists what has changed since, and offers to accept anyway or ask again", async () => {
     const open = proposed(rename(2, "Vault"));
-    const calls = show({ open, graph: changed(shop, [rename(2, "Tape")]) });
+    const graph = changed(shop, [rename(2, "Tape")]);
+    const calls = show({ open, graph });
 
     expect(card()).toHaveTextContent("Changed in the model since this was proposed:");
     await userEvent.click(button("Tape: name"));
     expect(calls.onGo).toHaveBeenCalledWith("node", id(2));
     await userEvent.click(button("Accept anyway"));
-    expect(calls.onAccept).toHaveBeenLastCalledWith(true);
+    expect(calls.onAccept).toHaveBeenLastCalledWith(graph);
     await userEvent.click(button("Ask again"));
     expect(calls.onAskAgain).toHaveBeenCalledOnce();
     button("Discard");
@@ -161,7 +162,7 @@ describe("the card of a proposal", () => {
     const open = proposed(addNode(3));
     const calls = show({ open, graph: changed(shop, [addNode(3)]) });
 
-    expect(card()).toHaveTextContent("The model already has all of this, so there is nothing left to add.");
+    expect(card()).toHaveTextContent("The model already has all of this, so there is nothing left to do.");
     await userEvent.click(button("Mark as accepted"));
 
     expect(calls.onAccept).toHaveBeenCalled();

@@ -19,7 +19,8 @@ export interface ProposalCardProps {
   status: ChatState["status"];
   /** The layer on screen, which "Show" stays in where the proposal touches it. */
   layer?: LayerId;
-  onAccept: (anyway: boolean) => void;
+  /** With the model as it is shown here, where it is accepted although that has changed since. */
+  onAccept: (anyway?: Graph) => void;
   onDiscard: () => void;
   onAskAgain: () => void;
   onOpenLayer: (layer: LayerId, ids: string[]) => void;
@@ -72,16 +73,16 @@ function Row({ children, onClick }: { children: ReactNode; onClick: () => void }
 }
 
 /** A list of which the first few are shown until the rest are asked for. */
-function Few<T>({ all, row }: { all: readonly T[]; row: (each: T) => ReactNode }) {
+function Few<T>({ all, row, first = AT_ONCE }: { all: readonly T[]; row: (each: T) => ReactNode; first?: number }) {
   const [whole, setWhole] = useState(false);
   // One more would take the room of the button that asks for it.
-  const short = !whole && all.length > AT_ONCE + 1;
+  const short = !whole && all.length > first + 1;
   return (
     <div>
-      <ul>{(short ? all.slice(0, AT_ONCE) : all).map(row)}</ul>
-      {all.length > AT_ONCE + 1 && (
+      <ul>{(short ? all.slice(0, first) : all).map(row)}</ul>
+      {all.length > first + 1 && (
         <Button variant="ghost" size="sm" className="-mx-2 px-2 text-muted-foreground" aria-expanded={whole} onClick={() => setWhole(!whole)}>
-          {whole ? "Show fewer" : `and ${all.length - AT_ONCE} more`}
+          {whole ? "Show fewer" : `and ${all.length - first} more`}
         </Button>
       )}
     </div>
@@ -116,7 +117,8 @@ export function ProposalCard(props: ProposalCardProps) {
   const standing = useMemo(() => standingOf(graph, proposal), [graph, proposal]);
   const state = made ? "made" : standing.state;
   const summary = useMemo(
-    () => (made || standing.state === "broken" ? undefined : summaryOf(graph, standing.graph)),
+    // Whoever accepts over a change is told all that would go, however few lines there are.
+    () => (made || standing.state === "broken" ? undefined : summaryOf(graph, standing.graph, standing.state === "changed")),
     [graph, made, standing],
   );
   const changes = !made && standing.state === "changed" ? changedOf(graph, standing.changes) : [];
@@ -134,6 +136,7 @@ export function ProposalCard(props: ProposalCardProps) {
       tabIndex={-1}
       onFocus={onFocus}
       aria-labelledby={title}
+      data-proposal={state}
       className="my-2 flex min-h-0 flex-col gap-2 *:shrink-0 rounded-lg border border-border bg-card p-3 text-card-foreground max-sm:my-1 max-sm:gap-1.5 max-sm:p-2 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
     >
       <div className="flex min-h-(--control-height-compact) items-center gap-2">
@@ -152,15 +155,15 @@ export function ProposalCard(props: ProposalCardProps) {
         tabIndex={over ? 0 : undefined}
         role={over ? "group" : undefined}
         aria-label={over ? "What is proposed" : undefined}
-        // Its edges are drawn when there is more than shows.
-        className={`flex max-h-[40dvh] min-h-12 shrink! flex-col gap-2 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${
+        // Its edges are drawn when there is more than shows. As wide as the rows, which else lose their sides.
+        className={`-mx-2 px-2 flex max-h-[40dvh] min-h-12 shrink! flex-col gap-2 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${
           over ? "border-y border-border" : ""
         }`}
       >
         {unfinished && (
           <p className="text-muted-foreground">The answer broke off before the proposal was finished.</p>
         )}
-        {state === "made" && <p>The model already has all of this, so there is nothing left to add.</p>}
+        {state === "made" && <p>The model already has all of this, so there is nothing left to do.</p>}
         {standing.state === "broken" && state !== "made" && (
           <p role="status" className="text-warning-text">
             It no longer fits the model, so it is not drawn. {standing.reason}
@@ -171,6 +174,8 @@ export function ProposalCard(props: ProposalCardProps) {
             <p className="text-warning-text">Changed in the model since this was proposed:</p>
             <Few
               all={changes}
+              // Few, so that what accepting would do starts in sight under them.
+              first={2}
               row={({ kind, id, text }) =>
                 kind === "model" ? (
                   <li key="model" className="py-1 wrap-anywhere">
@@ -217,17 +222,17 @@ export function ProposalCard(props: ProposalCardProps) {
         }`}
       >
         {state === "fits" && (
-          <Button key="accept" variant="primary" size="sm" aria-disabled={waits} onClick={pressed(() => onAccept(false))}>
+          <Button key="accept" variant="primary" size="sm" aria-disabled={waits} onClick={pressed(() => onAccept())}>
             Accept
           </Button>
         )}
         {state === "changed" && (
-          <Button key="anyway" variant="primary" size="sm" aria-disabled={waits} onClick={pressed(() => onAccept(true))}>
+          <Button key="anyway" variant="primary" size="sm" aria-disabled={waits} onClick={pressed(() => onAccept(graph))}>
             Accept anyway
           </Button>
         )}
         {state === "made" && (
-          <Button key="made" variant="primary" size="sm" aria-disabled={waits} onClick={pressed(() => onAccept(false))}>
+          <Button key="made" variant="primary" size="sm" aria-disabled={waits} onClick={pressed(() => onAccept())}>
             Mark as accepted
           </Button>
         )}

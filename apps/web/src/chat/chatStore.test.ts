@@ -1,3 +1,4 @@
+import type { Operation } from "@strata/core";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.ts";
 import { addNode, id, rename, seed, server } from "../editor/storeTesting.ts";
@@ -535,9 +536,70 @@ describe("accepting", () => {
     expect(tab.state.proposal).not.toBeNull();
     expect(tab.last?.events).toBeUndefined();
 
-    await tab.state.accept(true);
+    await tab.state.accept(tab.editor.state.graph);
     expect(server.graph.nodes.get(id(1))!.name).toBe("Vault");
     expect(tab.state.proposal).toBeNull();
+  });
+
+  const elsewhere = (batch: number, operation: Operation) =>
+    server.change({ batchId: id(batch), sessionId: id(999), summary: "Elsewhere", operations: [operation] });
+
+  it("asks again when more would be removed than was shown, also anyway", async () => {
+    seed(addNode(1), addNode(2, { parentId: id(1) }));
+    const { tab } = await proposed([{ op: "removeNode", id: id(1) }]);
+    elsewhere(500, addNode(3, { parentId: id(1) }));
+
+    await tab.state.accept();
+    expect(tab.state.notDone).toBe("changed");
+    const shown = tab.editor.state.graph;
+    elsewhere(501, addNode(4, { parentId: id(1) }));
+    await tab.state.accept(shown);
+
+    expect(server.graph.nodes.size).toBe(4);
+    expect(tab.state).toMatchObject({ status: "idle", notDone: "changed" });
+    expect(tab.state.proposal).not.toBeNull();
+    expect(tab.editor.state.graph.nodes.size).toBe(4);
+
+    await tab.state.accept(tab.editor.state.graph);
+    expect(server.graph.nodes.size).toBe(0);
+  });
+
+  it("asks again when something else it sets has been written over since it was shown, also anyway", async () => {
+    seed(addNode(1));
+    const { tab } = await proposed([{ op: "updateNode", id: id(1), set: { name: "Vault", description: "Ours" } }]);
+    elsewhere(500, rename(1, "Modem"));
+
+    await tab.state.accept();
+    const shown = tab.editor.state.graph;
+    elsewhere(501, { op: "updateNode", id: id(1), set: { description: "Theirs" } });
+    await tab.state.accept(shown);
+
+    expect(server.graph.nodes.get(id(1))).toMatchObject({ name: "Modem", description: "Theirs" });
+    expect(tab.state).toMatchObject({ status: "idle", notDone: "changed" });
+  });
+
+  it("accepts anyway although something it leaves alone has changed since it was shown", async () => {
+    seed(addNode(1), addNode(2));
+    const { tab } = await proposed([rename(1, "Vault")]);
+    elsewhere(500, rename(1, "Modem"));
+    await tab.state.accept();
+    const shown = tab.editor.state.graph;
+    elsewhere(501, rename(2, "Other"));
+
+    await tab.state.accept(shown);
+
+    expect(server.graph.nodes.get(id(1))!.name).toBe("Vault");
+  });
+
+  it("asks before removing more than the proposal was made against, without anyway", async () => {
+    seed(addNode(1));
+    const { tab } = await proposed([{ op: "removeNode", id: id(1) }]);
+    elsewhere(500, addNode(2, { parentId: id(1) }));
+
+    await tab.state.accept();
+
+    expect(server.graph.nodes.size).toBe(2);
+    expect(tab.state.notDone).toBe("changed");
   });
 
   it("does nothing for a proposal that no longer fits, not even anyway", async () => {
@@ -545,7 +607,7 @@ describe("accepting", () => {
     const { tab } = await proposed([rename(1, "Vault")]);
     server.change({ batchId: id(500), sessionId: id(999), summary: "Elsewhere", operations: [{ op: "removeNode", id: id(1) }] });
 
-    await tab.state.accept(true);
+    await tab.state.accept(tab.editor.state.graph);
 
     expect(server.log).toHaveLength(2);
     expect(tab.state).toMatchObject({ status: "idle", proposal: { unfinished: false } });

@@ -15,7 +15,7 @@ export interface Summary {
   layers: LayerLineOf[];
   /** Set where the model's own name or description would change, which are in no layer. */
   model?: string;
-  /** All that would go, where the lines have it in more than one place. */
+  /** All that would go, where the lines have it in more than one place, or where it is asked for. */
   goes?: string;
 }
 
@@ -73,7 +73,8 @@ function ofTheModel(graph: Graph, proposed: Graph): string | undefined {
   return described ? "The model: description changed" : undefined;
 }
 
-export function summaryOf(graph: Graph, proposed: Graph): Summary {
+/** @param total Whether to say all that would go even where one line has it. */
+export function summaryOf(graph: Graph, proposed: Graph, total = false): Summary {
   const summary = proposalSummary(graph, proposed);
   const touched = touchedIn(graph, proposed);
   // The top first, and then by name, so that the lines keep their places while the proposal is added to.
@@ -86,13 +87,13 @@ export function summaryOf(graph: Graph, proposed: Graph): Summary {
       ids: [...(touched.get(each.layer) ?? [])],
     }));
   const gone = summary.filter(({ nodes, edges }) => nodes.removed + edges.removed > 0);
-  const total = (of: "nodes" | "edges") => gone.reduce((sum, each) => sum + each[of].removed, 0);
+  const all = (of: "nodes" | "edges") => gone.reduce((sum, each) => sum + each[of].removed, 0);
   return {
     layers,
     model: ofTheModel(graph, proposed),
     goes:
-      gone.length > 1
-        ? `${things(total("nodes"), total("edges"))} would be removed in all, with everything inside.`
+      gone.length > (total ? 0 : 1)
+        ? `${things(all("nodes"), all("edges"))} would be removed in all, with everything inside.`
         : undefined,
   };
 }
@@ -142,6 +143,7 @@ export function changedOf(graph: Graph, changes: readonly Change[]): ChangeLine[
     if (kind === "model") return { kind, id, text: `The model: ${listed([...words])}` };
     const name = kind === "node" ? nameOf(graph.nodes.get(id)) : connectionName(graph, id);
     if (!removed) return { kind, id, text: `${name}: ${listed([...words])}` };
-    return { kind, id, text: `${name}, to be removed${kind === "node" ? ", or something in or on it" : ""}` };
+    const what = kind === "node" ? "it or something in it" : "it";
+    return { kind, id, text: `${name}, which would be removed: ${what} has changed` };
   });
 }

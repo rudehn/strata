@@ -827,7 +827,12 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
           "[&>div:first-child>div]:top-4 pointer-coarse:[&>div:first-child>div]:top-2.5 [&>div:first-child>div]:right-4 [&>div:first-child>h2]:sr-only",
           "[&>[data-slot=side-panel-body]]:p-0",
           chatting
-            ? "max-sm:h-[60dvh] max-sm:max-h-[60dvh] [&>[data-slot=side-panel-body]]:flex [&>[data-slot=side-panel-body]]:flex-col [&>[data-slot=side-panel-body]]:overflow-hidden"
+            ? cn(
+                "max-sm:h-[60dvh] max-sm:max-h-[60dvh] [&>[data-slot=side-panel-body]]:flex [&>[data-slot=side-panel-body]]:flex-col [&>[data-slot=side-panel-body]]:overflow-hidden",
+                // Taller while what was proposed has been changed under it, as then there is more to read before
+                // accepting. Not otherwise, as the canvas shows what is proposed.
+                "max-sm:has-data-[proposal=changed]:h-[75dvh] max-sm:has-data-[proposal=changed]:max-h-[75dvh]",
+              )
             : "max-sm:max-h-[45dvh]",
         )}
       >
