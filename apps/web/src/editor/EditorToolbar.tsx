@@ -9,6 +9,7 @@ import { ConnectionTypes } from "./ConnectionTypes.tsx";
 import { useEditor } from "./canvas/ui.ts";
 import { useChatSettings } from "./chatSettings.ts";
 import { shortcut } from "./keys.ts";
+import { useProposal } from "./proposals.ts";
 import type { SaveState } from "./store.ts";
 
 const SAVE_STATES: Record<SaveState, { text: string; rest?: string; icon: typeof Check }> = {
@@ -24,11 +25,13 @@ const SAVE_STATES: Record<SaveState, { text: string; rest?: string; icon: typeof
 
 /** The model's name, whether it is saved, and what can be done to it. */
 export function EditorToolbar({ commands }: { commands: Commands }) {
-  const { store, ui, layer } = useEditor();
+  const { store, ui, layer, modelId } = useEditor();
   // A layer that only the proposal has is for looking at.
   const proposed = useStore(store, (state) => layer !== null && !state.graph.nodes.has(layer));
   const details = useStore(ui, (state) => state.details);
   const chat = useChatSettings();
+  const waiting = useProposal(modelId) !== null;
+  const chatName = waiting ? "Chat, a proposal is waiting" : "Chat";
   const saveState = useStore(store, (state) => state.saveState);
   const canUndo = useStore(store, (state) => state.canUndo);
   const canRedo = useStore(store, (state) => state.canRedo);
@@ -110,9 +113,17 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
             </Button>
           </Tooltip>
           {chat && (
-            <Tooltip content="Chat" shortcut={shortcut("ask")} side="bottom">
-              <Button variant="ghost" size="icon" aria-label="Chat" onClick={toggleChat}>
+            <Tooltip content={chatName} shortcut={shortcut("ask")} side="bottom">
+              <Button variant="ghost" size="icon" aria-label={chatName} className="relative" onClick={toggleChat}>
                 <MessageSquare aria-hidden="true" />
+                {/* A dot where there was none, on the corner of the sign. */}
+                {waiting && (
+                  <span
+                    data-waiting
+                    aria-hidden="true"
+                    className="absolute top-1/2 left-1/2 size-2.5 -translate-y-3 translate-x-1 rounded-full bg-primary ring-2 ring-card"
+                  />
+                )}
               </Button>
             </Tooltip>
           )}

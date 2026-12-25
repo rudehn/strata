@@ -37,7 +37,8 @@ export const card = (page: Page, id: string) => page.locator(`.react-flow__node[
 export const panel = (page: Page) => page.getByRole("complementary");
 export const field = (page: Page) => panel(page).getByRole("textbox", { name: "Message" });
 export const conversation = (page: Page) => panel(page).getByRole("region", { name: "Conversation" });
-export const chatButton = (page: Page) => page.getByRole("button", { name: "Chat", exact: true });
+/** Whether or not it says that a proposal is waiting. */
+export const chatButton = (page: Page) => page.getByRole("button", { name: /^Chat(, a proposal is waiting)?$/ });
 
 export async function ask(page: Page, text: string): Promise<void> {
   await field(page).fill(text);
