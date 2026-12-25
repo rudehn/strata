@@ -998,6 +998,87 @@ describe("a tab that lost its lease", () => {
   });
 });
 
+describe("a proposal that is already made", () => {
+  // As after a reload between the saving of an accepted change and the noting of it.
+  it.each([
+    ["adds", [], [addNode(1)]],
+    ["sets", [addNode(1)], [rename(1, "Vault")]],
+    ["removes", [addNode(1)], [{ op: "removeNode" as const, id: id(1) }]],
+  ])("is only marked as accepted, when it %s", async (_, there, operations) => {
+    if (there.length > 0) seed(...there);
+    const { tab } = await proposed(operations);
+    server.change({ batchId: id(500), sessionId: id(999), summary: "Accept proposal", operations });
+    const changes = server.log.length;
+
+    await tab.state.accept();
+
+    expect(tab.state).toMatchObject({ notDone: null, proposal: null });
+    expect(server.log).toHaveLength(changes);
+    expect(tab.last?.events).toEqual([{ what: "accepted" }]);
+  });
+});
+
+describe("asking again", () => {
+  const AGAIN = "Propose that again, for the model as it is now.";
+
+  it("sends a message without the open proposal, which is told to be discarded", async () => {
+    const { tab } = await proposed();
+
+    const asking = tab.state.askAgain(NOTHING);
+    await settle();
+
+    const request = asked.at(-1)!;
+    expect(tab.said().at(-1)).toBe(`user: ${AGAIN}`);
+    expect(request.body.proposal).toBeNull();
+    expect(noteOf(request).news).toEqual(["discarded"]);
+    expect(tab.state.proposal).toBeNull();
+    await request.propose(proposalOf(addNode(2)));
+    await request.finish();
+    await asking;
+    expect(tab.state.proposal?.proposal.operations).toEqual([addNode(2)]);
+  });
+
+  it("leaves none when the answer proposes nothing", async () => {
+    const { tab } = await proposed();
+
+    void tab.state.askAgain(NOTHING);
+    await settle();
+    await asked.at(-1)!.text("It is not needed any more.");
+    await asked.at(-1)!.finish();
+
+    expect(tab.state.proposal).toBeNull();
+    expect((await read(modelId))!.proposal).toBeNull();
+  });
+
+  it("brings the old one back when the answer breaks off, and drops it anew on trying again", async () => {
+    const { tab, proposal } = await proposed();
+
+    void tab.state.askAgain(NOTHING);
+    await settle();
+    await asked.at(-1)!.cutOff();
+    expect(tab.state.proposal?.proposal).toEqual(proposal);
+
+    void tab.state.retry();
+    await settle();
+    expect(asked.at(-1)!.body.proposal).toBeNull();
+    await asked.at(-1)!.cutOff();
+    expect(tab.state.proposal?.proposal).toEqual(proposal);
+  });
+
+  it("keeps the proposal when the message cannot be sent", async () => {
+    const { tab, proposal } = await proposed();
+    tab.editor.tab.offline = true;
+    tab.editor.state.edit("Add", [addNode(5)]);
+
+    void tab.state.askAgain(NOTHING);
+    await advance(20_000);
+
+    expect(tab.state.notDone).toBe("held");
+    expect(tab.state.proposal?.proposal).toEqual(proposal);
+    expect(tab.state.draft).toBe("");
+  });
+});
+
 describe("accept says why it did nothing", () => {
   it("changes nothing when the model cannot be read", async () => {
     seed(addNode(1));

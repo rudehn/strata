@@ -35,11 +35,16 @@ export const lastAsked = (entries: Kept[]) => idOf(entries.findLast((entry) => r
 const withLast = (entries: Kept[], change: (last: Kept) => Kept): Kept[] =>
   entries.length === 0 ? entries : [...entries.slice(0, -1), change(entries.at(-1)!)];
 
+/** A turn that asks for the proposal again: it takes the one that stood out of the way, as a clearing answer does. */
+const anewTurn = (id: string, before: OpenProposal | null) => ({ id, before, changed: true, anew: true, running: true });
+
 /**
  * A new message of the person's, which takes the first `told` pieces of news with it. It was written after the message
  * with the id `after`, and does not begin once anything else has been said, or while another turn runs.
+ *
+ * @param anew It asks for the proposal again, without the one that is open.
  */
-export const begin = (message: Kept, told: number, turnId: string, after?: string): Change =>
+export const begin = (message: Kept, told: number, turnId: string, after?: string, anew = false): Change =>
   Object.assign(
     (conversation: Conversation): Conversation => {
       if (conversation.turn?.running || idOf(conversation.entries.at(-1)) !== after) return conversation;
@@ -47,7 +52,10 @@ export const begin = (message: Kept, told: number, turnId: string, after?: strin
         ...conversation,
         entries: [...conversation.entries, message],
         news: conversation.news.slice(told),
-        turn: { id: turnId, before: conversation.proposal, changed: false, running: true },
+        ...(anew && { proposal: null }),
+        turn: anew
+          ? anewTurn(turnId, conversation.proposal)
+          : { id: turnId, before: conversation.proposal, changed: false, running: true },
       };
     },
     { begins: turnId, conditional: true },
@@ -70,10 +78,10 @@ export const again = (startedAt: number, turnId: string, messageId: string): Cha
           const events = [...(message.events ?? []), ...(answer?.events ?? [])];
           return { raw: message.raw, startedAt, ...(events.length > 0 && { events }) };
         }),
-        proposal: before,
+        proposal: turn?.anew ? null : before,
         // Nothing of the broken answer is left to speak of.
         news: conversation.news.filter((each) => each !== "broken"),
-        turn: { id: turnId, before, changed: false, running: true },
+        turn: turn?.anew ? anewTurn(turnId, before) : { id: turnId, before, changed: false, running: true },
       };
     },
     { begins: turnId, conditional: true },

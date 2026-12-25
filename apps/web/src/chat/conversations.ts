@@ -37,6 +37,8 @@ export interface Turn {
   before: OpenProposal | null;
   /** The answer has changed the proposal. */
   changed: boolean;
+  /** The message asked for the proposal again, so the one that stood is not sent with it. */
+  anew?: boolean;
   /** Not over, as far as this record knows. With nobody holding the conversation, it was cut off. */
   running: boolean;
 }

@@ -3,7 +3,7 @@
 // the model until it is accepted.
 import { AnswerFailed, readAnswer, restore, userMessage } from "@strata/agent/client";
 import type { Message } from "@strata/agent/client";
-import { standingOf } from "@strata/core";
+import { isMade, standingOf } from "@strata/core";
 import type { ChatNote, ProposalUpdate } from "@strata/core";
 import { createStore } from "zustand/vanilla";
 import type { StoreApi } from "zustand/vanilla";
@@ -13,7 +13,7 @@ import type { EditorStore } from "../editor/store.ts";
 import { randomId } from "../lib/randomId.ts";
 import * as conversations from "./conversations.ts";
 import type { Broken, Conversation, Hold, Kept, OpenProposal } from "./conversations.ts";
-import { noteFor } from "./news.ts";
+import { addNews, noteFor } from "./news.ts";
 import * as turn from "./turn.ts";
 import type { Change } from "./turn.ts";
 
@@ -48,6 +48,8 @@ export interface ChatState {
   stop(): void;
   retry(): Promise<void>;
   goOn(): Promise<void>;
+  /** Drops the open proposal and asks for it once more. It stays when the message does not go. */
+  askAgain(note: Omit<ChatNote, "news">): Promise<void>;
   accept(anyway?: boolean): Promise<void>;
   discard(): void;
   startAnew(): void;
@@ -414,8 +416,16 @@ export function createChat(modelId: string, editor: EditorStore) {
     await keep(failed ? turn.brokeOff(own.turn, failed, Date.now()) : turn.finished(own.turn, Date.now()));
   }
 
-  /** @param fromField whether the text goes back into the field when the message does not go. */
-  async function send(text: string, note: Omit<ChatNote, "news">, fromField: boolean): Promise<void> {
+  /**
+   * @param fromField whether the text goes back into the field when the message does not go.
+   * @param anew The open proposal to ask for again, without it.
+   */
+  async function send(
+    text: string,
+    note: Omit<ChatNote, "news">,
+    fromField: boolean,
+    anew?: OpenProposal,
+  ): Promise<void> {
     if (store.getState().status !== "idle" || text.trim() === "") return;
     const id = randomId();
     const startedAt = Date.now();
@@ -432,12 +442,14 @@ export function createChat(modelId: string, editor: EditorStore) {
         // The wait may have been long enough for the lease to run out, and another to have taken it.
         if (!(await hold.isOwn())) return refuse("elsewhere");
         if (stop.signal.aborted) return;
-        const { news, entries } = conversation;
-        const { raw } = userMessage(id, text, noteFor(note, news));
+        const { news, entries, proposal } = conversation;
+        // Accepted, discarded or changed in another tab since it was looked at.
+        if (anew && !same(proposal?.proposal, anew.proposal)) return refuse("replaced");
+        const { raw } = userMessage(id, text, noteFor(note, anew ? addNews(news, "discarded") : news));
         const turnId = randomId();
         went = true;
         preview = undefined;
-        const change = turn.begin({ raw, startedAt }, news.length, turnId, turn.idOf(entries.at(-1)));
+        const change = turn.begin({ raw, startedAt }, news.length, turnId, turn.idOf(entries.at(-1)), !!anew);
         if (fromField) change.returns = { id, text };
         await ask(turnId, change, stop, hold);
       });
@@ -501,6 +513,11 @@ export function createChat(modelId: string, editor: EditorStore) {
       await send("Go on.", note ?? { layer: null, selected: [], more: 0 }, false);
     },
 
+    async askAgain(note) {
+      const open = conversation.proposal;
+      if (open) await send("Propose that again, for the model as it is now.", note, false, open);
+    },
+
     async accept(anyway = false) {
       const seen = conversation.proposal;
       if (store.getState().status !== "idle" || !seen) return;
@@ -513,6 +530,10 @@ export function createChat(modelId: string, editor: EditorStore) {
         // Someone else may have changed the model, and without reading it there is no telling.
         if (!(await current.getState().refresh())) {
           return refuse(current.getState().gone ? "gone" : "unreachable");
+        }
+        // Cut short between the saving and the noting, as by a reload, it is only still to be noted.
+        if (isMade(current.getState().graph, open.proposal)) {
+          return void (await keep(turn.settled(id, "accepted", open.proposal)));
         }
         const standing = standingOf(current.getState().graph, open.proposal);
         if (standing.state === "broken") return refuse("broken");
