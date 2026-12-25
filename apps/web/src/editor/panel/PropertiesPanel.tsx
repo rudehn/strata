@@ -829,9 +829,8 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
           chatting
             ? cn(
                 "max-sm:h-[60dvh] max-sm:max-h-[60dvh] [&>[data-slot=side-panel-body]]:flex [&>[data-slot=side-panel-body]]:flex-col [&>[data-slot=side-panel-body]]:overflow-hidden",
-                // Taller while what was proposed has been changed under it, as then there is more to read before
-                // accepting. Not otherwise, as the canvas shows what is proposed.
-                "max-sm:has-data-[proposal=changed]:h-[75dvh] max-sm:has-data-[proposal=changed]:max-h-[75dvh]",
+                // Taller while a proposal is open, as there is then its card to read and to press beside the answer.
+                "max-sm:has-data-[proposal]:h-[75dvh] max-sm:has-data-[proposal]:max-h-[75dvh]",
               )
             : "max-sm:max-h-[45dvh]",
         )}

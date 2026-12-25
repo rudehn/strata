@@ -2,8 +2,8 @@
 // alone. The sheet then stands on the keyboard.
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
+import { isPhone } from "../../lib/phone.ts";
 
-const PHONE = "(max-width: 40rem)";
 // Left of the page above the sheet, to tap on.
 const ABOVE = 48;
 
@@ -18,7 +18,7 @@ export function useKeyboardRoom(wanted: boolean): CSSProperties | undefined {
       const keyboard = window.innerHeight - view!.height;
       const covered = Math.max(0, Math.round(keyboard - view!.offsetTop));
       // Zoomed in, less is seen too, and nothing is in the way.
-      const typing = window.matchMedia(PHONE).matches && view!.scale <= 1.01 && keyboard > 80;
+      const typing = isPhone() && view!.scale <= 1.01 && keyboard > 80;
       const most = Math.round(view!.height - ABOVE);
       // The keyboard covers the part of the screen that room is otherwise kept for.
       setRoom(typing ? { bottom: covered, maxHeight: most, height: most, paddingBottom: 0 } : undefined);

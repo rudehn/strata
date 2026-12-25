@@ -1,4 +1,5 @@
 // What can be done on the canvas, from the keyboard, the toolbar or a menu.
+import { isPhone } from "../../lib/phone.ts";
 import { useToast } from "@rudehn/ui";
 import { DEFAULT_NODE_SIZE, freeSpot, isMore, layerView, snap } from "@strata/core";
 import type { LayerId, MoreId, Point, Rect } from "@strata/core";
@@ -26,6 +27,10 @@ const BLOCKED = {
   undo: "Nothing was undone, because newer changes are in the way.",
   redo: "Nothing was redone, because newer changes are in the way.",
 };
+
+// The last thing said of a change taken back or made again. A phone shows one at a time, as two cover most of what is
+// left of the canvas above its sheet.
+let reversal: { close: () => void } | undefined;
 
 export function useCommands() {
   const { store, ui, modelId, layer, memory, hidden } = useEditor();
@@ -143,6 +148,7 @@ export function useCommands() {
       const elsewhere = changeElsewhere(before, store.getState().graph, here(), inPanel(), unseen());
       // Taking away what was hidden shows nothing here, and leaves nowhere to go.
       const nowhere = elsewhere && !elsewhere.target && elsewhere.layer === here();
+      if (elsewhere && isPhone()) reversal?.close();
       const said =
         elsewhere &&
         toast.show({
@@ -158,6 +164,7 @@ export function useCommands() {
                 },
               },
         });
+      if (said) reversal = said;
       const conflicts = await answered;
       // Not done after all, and why has been said.
       if (conflicts === null) said?.close();

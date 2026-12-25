@@ -7,10 +7,10 @@ import { FIT } from "../canvas/fit.ts";
 import { cardOf, everyCard } from "../canvas/everyCard.ts";
 import type { Size } from "../canvas/opening.ts";
 import { afterPress, lastPress } from "../press.ts";
+import { isPhone } from "../../lib/phone.ts";
 
 // The panel's width, where it stands beside the canvas.
 const WIDTH = 320;
-const PHONE = "(max-width: 40rem)";
 // As long as a double click or double tap may take where the system allows the usual half a second. It is counted from
 // the first one lifting, so a second that comes down within that of the first coming down is always in time.
 const SECOND_CLICK = 500;
@@ -23,7 +23,7 @@ function wouldCover({ x, y }: { x: number; y: number }): boolean {
   const box = canvas()?.getBoundingClientRect();
   if (!box || x < box.left || x > box.right || y < box.top || y > box.bottom) return false;
   // With the margin, as a node that near is moved aside by what reveal does, from under a second click.
-  return window.matchMedia?.(PHONE).matches ? y > window.innerHeight / 2 : x > box.right - WIDTH - MARGIN;
+  return isPhone() ? y > window.innerHeight / 2 : x > box.right - WIDTH - MARGIN;
 }
 
 /**
