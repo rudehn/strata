@@ -5,7 +5,8 @@ import type { Proposal } from "@strata/core";
 import { randomId } from "../lib/randomId.ts";
 import type { News } from "./news.ts";
 
-export type Broken = "stopped" | "cut-off" | Failure;
+/** "no-server" where Strata itself was not reached, as against the language model, which a Failure is about. */
+export type Broken = "stopped" | "cut-off" | "no-server" | Failure;
 
 /** What became of a proposal, kept after the message it followed. */
 export interface Aftermath {

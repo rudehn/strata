@@ -55,7 +55,7 @@ describe("what went wrong", () => {
     ],
     [413, claudeSays("request_too_large", "Request exceeds the maximum size"), "too-long"],
     [400, claudeSays("invalid_request_error", "prompt is too long: 1000001 tokens > 1000000 maximum"), "too-long"],
-    [404, claudeSays("not_found_error", "model: no-such-model"), "failed"],
+    [404, claudeSays("not_found_error", "model: no-such-model"), "no-model"],
     [500, claudeSays("api_error", "Internal server error"), "failed"],
     [502, "<html>bad gateway</html>", "unreachable"],
   ])("is told from Anthropic's status %i", async (code, body, kind) => {

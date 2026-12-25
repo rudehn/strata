@@ -31,8 +31,11 @@ export class ToolError extends Error {
 }
 
 export interface Agent {
-  /** For people: the language model's name, and where what is said goes, such as "Anthropic" or a host name. */
-  about: { model: string; sentTo: string };
+  /**
+   * For people: the language model's name, where what is said goes, such as "Anthropic" or a host name, and whether a
+   * key is spent on it.
+   */
+  about: { model: string; sentTo: string; keyed: boolean };
   /** Checks the messages and answers as text/event-stream. Throws InvalidConversation before anything is sent. */
   converse(options: {
     instructions: string;

@@ -1,6 +1,7 @@
 export * from "./apply.ts";
 export * from "./firstWrong.ts";
 export { changesTo, diffGraphs } from "./diff.ts";
+export type { RecordChanges } from "./diff.ts";
 export { freeSpot, roomFor } from "./freeSpot.ts";
 export type * from "./geometry.ts";
 export { Grid, overlaps } from "./grid.ts";

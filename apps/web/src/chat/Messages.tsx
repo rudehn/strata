@@ -34,19 +34,22 @@ export function standing({ asked, answer }: Turn, status: ChatState["status"]) {
 export function brokenText(broken: Broken): string {
   if (broken === "stopped") return "Stopped.";
   if (broken === "cut-off") return "The answer broke off.";
+  if (broken === "no-server") return "The server could not be reached.";
   switch (broken.kind) {
     case "unreachable":
       return "The language model could not be reached.";
     case "key":
       return "The language model did not accept the server's key.";
     case "credit":
-      return "The key is out of credit.";
+      return "The key is out of credit or has reached its spending limit.";
     case "busy":
       return "The language model is too busy just now.";
     case "refused":
       return "The language model would not answer this.";
     case "too-long":
       return "This conversation is too long for the language model.";
+    case "no-model":
+      return "The answer failed. Check the server's AGENT_MODEL, and AGENT_BASE_URL if it is set.";
     case "failed":
       return "The answer failed.";
   }

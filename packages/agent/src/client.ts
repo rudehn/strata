@@ -10,7 +10,7 @@ export interface ToolResult {
   links?: { kind: string; id: string; name: string }[];
 }
 
-export type FailureKind = "unreachable" | "key" | "credit" | "busy" | "refused" | "too-long" | "failed";
+export type FailureKind = "unreachable" | "key" | "credit" | "busy" | "refused" | "too-long" | "no-model" | "failed";
 
 /** Why there is no whole answer. `code` is an HTTP status or an error's type, and never any of what was said. */
 export interface Failure {

@@ -111,7 +111,7 @@ describe("GET /api/settings", () => {
   it("says which language model the chat asks, and where it is", async () => {
     const settings = (await (await request("/api/settings")).json()) as Settings;
 
-    expect(settings).toEqual({ chat: { model: "scripted", sentTo: `127.0.0.1:${language.port}` } });
+    expect(settings).toEqual({ chat: { model: "scripted", sentTo: `127.0.0.1:${language.port}`, keyed: true } });
   });
 
   it("says that there is no chat without a provider", async () => {

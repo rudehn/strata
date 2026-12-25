@@ -98,5 +98,5 @@ export function scriptedAgent(
       });
     },
   });
-  return { ...agentFor({ model, about: { model: "scripted", sentTo: "nowhere" } }, options), calls };
+  return { ...agentFor({ model, about: { model: "scripted", sentTo: "nowhere", keyed: false } }, options), calls };
 }

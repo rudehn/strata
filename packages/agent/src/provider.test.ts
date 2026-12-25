@@ -12,12 +12,12 @@ const local: AgentConfig = { provider: "openai-compatible", model: "small", base
 
 describe("about", () => {
   it.each([
-    [anthropic, { model: "claude-opus-5-6", sentTo: "Anthropic" }],
+    [anthropic, { model: "claude-opus-5-6", sentTo: "Anthropic", keyed: true }],
     [
       { ...anthropic, baseUrl: "https://gateway.example/v1" },
-      { model: "claude-opus-5-6", sentTo: "gateway.example" },
+      { model: "claude-opus-5-6", sentTo: "gateway.example", keyed: true },
     ],
-    [local, { model: "small", sentTo: "models.example:8000" }],
+    [local, { model: "small", sentTo: "models.example:8000", keyed: false }],
   ] satisfies [AgentConfig, object][])("says who is asked and where", (config, about) => {
     expect(createAgent(config).about).toEqual(about);
   });

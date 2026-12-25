@@ -57,7 +57,8 @@ export interface ChangeResponse {
 /** The answer to GET /api/settings. */
 export interface Settings {
   /** null where no language model is set up, and so there is no chat. */
-  chat: { model: string; sentTo: string } | null;
+  /** `keyed` says that the server has a key for it, which asking then spends. */
+  chat: { model: string; sentTo: string; keyed: boolean } | null;
 }
 
 /** The body of POST /api/models/:id/chat, whose answer is streamed. */

@@ -49,6 +49,8 @@ function kindOf({ statusCode, type, code, message = "", details }: Details): Fai
   }
   if (/rate_limit|overloaded/.test(names) || [429, 503, 529].includes(statusCode ?? 0)) return "busy";
   if (statusCode === 502 || statusCode === 504) return "unreachable";
+  // An unknown model, or an address that has no such path.
+  if (statusCode === 404) return "no-model";
   return "failed";
 }
 
