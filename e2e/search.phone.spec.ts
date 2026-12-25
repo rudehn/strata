@@ -48,7 +48,8 @@ for (const width of [390, 360]) {
       .getByRole("group", { name: "Editing" })
       .getByRole("button")
       .evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().top + button.getBoundingClientRect().height / 2)));
-    expect(tops).toHaveLength(7);
+    // The chat's among them.
+    expect(tops).toHaveLength(8);
     expect(new Set(tops).size).toBe(1);
     await expectAccessible(page);
   });

@@ -8,6 +8,8 @@ import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import pg from "pg";
 import { Network } from "testcontainers";
 import { freePort } from "../apps/server/src/testServers.ts";
+import { startLanguage } from "./language.ts";
+import type { Language } from "./language.ts";
 
 /** A made-up name, which the browser is told leads to this machine. */
 export const TEST_HOST = "strata.test";
@@ -24,6 +26,10 @@ export interface Stack {
   /** Keeps a copy of the database as it is, and gives what puts it back, as restoring a backup does. */
   backup(): Promise<() => Promise<void>>;
   stop(): Promise<void>;
+  /** What answers in the chat, or undefined where the server was started without a chat. */
+  language: Language | undefined;
+  /** Where the app says that what is written goes: the language model's host and port, as the server reaches it. */
+  sentTo: string | undefined;
 }
 
 /** What to run for the server, and with what environment. It runs until it is sent SIGTERM. */
@@ -33,18 +39,26 @@ interface Command {
   env?: NodeJS.ProcessEnv;
 }
 
-const serverSettings = (databaseUrl: string, port: number) => ({
+/**
+ * All of them, the chat's too, so that none is taken from the environment the tests are run in: a real key there must
+ * never be used.
+ */
+const serverSettings = (databaseUrl: string, port: number, languageUrl: string | undefined) => ({
   DATABASE_URL: databaseUrl,
   PORT: String(port),
   ALLOWED_HOSTS: `localhost:${port},${TEST_HOST}:${port}`,
+  AGENT_PROVIDER: languageUrl ? "openai-compatible" : "",
+  AGENT_BASE_URL: languageUrl ?? "",
+  AGENT_MODEL: "scripted",
+  AGENT_API_KEY: "",
 });
 
 /** The server from this checkout, which serves the web app built in it. */
-function fromCheckout(databaseUrl: string, port: number): Command {
+function fromCheckout(settings: Record<string, string>): Command {
   return {
     file: process.execPath,
     args: ["--import", DIE_WITH_PARENT.href, SERVER],
-    env: { ...process.env, ...serverSettings(databaseUrl, port) },
+    env: { ...process.env, ...settings },
   };
 }
 
@@ -52,9 +66,9 @@ function fromCheckout(databaseUrl: string, port: number): Command {
  * The image's own command and health check, on a network with the database. Only what closes the server with this
  * process is added.
  */
-function fromImage(image: string, network: string, databaseUrl: string, port: number): Command {
+function fromImage(image: string, network: string, port: number, server: Record<string, string>): Command {
   const settings = {
-    ...serverSettings(databaseUrl, port),
+    ...server,
     NODE_OPTIONS: "--import=/harness/die-with-parent.ts",
   };
   return {
@@ -68,6 +82,8 @@ function fromImage(image: string, network: string, databaseUrl: string, port: nu
       "--cap-drop=ALL",
       "--security-opt=no-new-privileges",
       `--network=${network}`,
+      // How the container reaches the scripted language model, which runs beside it.
+      "--add-host=host.docker.internal:host-gateway",
       `--publish=127.0.0.1:${port}:${port}`,
       `--volume=${fileURLToPath(DIE_WITH_PARENT)}:/harness/die-with-parent.ts:ro`,
       ...Object.entries(settings).map(([name, value]) => `--env=${name}=${value}`),
@@ -98,7 +114,7 @@ async function startServer({ file, args, env }: Command): Promise<() => Promise<
   };
 }
 
-export async function startStack(): Promise<Stack> {
+export async function startStack({ chat = true } = {}): Promise<Stack> {
   const network = IMAGE ? await new Network().start() : undefined;
   const postgres = new PostgreSqlContainer("postgres:16.15-alpine");
   if (network) postgres.withNetwork(network).withNetworkAliases("database");
@@ -107,13 +123,20 @@ export async function startStack(): Promise<Stack> {
   const port = await freePort();
   // A server in a container reaches the database across their network, not through this machine.
   const inNetwork = `postgres://${container.getUsername()}:${container.getPassword()}@database:5432/${container.getDatabase()}`;
+  // A container comes in from outside this machine's own address.
+  const language = chat ? await startLanguage(IMAGE ? "0.0.0.0" : "127.0.0.1") : undefined;
+  const languageUrl = language && `http://${IMAGE ? "host.docker.internal" : "127.0.0.1"}:${language.port}/v1`;
   const stopServer = await startServer(
-    IMAGE && network ? fromImage(IMAGE, network.getName(), inNetwork, port) : fromCheckout(container.getConnectionUri(), port),
+    IMAGE && network
+      ? fromImage(IMAGE, network.getName(), port, serverSettings(inNetwork, port, languageUrl))
+      : fromCheckout(serverSettings(container.getConnectionUri(), port, languageUrl)),
   );
   await database.connect();
   // In an order that satisfies the foreign keys.
   const tables = ["models", "nodes", "edges", "changes"];
   return {
+    language,
+    sentTo: languageUrl && new URL(languageUrl).host,
     url: `http://localhost:${port}`,
     namedUrl: `http://${TEST_HOST}:${port}`,
     async reset() {
@@ -130,6 +153,7 @@ export async function startStack(): Promise<Stack> {
     async stop() {
       await database.end();
       await stopServer();
+      await language?.stop();
       await container.stop();
       await network?.stop();
     },

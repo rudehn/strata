@@ -1,6 +1,6 @@
+import type { Rect } from "@strata/core";
 import { PLAIN } from "@strata/core";
 import { describe, expect, it } from "vitest";
-import type { Rect } from "./edgePaths.ts";
 import { cardsInView, linesInView } from "./culling.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 

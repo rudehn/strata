@@ -1,13 +1,10 @@
 // Where the cards for what is outside a layer stand: in a column on each side of what is inside it, which bows out
 // where its lines would be steep.
-import { DEFAULT_NODE_SIZE, isMore } from "@strata/core";
-import type { LayerView, Side } from "@strata/core";
+import { DEFAULT_NODE_SIZE, isMore, SNAP } from "@strata/core";
+import type { LayerView, Point, Rect, Side } from "@strata/core";
 import { nameOf } from "../actions.ts";
-import type { Point } from "../actions.ts";
 import { compareNames } from "../../lib/order.ts";
 import { FAN } from "./edgePaths.ts";
-import type { Rect } from "./edgePaths.ts";
-import { SNAP } from "./places.ts";
 
 export const STAND_IN = DEFAULT_NODE_SIZE;
 // Between a column and the contents: room for a connection's name.

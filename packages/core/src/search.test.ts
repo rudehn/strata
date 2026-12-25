@@ -280,3 +280,9 @@ describe("where the text matched", () => {
     expect(hits("web", "")).toEqual([]);
   });
 });
+
+it("counts what matches when asked for none of it", () => {
+  const graph = { name: "", description: "", nodes: new Map([[id(1), node(1)]]), edges: new Map() };
+
+  expect(searchGraph(graph, "node", 0)).toEqual({ found: [], total: 1 });
+});

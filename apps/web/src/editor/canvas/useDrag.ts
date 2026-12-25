@@ -1,7 +1,7 @@
 // A drag of nodes, from its start to whatever ends it.
+import type { Point } from "@strata/core";
 import { useCallback, useEffect, useRef } from "react";
 import type { Commands } from "./commands.ts";
-import type { Point } from "../actions.ts";
 import { useEditor } from "./ui.ts";
 
 /**

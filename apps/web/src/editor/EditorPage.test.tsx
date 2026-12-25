@@ -6,6 +6,9 @@ import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { findEditor } from "./editors.ts";
 import { fakeServer, later, summary } from "../fakeServer.ts";
+import { extendProposal } from "@strata/core";
+import { act } from "@testing-library/react";
+import { proposals } from "./proposals.ts";
 import { App } from "../App.tsx";
 import { EditorPage } from "./EditorPage.tsx";
 
@@ -169,5 +172,46 @@ describe("EditorPage", () => {
 
     expect(await screen.findByRole("heading", { name: "There is no such page" })).toBeVisible();
     expect(document.title).toBe("Strata");
+  });
+});
+
+describe("a layer that only a proposal has", () => {
+  const NEW = "20000000-0000-4000-8000-000000000000";
+  const node = { id: NEW, parentId: null, type: "", name: "Shed", description: "", properties: {}, x: 0, y: 0, width: 184, height: 64 };
+  const made = extendProposal({ name: "Shop", description: "", nodes: new Map(), edges: new Map() }, null, [{ op: "addNode", node }]);
+  if (!made.ok || !made.proposal) throw new Error("No proposal was made.");
+  const { proposal } = made;
+
+  afterEach(() => proposals.setState({}, true));
+
+  async function openShed() {
+    fakeServer({ [`GET ${PATH}`]: { body: model }, [`POST ${PATH}/changes`]: { body: { revision: 1, effects: [] } } });
+    proposals.setState({ [MODEL]: proposal });
+    show(`/models/${MODEL}/${NEW}`);
+    await screen.findByText("Proposed - accept it to edit");
+    expect(screen.getByRole("button", { name: "Add node" })).toHaveAttribute("aria-disabled", "true");
+  }
+
+  it("is stayed in when the proposal is accepted, and can then be edited", async () => {
+    await openShed();
+
+    // As accepting does: the change shows, and only then is the proposal gone.
+    act(() => {
+      findEditor(MODEL)!.getState().edit("Accept proposal", proposal.operations);
+      proposals.setState({ [MODEL]: null });
+    });
+
+    expect(screen.getByRole("heading", { name: "Shed" })).toBeVisible();
+    expect(screen.queryByText("Proposed - accept it to edit")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add node" })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("is left for the nearest node that there is when the proposal is discarded", async () => {
+    await openShed();
+
+    act(() => proposals.setState({ [MODEL]: null }));
+
+    expect(await screen.findByText("“Shed” is no longer there")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Shop" })).toBeVisible();
   });
 });

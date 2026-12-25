@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { listOf, recordOf } from "./firstWrong.ts";
 
 export type PropertyValue =
   | { kind: "text"; value: string }
@@ -48,6 +49,33 @@ export interface GraphEdge {
   pattern: EdgePattern | null;
   properties: Properties;
 }
+
+// Every field by name, for what has to go through them all. The types make sure that a field added to the model, a
+// node or a connection is added here.
+export const NODE_FIELDS = Object.keys({
+  id: 0,
+  parentId: 0,
+  type: 0,
+  name: 0,
+  description: 0,
+  x: 0,
+  y: 0,
+  width: 0,
+  height: 0,
+} satisfies Record<Exclude<keyof GraphNode, "properties">, 0>) as Exclude<keyof GraphNode, "properties">[];
+export const EDGE_FIELDS = Object.keys({
+  id: 0,
+  sourceId: 0,
+  targetId: 0,
+  type: 0,
+  name: 0,
+  color: 0,
+  pattern: 0,
+} satisfies Record<Exclude<keyof GraphEdge, "properties">, 0>) as Exclude<keyof GraphEdge, "properties">[];
+export const MODEL_FIELDS = Object.keys({
+  name: 0,
+  description: 0,
+} satisfies Record<Exclude<keyof Graph, "nodes" | "edges">, 0>) as Exclude<keyof Graph, "nodes" | "edges">[];
 
 export interface Graph {
   readonly name: string;
@@ -126,7 +154,7 @@ export const propertyValueSchema: z.ZodType<PropertyValue> = z.discriminatedUnio
 ]);
 
 // z.record skips a "__proto__" key without saying so, which would lose what the caller sent.
-function keyed<T extends z.ZodType>(valueSchema: T) {
+function keyed<T>(valueSchema: z.ZodType<T>) {
   return z.preprocess(
     (input, context) => {
       if (typeof input === "object" && input !== null && Object.hasOwn(input, "__proto__")) {
@@ -134,7 +162,7 @@ function keyed<T extends z.ZodType>(valueSchema: T) {
       }
       return input;
     },
-    z.record(propertyKeySchema, valueSchema),
+    recordOf(propertyKeySchema, valueSchema),
   );
 }
 
@@ -200,4 +228,4 @@ export const operationSchema: z.ZodType<Operation> = z.discriminatedUnion("op", 
   z.strictObject({ op: z.literal("removeEdge"), id: idSchema }),
 ]);
 
-export const batchSchema = z.array(operationSchema).min(1).max(LIMITS.batch);
+export const batchSchema = listOf(operationSchema, LIMITS.batch, 1);

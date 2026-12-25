@@ -349,6 +349,17 @@ describe("POST /api/models/:id/changes", () => {
     expect((await read(model.id)).edges).toStrictEqual([{ ...older, color, pattern }]);
   });
 
+  it("records an accepted proposal as the Assistant's, and takes no other author", async () => {
+    const model = await create();
+    const path = `/api/models/${model.id}/changes`;
+
+    expect((await post(path, changeRequest({ author: "Assistant" }))).status).toBe(200);
+    await expectError(await post(path, changeRequest({ author: "Somebody" })), 400, "malformed");
+
+    const changes = await db.selectFrom("changes").select("author").where("model_id", "=", model.id).execute();
+    expect(changes).toEqual([{ author: "Assistant" }]);
+  });
+
   it("applies a batch and answers with the new revision and what it did", async () => {
     const model = await create();
 

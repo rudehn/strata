@@ -37,3 +37,20 @@ export const addEdge = (n: number, source: number, target: number, fields?: Part
   op: "addEdge",
   edge: edge(n, source, target, fields),
 });
+
+// Declared here alone, as core itself is written for a browser as much as for a server and knows of neither.
+declare const process: { cpuUsage(): { user: number; system: number } };
+
+/**
+ * The processor time, in milliseconds, of the quickest of five runs. Time on the clock would count the waiting on a
+ * computer that is busy with something else.
+ */
+export function quickest(run: () => void): number {
+  const times = Array.from({ length: 5 }, () => {
+    const before = process.cpuUsage();
+    run();
+    const { user, system } = process.cpuUsage();
+    return (user - before.user + system - before.system) / 1000;
+  });
+  return Math.min(...times);
+}

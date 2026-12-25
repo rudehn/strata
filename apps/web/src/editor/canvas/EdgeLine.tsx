@@ -12,6 +12,8 @@ import type { EdgePath, Span } from "./edgePaths.ts";
 import type { LineData, LineEdge } from "./elements.ts";
 import { viewOf } from "../layer.ts";
 import { STRAIGHT } from "./routes.ts";
+import type { Route } from "./routes.ts";
+import { Band, LabelSign, LineSign } from "./ProposedLine.tsx";
 import { useArrivalFocus } from "./focus.ts";
 import { useEditor } from "./ui.ts";
 
@@ -56,6 +58,16 @@ function Whole({ main, ends }: { main: string; ends: string }) {
 }
 
 const NO_GAPS: readonly Span[] = [];
+
+/** The middle of the longest part of a line that shows. */
+function shownMiddle({ gaps }: Route): number {
+  let [from, best, length] = [0, 0.5, 0];
+  for (const [start, end] of [...gaps, [1, 1] as const]) {
+    if (start - from > length) [best, length] = [(from + start) / 2, start - from];
+    from = end;
+  }
+  return best;
+}
 
 interface StrokeProps {
   look: Look | "double";
@@ -124,15 +136,18 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
   const picked = marked || focused;
   const kind = look === "double" ? (picked ? "double-selected" : "double") : picked ? "selected" : look.color;
   const head = `url(#${ARROW}-${kind})`;
+  const { mark } = data;
   const said = words.main || words.ends;
   const whole = picked || pointed;
+  const named = (said || mark) && label && (label.width > 0 || whole);
   const point = { onPointerEnter: () => setPointed(true), onPointerLeave: () => setPointed(false) };
   return (
     <>
+      {mark === "added" && <Band path={line.drawn(route.gaps)} />}
       {/* Left out where it passes under cards. */}
       <Stroke
         ref={first}
-        className="react-flow__edge-path"
+        className={cn("react-flow__edge-path", mark === "removed" && "strata-line-removed")}
         look={look}
         line={line}
         gaps={route.gaps}
@@ -152,7 +167,8 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
           </svg>
         </EdgeLabelRenderer>
       )}
-      {said && label && (label.width > 0 || whole) && (
+      {mark && !named && <LineSign mark={mark} at={line.at(shownMiddle(route))} />}
+      {named && (
         <EdgeLabelRenderer>
           {/* The edge's own label says the name to a screen reader, and takes the keyboard. */}
           <div
@@ -164,6 +180,8 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
               focused && "focused",
               label.lines === 2 && "two-lines",
               whole && "whole",
+              mark && "signed",
+              data.proposed && "strata-proposed",
             )}
             {...point}
             style={{
@@ -171,7 +189,16 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
               transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
             }}
           >
-            {whole ? <Whole {...words.whole} /> : <Short data={data} second={label.ends} />}
+            {mark ? (
+              <>
+                <LabelSign mark={mark} />
+                {said && <div className="min-w-0">{whole ? <Whole {...words.whole} /> : <Short data={data} second={label.ends} />}</div>}
+              </>
+            ) : whole ? (
+              <Whole {...words.whole} />
+            ) : (
+              <Short data={data} second={label.ends} />
+            )}
           </div>
         </EdgeLabelRenderer>
       )}

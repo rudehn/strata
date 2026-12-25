@@ -1,11 +1,10 @@
 // What the canvas is in the middle of, which is no part of the model.
-import type { LayerId, MoreId } from "@strata/core";
+import type { LayerId, MoreId, Point } from "@strata/core";
 import { createContext, useContext } from "react";
 import { createStore } from "zustand/vanilla";
-import type { Point } from "../actions.ts";
 import type { hiddenTypes } from "../hiddenTypes.ts";
 import type { Memory } from "../layer.ts";
-import type { EditorStore } from "../store.ts";
+import type { EditorStore, Selection } from "../store.ts";
 
 export interface CanvasUi {
   /** The node whose name is being typed. */
@@ -43,6 +42,12 @@ export interface CanvasUi {
   focusedEdge: string | null;
   /** The node a connection being drawn would end on. */
   target: string | null;
+  /** Which side of the panel was chosen, where there is a chat. "chat" keeps the panel open. */
+  tab: "details" | "chat";
+  /** Set to have the chat's field take the keyboard, as soon as it is there. */
+  chatFocus: boolean;
+  /** The selection that was chosen to be left out of messages, until another takes its place. */
+  aboutLeftOut: Selection | null;
 }
 
 /** With nothing in hand. */
@@ -63,6 +68,9 @@ export const resting = (): CanvasUi => ({
   showingKeys: false,
   focusedEdge: null,
   target: null,
+  tab: "details",
+  chatFocus: false,
+  aboutLeftOut: null,
 });
 
 export function createUi() {

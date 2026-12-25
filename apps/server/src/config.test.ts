@@ -9,8 +9,20 @@ describe("readConfig", () => {
       databaseUrl: "postgres://db/strata",
       allowedHosts: ["strata.example", "localhost:8080"],
       port: 8080,
+      agent: null,
     });
     expect(readConfig({ ...env, PORT: "9000" }).port).toBe(9000);
+  });
+
+  it("reads the language model of the chat, if there is to be one", () => {
+    const set = { AGENT_PROVIDER: "openai-compatible", AGENT_BASE_URL: "http://models.example/v1", AGENT_MODEL: "made-up" };
+
+    expect(readConfig({ ...env, ...set }).agent).toEqual({
+      provider: "openai-compatible",
+      baseUrl: "http://models.example/v1",
+      model: "made-up",
+    });
+    expect(() => readConfig({ ...env, AGENT_PROVIDER: "anthropic" })).toThrow("AGENT_API_KEY");
   });
 
   it.each([

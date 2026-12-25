@@ -1,3 +1,4 @@
+import { placesOf, SNAP } from "@strata/core";
 import { ContextMenu, MenuItem, MenuSeparator } from "@rudehn/ui";
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow/react";
@@ -5,23 +6,24 @@ import { Copy, CornerLeftUp, FolderInput, List, Maximize, Pencil, Plus, Spline, 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, FocusEvent, MouseEvent, TouchEvent } from "react";
 import { isMore } from "@strata/core";
-import type { LayerView } from "@strata/core";
+import type { LayerView, Point } from "@strata/core";
 import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
-import type { Point } from "../actions.ts";
 import { ariaShortcuts, shortcut } from "../keys.ts";
 import type { ShortcutId } from "../keys.ts";
-import { bothOutside, viewOf } from "../layer.ts";
+import { bothOutside, graphFor, viewOf } from "../layer.ts";
 import type { Selection } from "../store.ts";
 import { cardsInBox, inModel } from "./box.ts";
 import { useCommands } from "./commands.ts";
 import { ConnectionPreview } from "./ConnectionPreview.tsx";
 import { ArrowHeads, EdgeLine } from "./EdgeLine.tsx";
-import { boxesOf, cardsOf, isSelected, keptEdges, linesOf, MIN_ZOOM, place } from "./elements.ts";
+import { boxesOf, cardsOf, ghostCards, inReadingOrder, isSelected, keptEdges, linesOf, MIN_ZOOM, place } from "./elements.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 import { NodeCard } from "./NodeCard.tsx";
-import { placesOf, SNAP } from "./places.ts";
 import { onCanvas } from "./onCanvas.ts";
+import { overLines } from "./overLines.ts";
+import { useProposed } from "./useProposed.ts";
+import { ProposedCard } from "./ProposedCard.tsx";
 import { openingViewport, READABLE } from "./opening.ts";
 import type { Size } from "./opening.ts";
 import { reveal, roomOnCanvas } from "../panel/usePanelPlacement.ts";
@@ -47,7 +49,7 @@ const ARIA_LABELS = {
   "edge.a11yDescription.default":
     "Press enter or space to select a connection. You can then press delete to remove it or escape to cancel.",
 };
-const NODE_TYPES = { card: NodeCard, standIn: StandIn, more: MoreCard, away: AwayEnd };
+const NODE_TYPES = { card: NodeCard, standIn: StandIn, more: MoreCard, away: AwayEnd, ghost: ProposedCard };
 const EDGE_TYPES = { line: EdgeLine };
 const MULTI_SELECT = ["Shift", "Meta", "Control"];
 const GRID: [number, number] = [SNAP, SNAP];
@@ -130,15 +132,36 @@ export function Canvas() {
     () => new Map([...settled, ...[...standIns].map(([id, at]) => [id, { ...at, ...STAND_IN }] as const)]),
     [settled, standIns],
   );
-  const open = layer === null ? undefined : graph.nodes.get(layer);
+  // An open proposal is drawn over all of this, and moves none of it.
+  const { proposed, overlay, drawn: drawnProposal, allBoxes } = useProposed(graph, view, layer, memory.places, boxes, unseen);
+  const onlyProposed = layer !== null && !graph.nodes.has(layer);
+  const open = layer === null ? undefined : graphFor(graph, proposed, layer).nodes.get(layer);
   const naming = useStore(ui, (state) => state.naming);
   const onlySelectedDrag = useCoarsePointer();
   const listing = useStore(ui, (state) => state.listing);
-  const nodes = useMemo(
-    () => cardsOf(view, { selection, places, standIns, open, moving, naming, onlySelectedDrag, listing }),
-    [view, selection, places, standIns, open, moving, naming, onlySelectedDrag, listing],
+  const said = useMemo(() => {
+    if (!drawnProposal) return undefined;
+    const copied = new Set(drawnProposal.cards.flatMap(({ kind, node }) => (kind === "moved" ? [node.id] : [])));
+    return { marks: overlay.marks, copied, inside: overlay.inside };
+  }, [overlay, drawnProposal]);
+  const cards = useMemo(
+    () => cardsOf(view, { selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, proposed: said }),
+    [view, selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, said],
   );
-  const lines = useMemo(() => linesOf(graph, view, selection, memory), [graph, view, selection, memory]);
+  const copies = useMemo(
+    () => drawnProposal && ghostCards(drawnProposal.cards, (node) => !graph.nodes.has(node.id), open),
+    [drawnProposal, graph, open],
+  );
+  const nodes = useMemo(() => (copies?.length ? [...cards, ...copies].sort(inReadingOrder) : cards), [cards, copies]);
+  const own = useMemo(() => linesOf(graph, view, selection, memory), [graph, view, selection, memory]);
+  const lines = useMemo(
+    () => (drawnProposal ? overLines(own, view, overlay.marks, drawnProposal, graph, proposed) : own),
+    [own, view, overlay, drawnProposal, graph, proposed],
+  );
+  const ends = useMemo(
+    () => (drawnProposal?.lines.length ? [...view.lines, ...drawnProposal.lines] : view.lines),
+    [view, drawnProposal],
+  );
   // The room there is, which how the model is first shown depends on.
   const room = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
@@ -178,8 +201,8 @@ export function Canvas() {
     if (!target) return;
     requestAnimationFrame(() => show(flow, store.getState().graph, layer, hidden.getState().types, target));
   }
-  const routes = useRoutes(view.lines, boxes, moving, opening);
-  const labels = useLabels(lines, boxes, moving, opening, routes);
+  const routes = useRoutes(ends, allBoxes, moving, opening);
+  const labels = useLabels(lines, allBoxes, moving, opening, routes);
   const lead = useStore(ui, (state) => state.drag?.lead ?? null);
   const [focusedNode, setFocusedNode] = useState<string | null>(null);
   const focusedEdge = useStore(ui, (state) => state.focusedEdge);
@@ -188,7 +211,7 @@ export function Canvas() {
     // None are left behind for whatever is open next.
     return () => keepCards([]);
   }, [nodes]);
-  const drawnNow = useCulled(nodes, lines, boxes, routes, { focusedNode, focusedEdge, naming, lead, moving }, opening);
+  const drawnNow = useCulled(nodes, lines, allBoxes, routes, { focusedNode, focusedEdge, naming, lead, moving }, opening);
   const edges = useMemo(() => place(drawnNow.edges, routes, labels), [drawnNow.edges, routes, labels]);
   useShortcuts(commands, places);
   const keepCard = useKeptCard(view);
@@ -302,7 +325,10 @@ export function Canvas() {
    * listed.
    */
   function onNodeClick(event: MouseEvent, node: CardNode) {
-    if (isOpenButton(event.target)) {
+    if (node.type === "ghost") {
+      // Its button is all of it that takes a click.
+      if (event.detail <= 1) commands.openProposed(node.data.ghost!.node.id);
+    } else if (isOpenButton(event.target)) {
       // Not the second click of two, which lands on whatever the first one brought there. With a key held that adds to
       // the selection, the click is for that.
       if (event.detail <= 1 && !event.shiftKey && !event.metaKey && !event.ctrlKey) commands.openNode(node.id);
@@ -386,7 +412,12 @@ export function Canvas() {
     if (!clickedHere.current || isOpenButton(element)) return;
     if (commands.openTarget(element)) return;
     if (element.classList.contains("react-flow__pane")) {
-      commands.addAt(flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }, { snapToGrid: false }));
+      const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }, { snapToGrid: false });
+      // What is proposed lets the pointer through, but a node added under it would not be seen.
+      const covered = drawnProposal?.cards.some(
+        ({ box }) => at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height,
+      );
+      if (!covered) commands.addAt(at);
     }
   }
 
@@ -403,10 +434,14 @@ export function Canvas() {
       </Item>
     ) : "at" in target && !several ? (
       <>
-        <MenuItem icon={Plus} onClick={() => commands.addAt(target.at)}>
-          Add node here
-        </MenuItem>
-        <MenuSeparator />
+        {!onlyProposed && (
+          <>
+            <MenuItem icon={Plus} onClick={() => commands.addAt(target.at)}>
+              Add node here
+            </MenuItem>
+            <MenuSeparator />
+          </>
+        )}
         <Item keyed="selectAll" icon={SquareDashed} onClick={commands.selectAll}>
           Select all
         </Item>
@@ -536,7 +571,7 @@ export function Canvas() {
             <Background variant={BackgroundVariant.Dots} gap={SNAP * 3} size={1.5} />
           </ReactFlow>}
         </div>
-        {view.nodes.length === 0 && (
+        {view.nodes.length === 0 && !onlyProposed && !drawnProposal?.cards.length && (
           <p className="pointer-events-none absolute inset-x-6 top-1/2 -translate-y-1/2 text-center text-sm text-muted-foreground">
             <span className="pointer-coarse:hidden">
               Double-click anywhere, or press <kbd className="rounded-sm border border-border bg-card px-1.5 font-sans">N</kbd>, to add {open ? `a node inside ${nameOf(open)}` : "the first node"}.

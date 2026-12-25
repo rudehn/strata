@@ -1,8 +1,8 @@
 // What is on screen, for what is worked out only there.
+import type { Rect } from "@strata/core";
 import { useReactFlowStoreApi } from "@xyflow/react";
 import type { Viewport } from "@xyflow/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Rect } from "./edgePaths.ts";
 import { READABLE } from "./opening.ts";
 import type { Size } from "./opening.ts";
 

@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
-import type { ErrorResponse } from "@strata/core";
+import type { Agent } from "@strata/agent";
+import type { ErrorResponse, Settings } from "@strata/core";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { compress } from "hono/compress";
 import { HttpError } from "./errors.ts";
+import { chatRoutes } from "./routes/chat.ts";
 import { modelRoutes } from "./routes/models.ts";
 import { contentSecurityPolicy, ownSiteOnly, securityHeaders } from "./security.ts";
 import type { ModelStore } from "./store/modelStore.ts";
@@ -16,6 +18,10 @@ interface Options {
   allowedHosts: string[];
   /** The folder holding the built web app. Without one, only the API is served. */
   webRoot?: string;
+  /** What answers in the chat. Without one there is no chat. */
+  agent?: Agent;
+  /** Aborts when the server is told to stop. */
+  stopping?: AbortSignal;
 }
 
 const sendError = (c: Context, { status, code, message, index }: HttpError) =>
@@ -23,7 +29,7 @@ const sendError = (c: Context, { status, code, message, index }: HttpError) =>
 
 const nothingHere = () => new HttpError(404, "not-found", "There is nothing at this address.");
 
-export function createApp({ store, allowedHosts, webRoot }: Options): Hono {
+export function createApp({ store, allowedHosts, webRoot, agent, stopping }: Options): Hono {
   const indexHtml = webRoot === undefined ? undefined : readFileSync(join(webRoot, "index.html"), "utf8");
 
   const app = new Hono();
@@ -38,7 +44,9 @@ export function createApp({ store, allowedHosts, webRoot }: Options): Hono {
     }
     return c.json({ status: "ok" });
   });
+  app.get("/api/settings", (c) => c.json<Settings>({ chat: agent?.about ?? null }));
   app.route("/api", modelRoutes(store));
+  if (agent) app.route("/api", chatRoutes(store, agent, stopping));
   app.all("/api/*", () => {
     throw nothingHere();
   });

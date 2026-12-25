@@ -44,7 +44,7 @@ export function openingViewport(nodes: CardNode[], { width, height, covered = 0,
   const whole = fitted(nodes);
   if (whole.zoom >= READABLE) return below(whole);
   // What stands in for the outside can be panned to.
-  const inside = nodes.filter(({ type }) => type === "card");
+  const inside = nodes.filter(({ type, data }) => type === "card" || (type === "ghost" && data.ghost!.kind !== "outside"));
   if (inside.length === 0) return below(whole);
   const within = fitted(inside);
   if (within.zoom >= READABLE) return below(within);

@@ -6,6 +6,8 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { sql } from "kysely";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
+import { following, gate, startLanguage } from "../../../e2e/language.ts";
+import type { Config } from "./config.ts";
 import { connect } from "./db/connect.ts";
 import { migrate } from "./db/migrate.ts";
 import { run } from "./run.ts";
@@ -42,7 +44,12 @@ function fakeHost() {
   };
 }
 
-const config = async (databaseUrl: string) => ({ databaseUrl, port: await freePort(), allowedHosts: ["localhost"] });
+const config = async (databaseUrl: string): Promise<Config> => ({
+  databaseUrl,
+  port: await freePort(),
+  allowedHosts: ["localhost"],
+  agent: null,
+});
 
 const health = (port: number) => fetch(`http://127.0.0.1:${port}/api/health`);
 
@@ -57,6 +64,37 @@ describe("run", () => {
 
     expect(await host.exited).toBe(0);
     await expect(health(settings.port)).rejects.toThrow();
+  });
+
+  it("ends an answer that is under way on SIGTERM, and exits cleanly", async () => {
+    const language = await startLanguage();
+    const rest = gate();
+    language.says([{ text: "Looking" }, { wait: rest.wait }]);
+    const host = fakeHost();
+    const port = await freePort();
+    const agent = { provider: "openai-compatible", model: "scripted", baseUrl: `http://127.0.0.1:${language.port}/v1` } as const;
+    const settings = { ...(await config(container.getConnectionUri())), port, allowedHosts: [`127.0.0.1:${port}`], agent };
+    await run(settings, host, { stopWithin: 5000 });
+    const url = `http://127.0.0.1:${port}/api/models`;
+    const post = (path: string, body: unknown) =>
+      fetch(url + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const { id } = (await (await post("", { name: "Shop", description: "" })).json()) as { id: string };
+    const messages = [{ id: "u1", role: "user", parts: [{ type: "text", text: "What is here?" }] }];
+    const response = await post(`/${id}/chat`, { messages, proposal: null });
+    const answering = following(response);
+    await answering.until("Looking");
+    const started = Date.now();
+
+    host.signal("SIGTERM");
+    const text = await answering.rest();
+
+    expect(await host.exited).toBe(0);
+    expect(Date.now() - started).toBeLessThan(2000);
+    // The answer is not said to be over, so that the chat says it broke off.
+    expect(text).not.toContain('"type":"finish"');
+    expect(await language.requests[0]!.ended).toBe("given up");
+    expect(error).not.toHaveBeenCalled();
+    await language.stop();
   });
 
   it("exits within the deadline while a request is stalled, and says so", async () => {

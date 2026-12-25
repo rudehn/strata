@@ -23,8 +23,9 @@ import { EditorToolbar } from "./EditorToolbar.tsx";
 import { KeysDialog } from "./KeysDialog.tsx";
 import { hiddenTypes } from "./hiddenTypes.ts";
 import { nameOf } from "./actions.ts";
-import { createMemory, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
+import { createMemory, graphFor, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
 import type { Memory } from "./layer.ts";
+import { isExpected, proposals, proposedOf, useKeptProposal, useProposal } from "./proposals.ts";
 import { LostAlert } from "./LostAlert.tsx";
 import { closeRefusal, losses, reportLoss, say } from "./notices.ts";
 import { PropertiesPanel } from "./panel/PropertiesPanel.tsx";
@@ -93,6 +94,7 @@ function Editor({ id, asked, store }: { id: string; asked: LayerId; store: Edito
   const lost = useStore(losses, (all) => all[id.toLowerCase()]);
   const [ui] = useState(createUi);
   const [memory] = useState(createMemory);
+  useKeptProposal(id, store);
   const layer = useStandingLayer(id, asked, store, memory);
   // A model that has gone gives up the title as well.
   useTitle(gone ? undefined : name);
@@ -112,7 +114,14 @@ function Editor({ id, asked, store }: { id: string; asked: LayerId; store: Edito
 
 /** The layer on screen. When the one in the address is not there, goes to what is, and says so. */
 function useStandingLayer(id: string, asked: LayerId, store: EditorStore, memory: Memory): LayerId {
-  const layer = useStore(store, (state) => memory.standingLayer(state.graph, asked));
+  // A layer may be one that only the proposal has, and after a reload the proposal takes a moment to be had.
+  const proposal = useProposal(id);
+  const heard = useStore(proposals, (all) => id.toLowerCase() in all);
+  const layer = useStore(store, (state) =>
+    asked !== null && !heard && isExpected(id) && !state.graph.nodes.has(asked)
+      ? asked
+      : memory.standingLayer(state.graph, asked, proposedOf(state.graph, proposal)),
+  );
   const gone = useStore(store, (state) => state.gone);
   const navigate = useNavigate();
   const toast = useToast();
@@ -123,7 +132,8 @@ function useStandingLayer(id: string, asked: LayerId, store: EditorStore, memory
   useEffect(() => {
     if (gone || asked === null || layer === asked || told.current === asked) return;
     told.current = asked;
-    const { graph } = store.getState();
+    const real = store.getState().graph;
+    const graph = graphFor(real, proposedOf(real, proposals.getState()[id.toLowerCase()]), layer);
     const lost = memory.lostName(asked);
     // One such message at a time: going back through several such addresses is one piece of news.
     said.current?.close();
@@ -146,7 +156,7 @@ function useStandingLayer(id: string, asked: LayerId, store: EditorStore, memory
  * for, or the node that was come up from.
  */
 function useArrival(): void {
-  const { store, ui, layer, memory } = useEditor();
+  const { store, ui, modelId, layer, memory } = useEditor();
   const before = useRef(layer);
   useLayoutEffect(() => {
     memory.stand(layer);
@@ -154,7 +164,8 @@ function useArrival(): void {
     if (from === layer) return;
     before.current = layer;
     const { graph } = store.getState();
-    const target = memory.takeAsked(layer) ?? leftBehind(graph, from, layer);
+    const proposed = proposedOf(graph, proposals.getState()[modelId.toLowerCase()]);
+    const target = memory.takeAsked(layer) ?? leftBehind(graph, from, layer, proposed);
     memory.toShow(target);
     memory.toFocus(target);
     // At once to the new canvas, until there is a card to take it: whatever had it belongs to the layer that was left.
@@ -165,18 +176,24 @@ function useArrival(): void {
     if (connecting !== null || movingInto !== null || searching !== null) {
       // Something was being chosen, and what is typed on was meant for that.
       document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
-    } else if (!typing && (from === null || graph.nodes.has(from))) {
+    } else if (!typing && (from === null || graphFor(graph, proposed, from).nodes.has(from))) {
       document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
     }
-    ui.setState({ ...resting(), arrived: target !== undefined });
+    // The chat stays with the person from layer to layer.
+    const { tab, chatFocus, aboutLeftOut } = ui.getState();
+    ui.setState({ ...resting(), tab, chatFocus, aboutLeftOut, arrived: target !== undefined });
     store.getState().select(selectionOf(target));
-  }, [store, ui, layer, memory]);
+  }, [store, ui, modelId, layer, memory]);
 }
 
 function Workspace({ store }: { store: EditorStore }) {
-  const { layer, modelId } = useEditor();
+  const { layer, modelId, store: editor } = useEditor();
   useArrival();
   const commands = useCommands();
+  const heard = useStore(proposals, (all) => modelId.toLowerCase() in all);
+  const real = useStore(editor, (state) => layer === null || state.graph.nodes.has(layer));
+  // A canvas opens at what it has to show, so it waits for the proposal that the layer is in.
+  const waiting = !real && !heard && isExpected(modelId);
   return (
     <>
       <EditorToolbar commands={commands} />
@@ -191,7 +208,7 @@ function Workspace({ store }: { store: EditorStore }) {
             <LayerNotes />
           </div>
           {/* Each layer has a canvas of its own. */}
-          <Canvas key={layer ?? ""} />
+          {waiting ? <Loading /> : <Canvas key={layer ?? ""} />}
         </div>
         <PropertiesPanel store={store} />
       </div>

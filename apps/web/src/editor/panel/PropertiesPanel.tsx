@@ -1,5 +1,5 @@
 // What is selected, to read and edit: a node, a connection, a number of things, or the model itself.
-import { Button, SidePanel } from "@rudehn/ui";
+import { Button, cn, SidePanel, Tab, Tabs, TabsList, TabsPanel } from "@rudehn/ui";
 import { connectionsFromInside, modelSchema, operationSchema } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, MoreId, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
@@ -13,6 +13,7 @@ import type { StoreApi } from "zustand/vanilla";
 import { compareNames } from "../../lib/order.ts";
 import { nameOf } from "../actions.ts";
 import { useCommands } from "../canvas/commands.ts";
+import { useChatSettings } from "../chatSettings.ts";
 import { connectionCalled, lineWords } from "../canvas/lineWords.ts";
 import { focusNode, useKeptKeys, useKeptRow } from "../canvas/focus.ts";
 import { useEditor } from "../canvas/ui.ts";
@@ -24,6 +25,8 @@ import { PropertyList } from "./PropertyList.tsx";
 import type { Suggestion } from "./PropertyList.tsx";
 import type { PropertyKind } from "./PropertyValueInput.tsx";
 import type { Parsed } from "./useDraft.ts";
+import { ChatTab } from "./ChatTab.tsx";
+import { useKeyboardRoom } from "./useKeyboardRoom.ts";
 import { reveal, revealAll, usePanelOpen } from "./usePanelPlacement.ts";
 
 type Subject =
@@ -676,7 +679,11 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const entering = useStore(ui, (state) => state.entering);
   const arrived = useStore(ui, (state) => state.arrived);
   const made = useStore(ui, (state) => state.made);
-  const open = usePanelOpen(subject !== null, entering || arrived);
+  const chat = useChatSettings();
+  const tab = useStore(ui, (state) => state.tab);
+  const chatting = chat !== null && tab === "chat";
+  const open = usePanelOpen(chatting || subject !== null, chatting || entering || arrived);
+  const room = useKeyboardRoom(open && chatting);
   const kind = subject?.kind;
   const id = subject && "id" in subject ? subject.id : undefined;
   const node = subject?.kind === "node" ? subject.id : undefined;
@@ -698,8 +705,12 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
 
   useEffect(() => {
     if (!open || !entering) return;
-    const first = '[data-slot="side-panel-body"] :is(textarea, input, button, a)';
-    const field = document.querySelector<HTMLElement>(first);
+    const body = '[data-slot="side-panel-body"]';
+    const controls = ":is(textarea, input, button, a)";
+    // With a chat the tabs come first, and it is what they lead to that is gone into.
+    const field =
+      document.querySelector<HTMLElement>(`${body} [data-details] ${controls}`) ??
+      document.querySelector<HTMLElement>(`${body} ${controls}`);
     field?.focus({ preventScroll: true });
     // A connection has no name field on the canvas: this is it, so it is taken whole, to be typed over.
     if (kind === "edge" && field instanceof HTMLTextAreaElement) field.select();
@@ -745,6 +756,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
 
   function close(): void {
     back();
+    if (chatting) ui.setState({ tab: "details" });
     if (nothingSelected) ui.setState({ details: false, listing: null });
     else store.getState().select({ nodes: new Set(), edges: new Set() });
   }
@@ -752,6 +764,8 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   function onKeyDown(event: KeyboardEvent) {
     const target = event.target as Element;
     if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.contains(target)) return;
+    // It is the composition's that is being typed, which it ends.
+    if (event.nativeEvent.isComposing) return;
     // The first Escape closes an open list.
     if (target.getAttribute("aria-expanded") === "true") return;
     event.preventDefault();
@@ -759,26 +773,83 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
     back();
   }
 
-  if (!subject) return null;
+  /** The other side of the panel. With nothing selected, the details are the model's or the open node's. */
+  function pick(value: string): void {
+    if (value === "chat") ui.setState({ tab: "chat" });
+    else ui.setState({ tab: "details", ...(nothingSelected && { details: true }) });
+  }
+
+  const title = !subject ? "" : subject.kind === "more" ? `${behind} more` : TITLES[subject.kind];
+  /* Fields belong to one thing: another gets its own, and what was typed goes where it was typed. */
+  const content = subject && (
+    <Content key={id ?? subject.kind}>
+      {subject.kind === "node" && <NodeDetails store={store} id={subject.id} />}
+      {subject.kind === "edge" && <EdgeDetails store={store} id={subject.id} />}
+      {subject.kind === "several" && <Several store={store} />}
+      {subject.kind === "model" && <ModelDetails store={store} />}
+      {subject.kind === "more" && <More store={store} id={subject.id} />}
+      {subject.kind === "own" && <Own store={store} />}
+    </Content>
+  );
+
+  if (!chatting && !subject) return null;
+
+  // Without a chat the panel is as it always was.
+  if (!chat) {
+    return (
+      <SidePanel
+        open={open}
+        title={title}
+        onClose={close}
+        onKeyDown={onKeyDown}
+        data-no-letters
+        className="strata-panel max-sm:max-h-[45dvh]"
+      >
+        {content}
+      </SidePanel>
+    );
+  }
 
   return (
-    <SidePanel
-      open={open}
-      title={subject.kind === "more" ? `${behind} more` : TITLES[subject.kind]}
-      onClose={close}
-      onKeyDown={onKeyDown}
-      data-no-letters
-      className="strata-panel max-sm:max-h-[45dvh]"
-    >
-      {/* Fields belong to one thing: another gets its own, and what was typed goes where it was typed. */}
-      <Content key={id ?? subject.kind}>
-        {subject.kind === "node" && <NodeDetails store={store} id={subject.id} />}
-        {subject.kind === "edge" && <EdgeDetails store={store} id={subject.id} />}
-        {subject.kind === "several" && <Several store={store} />}
-        {subject.kind === "model" && <ModelDetails store={store} />}
-        {subject.kind === "more" && <More store={store} id={subject.id} />}
-        {subject.kind === "own" && <Own store={store} />}
-      </Content>
-    </SidePanel>
+    <Tabs className="contents" value={chatting ? "chat" : "details"} onValueChange={pick}>
+      <SidePanel
+        open={open}
+        // Said to a screen reader as the panel's name. What is seen at the top of it are the tabs.
+        title={chatting ? "Chat" : title}
+        onClose={close}
+        onKeyDown={onKeyDown}
+        data-no-letters
+        style={room}
+        className={cn(
+          "strata-panel relative",
+          // The header holds only the close button now, which stands beside the tabs.
+          "[&>div:first-child]:absolute [&>div:first-child]:top-0 [&>div:first-child]:right-0 [&>div:first-child]:z-10 [&>div:first-child]:size-12 [&>div:first-child]:p-0",
+          "[&>div:first-child>div]:top-4 pointer-coarse:[&>div:first-child>div]:top-2.5 [&>div:first-child>div]:right-4 [&>div:first-child>h2]:sr-only",
+          "[&>[data-slot=side-panel-body]]:p-0",
+          chatting
+            ? cn(
+                "max-sm:h-[60dvh] max-sm:max-h-[60dvh] [&>[data-slot=side-panel-body]]:flex [&>[data-slot=side-panel-body]]:flex-col [&>[data-slot=side-panel-body]]:overflow-hidden",
+                // Taller while a proposal is open, as there is then its card to read and to press beside the answer.
+                "max-sm:has-data-[proposal]:h-[75dvh] max-sm:has-data-[proposal]:max-h-[75dvh]",
+              )
+            : "max-sm:max-h-[45dvh]",
+        )}
+      >
+        <TabsList aria-label="Panel" className="sticky top-0 z-[5] min-h-12 shrink-0 items-end bg-card px-2">
+          <Tab value="details">Details</Tab>
+          <Tab value="chat">Chat</Tab>
+        </TabsList>
+        <TabsPanel value="details" tabIndex={-1} data-details className="px-4 pt-3 pb-4">
+          {/* The panel is named after it already. */}
+          <div aria-hidden="true" className="mb-4 text-lg font-semibold tracking-tight wrap-anywhere">
+            {title}
+          </div>
+          {content}
+        </TabsPanel>
+        <TabsPanel value="chat" tabIndex={-1} className="flex min-h-0 flex-1 flex-col pt-0">
+          <ChatTab />
+        </TabsPanel>
+      </SidePanel>
+    </Tabs>
   );
 }

@@ -1,5 +1,5 @@
 // Things on the plane, looked up by the squares they touch.
-import type { Point, Rect } from "./edgePaths.ts";
+import type { Point, Rect } from "./geometry.ts";
 
 // Room for coordinates far beyond any model, with a key that is still a whole number held exactly.
 const SPAN = 0x200000;

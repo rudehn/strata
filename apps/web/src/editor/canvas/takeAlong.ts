@@ -1,4 +1,4 @@
-import type { Point } from "../actions.ts";
+import type { Point } from "@strata/core";
 
 /**
  * Writes down where a drag has got to. Every card of it has gone as far as the lead has, which is all that is asked of

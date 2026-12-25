@@ -25,8 +25,9 @@ export function ConnectionPreview({ fromNode, fromHandle, toX, toY, pointer }: C
   const covered = at !== undefined && onCanvas(at.x, at.y).length === 0;
   // The last drawn is on top.
   const under = flow.getNodes().findLast(
-    ({ position: { x, y }, width = 0, height = 0 }) =>
-      toX >= x && toX <= x + width && toY >= y && toY <= y + height,
+    // What is only proposed cannot be connected to.
+    ({ type, position: { x, y }, width = 0, height = 0 }) =>
+      type !== "ghost" && toX >= x && toX <= x + width && toY >= y && toY <= y + height,
   );
   const onto = under && flow.getInternalNode(under.id);
   // Back on the dot it set off from, it would be taken back.

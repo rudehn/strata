@@ -1,8 +1,9 @@
 // How each line gets past the cards it does not touch: bent round them where a gentle bend is enough, and else passing
 // under them with a gap on both sides. Only where cards are and what is connected matter.
+import { Grid, overlaps } from "@strata/core";
+import type { Point, Rect } from "@strata/core";
 import { curveOf, edgePath, FAN, loopBox } from "./edgePaths.ts";
-import type { Point, Rect, Span } from "./edgePaths.ts";
-import { Grid, overlaps } from "./grid.ts";
+import type { Span } from "./edgePaths.ts";
 
 export interface LineEnds {
   id: string;

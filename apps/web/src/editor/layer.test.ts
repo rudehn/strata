@@ -3,7 +3,7 @@ import type { Graph, LayerView, Operation } from "@strata/core";
 import { addEdge, addNode, id } from "@strata/core/testFixtures";
 import { describe, expect, it } from "vitest";
 import { keptEdges, linesOf } from "./canvas/elements.ts";
-import { viewOf } from "./layer.ts";
+import { createMemory, graphFor, leftBehind, pathThrough, viewOf } from "./layer.ts";
 
 function apply(graph: Graph, ...operations: Operation[]): Graph {
   const result = applyBatch(graph, operations);
@@ -153,5 +153,33 @@ describe("a marked line that another takes in", () => {
 
   it("leaves be one of a line's connections that was gone to on its own", () => {
     expect(keptEdges(two, three, picked(9))).toEqual([id(9)]);
+  });
+});
+
+describe("a layer with a proposal open", () => {
+  // 1 holds 2, and 3 is beside 1. It is proposed to move 1 into 3, and to add 4 inside 2.
+  const real = apply(emptyGraph("Depot"), addNode(1), addNode(2, { parentId: id(1) }), addNode(3));
+  const proposed = apply(real, { op: "updateNode", id: id(1), set: { parentId: id(3) } }, addNode(4, { parentId: id(2) }));
+  const ids = (nodes: readonly { id: string }[]) => nodes.map((node) => node.id);
+
+  it("is read from the model where the model has it", () => {
+    expect(graphFor(real, proposed, id(1))).toBe(real);
+    expect(graphFor(real, proposed, null)).toBe(real);
+    expect(graphFor(real, proposed, id(4))).toBe(proposed);
+  });
+
+  it("is where the model has it, also above one that is only proposed", () => {
+    expect(ids(pathThrough(real, proposed, id(2)))).toEqual([id(1), id(2)]);
+    expect(ids(pathThrough(real, proposed, id(4)))).toEqual([id(1), id(2), id(4)]);
+    expect(leftBehind(real, id(4), null, proposed)).toEqual({ node: id(1) });
+  });
+
+  it("stands although it would be removed, and leads back to what is left once it has gone", () => {
+    const without = apply(real, { op: "removeNode", id: id(1) });
+    const memory = createMemory();
+
+    expect(memory.standingLayer(real, id(2), without)).toBe(id(2));
+    expect(memory.standingLayer(real, id(4), proposed)).toBe(id(4));
+    expect(memory.standingLayer(real, id(4), real)).toBe(id(2));
   });
 });

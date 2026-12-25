@@ -1,7 +1,8 @@
+import type { Point, Rect } from "@strata/core";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { edgePath, FAN, fanOut } from "./edgePaths.ts";
-import type { Point, Rect, Span } from "./edgePaths.ts";
+import type { Span } from "./edgePaths.ts";
 import { Router, routeLines, hits, inside } from "./routes.ts";
 import type { LineEnds, Route } from "./routes.ts";
 

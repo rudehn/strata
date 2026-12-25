@@ -1,7 +1,8 @@
 // Where each edge's name goes, so that names keep clear of the cards, of one another and of other lines.
+import type { Point, Rect } from "@strata/core";
+import { Grid, overlaps } from "@strata/core";
 import { edgePath, loopBox, loopHeight, loopMiddle } from "./edgePaths.ts";
-import type { EdgePath, Point, Rect } from "./edgePaths.ts";
-import { Grid, overlaps } from "./grid.ts";
+import type { EdgePath } from "./edgePaths.ts";
 import { STRAIGHT } from "./routes.ts";
 import type { Route, Routes } from "./routes.ts";
 
@@ -19,6 +20,8 @@ export interface Named {
   small: boolean;
   /** As given by fanOut. */
   offset: number;
+  /** Whether a sign stands before the name, which there is then room to be made for, also with no name. */
+  sign?: boolean;
 }
 
 export interface Label {
@@ -39,6 +42,8 @@ export const TWO_ROWS = 31;
 // The second row's 10.5 px, of the 12 px names are measured in.
 const SMALL = 10.5 / 12;
 const WIDEST = 176;
+// A sign before a name, and the gap after it.
+export const SIGN = 16;
 // Narrower than this shows too little of a name to be worth it.
 const NARROWEST = 28;
 // Left to see of the line at each end of a name, arrowhead and all.
@@ -241,8 +246,9 @@ function between(gaps: Route["gaps"]): [number, number][] {
 
 /** The places for a label along a line, the best first. */
 function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
-  const { name, ends, named, small, offset } = edge;
-  const full = textWidth(name, small) + PADDING;
+  const { name, ends, named, small, offset, sign } = edge;
+  const extra = sign ? SIGN : 0;
+  const full = textWidth(name, small) + PADDING + extra;
   const widest = Math.min(WIDEST, full);
   // A type says less than a name, so is left out rather than cut short or put on top of something.
   const type = !named && !small;
@@ -279,8 +285,8 @@ function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
   const on: Size[] = [];
   const off: Size[] = [];
   // Not where the second row would have a name cut that shows whole without it.
-  if (ends && (full <= WIDEST || !wholeIn(name, Math.max(inline, beside)))) {
-    const width = Math.min(WIDEST, Math.max(full, textWidth(ends, true) + PADDING));
+  if (ends && (full <= WIDEST || !wholeIn(name, Math.max(inline, beside) - extra))) {
+    const width = Math.min(WIDEST, Math.max(full, textWidth(ends, true) + PADDING + extra));
     const both = { width, lines: 1, ends: true, form: 0, spare: true } as const;
     if (room(path.chord, TWO_ROWS) >= width) on.push({ ...both, dx: 0, dy: 0 });
     if (besideUpTo(width) >= width) off.push(...bothSides(both));
@@ -289,7 +295,7 @@ function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
   const narrowest = Math.min(NARROWEST, full);
   const first = (width: number) => {
     // Where a line ends is never wrapped: each of its two ends is cut on its own.
-    const lines = small ? 1 : linesFor(name, width);
+    const lines = small ? 1 : linesFor(name, width - extra);
     const form: Form = width < widest && lines === 1 ? 2 : 1;
     return { width, lines, ends: false, form, spare: droppable };
   };
@@ -473,13 +479,22 @@ export class Labeller {
       sameRect(last.source, source) &&
       sameRect(last.target, target);
     const was = last?.edge;
-    if (unmoved && was!.name === name && was!.ends === ends && was!.named === named && was!.small === small) return;
+    if (
+      unmoved &&
+      was!.name === name &&
+      was!.ends === ends &&
+      was!.named === named &&
+      was!.small === small &&
+      was!.sign === edge.sign
+    ) {
+      return;
+    }
     if (unmoved) {
       last.edge = edge;
       last.choice = undefined;
       // The place it leaves may be what another name was waiting for.
       if (last.label) this.#gone.push(boxAt(last.label));
-      if (name === "") this.#pending.delete(last);
+      if (name === "" && !edge.sign) this.#pending.delete(last);
       else this.#pending.add(last);
       this.#unlabel(last);
       return;
@@ -495,7 +510,7 @@ export class Labeller {
     }
     this.#lineGrid.add(line.cells, line);
     this.#come.push({ line });
-    if (name !== "") this.#pending.add(line);
+    if (name !== "" || edge.sign) this.#pending.add(line);
   }
 
   #takeEdges(edges: readonly Named[]): void {

@@ -1,0 +1,61 @@
+/* What Markdown makes of an answer, at the panel's own sizes. */
+.chat-answer {
+  overflow-wrap: anywhere;
+}
+.chat-answer > * + * {
+  margin-top: 0.5rem;
+}
+.chat-answer ul,
+.chat-answer ol {
+  padding-left: 1.25rem;
+}
+.chat-answer ul {
+  list-style: disc;
+}
+.chat-answer ol {
+  list-style: decimal;
+}
+/* A task's box stands where the bullet would. */
+.chat-answer ul > .task-list-item {
+  list-style: none;
+  margin-left: -1.25rem;
+}
+.chat-answer li + li {
+  margin-top: 0.125rem;
+}
+.chat-answer blockquote {
+  border-left: 2px solid var(--border);
+  padding-left: 0.75rem;
+  color: var(--muted-foreground);
+}
+.chat-answer code,
+.chat-full {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.75rem;
+}
+.chat-answer pre,
+.chat-full {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.5rem;
+}
+.chat-full {
+  max-height: 12rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-table {
+  overflow-x: auto;
+}
+.chat-answer th,
+.chat-answer td {
+  border: 1px solid var(--border);
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+.chat-answer hr {
+  border-color: var(--border);
+}

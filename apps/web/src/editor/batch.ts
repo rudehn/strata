@@ -9,6 +9,8 @@ import type { Entry, Part, Waiting } from "./history.ts";
 export interface Batch extends Waiting {
   batchId: string;
   summary: string;
+  /** Who it is recorded as, "You" when absent. */
+  author?: "Assistant";
   operations: Operation[];
   /** The history entry this batch makes, or adds to. */
   entry: Entry;

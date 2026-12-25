@@ -111,9 +111,13 @@ const TAKEN_SINCE = ".react-flow input, [role=dialog] input";
 
 /** Once it has been drawn, and whatever was closing has given the focus back. */
 export function focusNode(id: string | undefined): void {
+  const before = document.activeElement;
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
-      if (!document.activeElement?.matches(TAKEN_SINCE)) focusTarget(id)?.focus({ preventScroll: true });
+      const now = document.activeElement;
+      // The chat's field may have been asked for meanwhile. One that had the keyboard already is being left.
+      const asked = now !== before && now?.matches("[data-chat-field]");
+      if (!asked && !now?.matches(TAKEN_SINCE)) focusTarget(id)?.focus({ preventScroll: true });
     }),
   );
 }
@@ -155,6 +159,8 @@ const lineOf = (graph: Graph, layer: LayerId, hidden: ReadonlySet<string>, edgeI
 
 /** Gives what is drawn already the keyboard. @returns whether it was there to take it. */
 export function focusDrawn(graph: Graph, layer: LayerId, hidden: ReadonlySet<string>, target: Target): boolean {
+  // What is only proposed takes no focus.
+  if ("proposed" in target) return false;
   const found =
     "node" in target
       ? element(target.node)
@@ -171,6 +177,8 @@ export function show(
   hidden: ReadonlySet<string>,
   target: Target,
 ): void {
+  // Copies, and the cards that a new connection would join, whichever id each is drawn under.
+  if ("proposed" in target) return revealAll(flow, [...target.proposed, ...target.proposed.map((id) => `proposed:${id}`)]);
   if ("node" in target) {
     if (target.with?.length) return revealAll(flow, [target.node, ...target.with]);
     return reveal(flow, target.node, true);
@@ -201,7 +209,7 @@ export function focusAfter(graph: Graph, gone: readonly string[], drawn: readonl
     }),
   );
   // What is outside is not somewhere to be left.
-  const left = drawn.filter(({ id, type }) => !going.has(id) && type !== "standIn" && type !== "more");
+  const left = drawn.filter(({ id, type }) => !going.has(id) && type !== "standIn" && type !== "more" && type !== "ghost");
   const near = left.filter(({ id }) => connected.has(id));
   const distance = ({ position }: Node) => Math.hypot(position.x - from.x, position.y - from.y);
   return (near.length > 0 ? near : left).toSorted((a, b) => distance(a) - distance(b))[0]?.id;

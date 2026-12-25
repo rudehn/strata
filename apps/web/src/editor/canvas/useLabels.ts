@@ -1,6 +1,5 @@
+import type { Point, Rect } from "@strata/core";
 import { useEffect, useMemo, useState } from "react";
-import type { Point } from "../actions.ts";
-import type { Rect } from "./edgePaths.ts";
 import type { LineEdge } from "./elements.ts";
 import { hasLabelFont, Labeller, loadLabelFont } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
@@ -9,11 +8,12 @@ import { rectOfArea, useViewArea } from "./useViewArea.ts";
 import type { Opening } from "./useViewArea.ts";
 
 function namedOf({ id, source, target, data }: LineEdge): Named {
-  const { words, offset } = data!;
+  const { words, offset, mark } = data!;
   // Where there is nothing but where the line ends, that is the first row, in its own smaller text.
   const { main, ends, named } = words;
   const rows = main ? { name: main, ends, small: false } : { name: ends, ends: "", small: ends !== "" };
-  return { id, sourceId: source, targetId: target, ...rows, named, offset };
+  // A marked line has its place for the sign, as a named one does.
+  return { id, sourceId: source, targetId: target, ...rows, named: named || mark !== undefined, offset, sign: mark !== undefined };
 }
 
 /** Whether the labeller would be told the same of both, which selecting leaves so. */
@@ -26,7 +26,8 @@ const sameToPlace = (a: readonly LineEdge[], b: readonly LineEdge[]) =>
       edge.source === other.source &&
       edge.target === other.target &&
       edge.data!.offset === other.data!.offset &&
-      edge.data!.words === other.data!.words
+      edge.data!.words === other.data!.words &&
+      edge.data!.mark === other.data!.mark
     );
   });
 

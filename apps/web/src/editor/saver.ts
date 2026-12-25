@@ -5,6 +5,8 @@ import { ApiError } from "../api/client.ts";
 type Held = "offline" | "blocked";
 
 export type SaveState = "saved" | "saving" | Held;
+/** How the wait for the queue ended. */
+export type Settled = "saved" | "held" | "lost";
 
 /** What the saver asks of, and tells, whoever fills its queue. */
 export interface Outbox<Batch> {
@@ -38,6 +40,11 @@ export interface Saver<Batch> {
   drop(): Batch[];
   /** Stops for good: no more timers, listeners or requests, whatever is still unsaved. */
   dispose(): void;
+  /**
+   * Resolves once nothing is waiting, "saved"; or once it cannot be saved for now, "held"; or once something that was
+   * waiting is never going to be, "lost".
+   */
+  settled(): Promise<Settled>;
 }
 
 // In milliseconds; the last one repeats.
@@ -80,6 +87,11 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let listening = false;
   let disposed = false;
+  const awaiting: ((outcome: Settled) => void)[] = [];
+
+  function answerAwaiting(outcome: Settled): void {
+    for (const answer of awaiting.splice(0)) answer(outcome);
+  }
 
   function stopWaiting(): void {
     clearTimeout(timer);
@@ -105,6 +117,8 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
     }
     listen();
     outbox.changed();
+    if (queue.length === 0) answerAwaiting("saved");
+    else if (held) answerAwaiting("held");
   }
 
   function waitAndSend(): void {
@@ -165,6 +179,7 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
             // The server has answered, so whatever stays need not wait.
             held = undefined;
             failures = 0;
+            answerAwaiting("lost");
             outbox.refused(error, lost);
             update();
           }
@@ -225,6 +240,7 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
     drop() {
       const lost = queue.map(({ batch }) => batch);
       queue = [];
+      if (lost.length > 0) answerAwaiting("lost");
       update();
       return lost;
     },
@@ -232,6 +248,12 @@ export function createSaver<Batch>(outbox: Outbox<Batch>): Saver<Batch> {
       disposed = true;
       stopWaiting();
       listen();
+      answerAwaiting("lost");
+    },
+    settled() {
+      if (queue.length === 0) return Promise.resolve("saved");
+      if (held) return Promise.resolve("held");
+      return new Promise((resolve) => awaiting.push(resolve));
     },
   };
 }

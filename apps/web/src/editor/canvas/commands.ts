@@ -1,25 +1,25 @@
 // What can be done on the canvas, from the keyboard, the toolbar or a menu.
+import { isPhone } from "../../lib/phone.ts";
 import { useToast } from "@rudehn/ui";
-import { DEFAULT_NODE_SIZE, isMore } from "@strata/core";
-import type { LayerId, MoreId } from "@strata/core";
+import { DEFAULT_NODE_SIZE, freeSpot, isMore, layerView, snap } from "@strata/core";
+import type { LayerId, MoreId, Point, Rect } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
 import { useNavigate } from "react-router";
 import { addNode, connect, deletionOf, duplicate, moveInto, moveNodes, nameOf, swapEnds } from "../actions.ts";
-import type { Deletion, Point } from "../actions.ts";
+import type { Deletion } from "../actions.ts";
+import { chatSettings } from "../chatSettings.ts";
 import { changeElsewhere } from "../elsewhere.ts";
-import { layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
+import { graphFor, layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
 import type { Target } from "../layer.ts";
 import { useRefuse } from "../notices.ts";
+import { proposals, proposedOf } from "../proposals.ts";
 import { byKeyboard } from "../press.ts";
 import { coveredTop, fitAll } from "../panel/usePanelPlacement.ts";
 import { cardOf, everyCard } from "./everyCard.ts";
 import { focusAfter, focusDrawn, focusNode, revealEnds, show } from "./focus.ts";
-import type { Rect } from "./edgePaths.ts";
-import { freeSpot } from "./freeSpot.ts";
 import { onLines } from "./onLines.ts";
 import { routerOf } from "./routers.ts";
-import { snap } from "./places.ts";
 import { useEditor } from "./ui.ts";
 import { isCoarse } from "./useCoarsePointer.ts";
 
@@ -27,6 +27,10 @@ const BLOCKED = {
   undo: "Nothing was undone, because newer changes are in the way.",
   redo: "Nothing was redone, because newer changes are in the way.",
 };
+
+// The last thing said of a change taken back or made again. A phone shows one at a time, as two cover most of what is
+// left of the canvas above its sheet.
+let reversal: { close: () => void } | undefined;
 
 export function useCommands() {
   const { store, ui, modelId, layer, memory, hidden } = useEditor();
@@ -42,6 +46,13 @@ export function useCommands() {
     const unseen = () => hidden.getState().types;
     const viewAt = (at: LayerId) => viewOf(store.getState().graph, at, unseen());
     const reveal = (at: LayerId, target: Target) => show(flow, store.getState().graph, at, unseen(), target);
+    /** The model with what is proposed, where there are layers that the model does not have yet. */
+    const asProposed = () => proposedOf(store.getState().graph, proposals.getState()[modelId.toLowerCase()]);
+    /** Whether the layer on screen is one that there is only in the proposal, which nothing can be edited in. */
+    const onlyProposed = () => {
+      const layer = here();
+      return layer !== null && !store.getState().graph.nodes.has(layer);
+    };
 
     /** Makes the move in hand part of the model. */
     function settle(): void {
@@ -67,6 +78,7 @@ export function useCommands() {
 
     /** Adds a node with its corner there and starts naming it. */
     function add(corner: Point): string | undefined {
+      if (onlyProposed()) return undefined;
       const id = addNode(store, layer, corner);
       if (!id) return undefined;
       store.getState().select({ nodes: new Set([id]), edges: new Set() });
@@ -136,6 +148,7 @@ export function useCommands() {
       const elsewhere = changeElsewhere(before, store.getState().graph, here(), inPanel(), unseen());
       // Taking away what was hidden shows nothing here, and leaves nowhere to go.
       const nowhere = elsewhere && !elsewhere.target && elsewhere.layer === here();
+      if (elsewhere && isPhone()) reversal?.close();
       const said =
         elsewhere &&
         toast.show({
@@ -151,6 +164,7 @@ export function useCommands() {
                 },
               },
         });
+      if (said) reversal = said;
       const conflicts = await answered;
       // Not done after all, and why has been said.
       if (conflicts === null) said?.close();
@@ -229,7 +243,8 @@ export function useCommands() {
     /** As goTo, for a message's button, whose target may have been deleted since. */
     function goThere(to: LayerId, target?: Target): void {
       const { graph } = store.getState();
-      if (target && !("node" in target ? graph.nodes.has(target.node) : graph.edges.has(target.edge))) return gone();
+      const there = (of: Target) => ("node" in of ? graph.nodes.has(of.node) : "edge" in of && graph.edges.has(of.edge));
+      if (target && !there(target)) return gone();
       goTo(to, target);
     }
 
@@ -313,7 +328,24 @@ export function useCommands() {
       if (ui.getState().drag) return;
       leave();
       store.getState().select({ nodes: new Set(), edges: new Set() });
-      ui.setState({ listing: what, details: false });
+      ui.setState({ listing: what, details: false, tab: "details" });
+    }
+
+    /** Goes to a node or a connection that only the proposal has, and brings it into view. */
+    function goToProposed(kind: "node" | "connection", id: string): void {
+      const proposed = asProposed();
+      if (kind === "node") {
+        const node = proposed.nodes.get(id);
+        return node ? goTo(node.parentId, { proposed: [id] }) : gone();
+      }
+      const edge = proposed.edges.get(id);
+      if (!edge) return gone();
+      const at = layerOfEdge(proposed, id, here(), unseen());
+      // Drawn also where its type is hidden.
+      const types = new Set(unseen());
+      types.delete(edge.type);
+      const line = layerView(proposed, at, types).lines.find(({ edges }) => edges.some((edge) => edge.id === id));
+      goTo(at, { proposed: line ? [line.sourceId, line.targetId] : [] });
     }
 
     /** Goes to where a connection is drawn on its own, if it is anywhere, and selects it there. */
@@ -352,7 +384,21 @@ export function useCommands() {
       leave();
       store.getState().select({ nodes: new Set(), edges: new Set([id]) });
       // A finger has not asked for the keyboard, which would lie over half of what was just drawn.
-      ui.setState({ made: id, listing: null, details: false, entering: !isCoarse() });
+      // With the chat showing it stays so, and there is no field of the connection's to go to.
+      ui.setState({ made: id, listing: null, details: false, entering: !isCoarse() && ui.getState().tab !== "chat" });
+    }
+
+    /**
+     * Shows the chat and puts the keyboard in its field.
+     * @returns whether there is a chat to show.
+     */
+    function ask(): boolean {
+      if (!chatSettings.getState().chat || ui.getState().drag) return false;
+      settle();
+      // Until the field is there, what is typed is meant for it, and means nothing to the canvas.
+      document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
+      ui.setState({ tab: "chat", chatFocus: true });
+      return true;
     }
 
     /** Opens a node of this layer. A stand-in opens where its node is, with it selected. */
@@ -369,7 +415,7 @@ export function useCommands() {
     function nameConnection(id: string): void {
       settle();
       store.getState().select({ nodes: new Set(), edges: new Set([id]) });
-      ui.setState({ entering: true });
+      ui.setState({ entering: true, tab: "details" });
     }
 
     /** As nameConnection, for a line on screen, which may stand for several: they are then all selected, to be read. */
@@ -379,7 +425,7 @@ export function useCommands() {
       if (line.edges.length === 1) return nameConnection(line.edges[0]!.id);
       settle();
       store.getState().select({ nodes: new Set(), edges: new Set(line.edges.map((edge) => edge.id)) });
-      ui.setState({ entering: true });
+      ui.setState({ entering: true, tab: "details" });
     }
 
     /** Selects a line's connections. Pressed again with Enter, goes into the panel for them. */
@@ -399,13 +445,23 @@ export function useCommands() {
       /** Selects a node, in the layer it is in. */
       showNode: (id: string) => goTo(layerOf(store.getState().graph, id), { node: id }),
       showEdge,
+      /** Goes to a node or a connection that a link names. */
+      goToThing: (kind: "node" | "connection", id: string) => {
+        const { graph } = store.getState();
+        if (!(kind === "node" ? graph.nodes : graph.edges).has(id)) return goToProposed(kind, id);
+        if (kind === "connection") showEdge(id);
+        else goTo(layerOf(store.getState().graph, id), { node: id });
+      },
+      ask,
       goToEdge,
       list,
       /** Opens the layer above this one. */
       up: () => {
         const layer = here();
-        if (layer !== null) goTo(layerOf(store.getState().graph, layer));
+        if (layer !== null) goTo(layerOf(graphFor(store.getState().graph, asProposed(), layer), layer));
       },
+      /** Opens a node that is proposed, or a copy of one, to look at what would be in it. */
+      openProposed: (id: string) => goTo(id),
       enterLine,
       nameLine,
       nameConnection,
@@ -493,9 +549,10 @@ export function useCommands() {
       },
       /** Goes into the panel, which with nothing selected shows the model. */
       editDetails() {
+        if (onlyProposed() && store.getState().selection.nodes.size === 0) return;
         settle();
         const { nodes, edges } = store.getState().selection;
-        ui.setState({ entering: true, listing: null, ...(nodes.size + edges.size === 0 && { details: true }) });
+        ui.setState({ entering: true, listing: null, tab: "details", ...(nodes.size + edges.size === 0 && { details: true }) });
       },
       undo,
       redo: () => reverse("redo"),

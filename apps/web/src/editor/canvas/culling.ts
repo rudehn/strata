@@ -1,10 +1,10 @@
 // What of a large layer is drawn. React Flow would leave out a line by the box round its two cards, which a bent line
 // reaches out of, so the choosing is done here: cards and lines out of view are not given to it.
+import { overlaps } from "@strata/core";
+import type { Rect } from "@strata/core";
 import { curveOf, FAN, loopBox } from "./edgePaths.ts";
-import type { Rect } from "./edgePaths.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 import type { Routes } from "./routes.ts";
-import { overlaps } from "./grid.ts";
 
 const bare = new WeakMap<CardNode, CardNode>();
 

@@ -13,14 +13,23 @@ import type { EditError } from "./checkEdit.ts";
 import { showChanged } from "./hiddenTypes.ts";
 import { keepIdentity, pruned } from "./graph.ts";
 import { createHistory, effectsOf } from "./history.ts";
-import type { Part, Stack } from "./history.ts";
+import type { Followed, Part, Stack } from "./history.ts";
 import { isDeleted } from "./lostMessage.ts";
 import { createLostReport } from "./lostReport.ts";
 import { createSaver, retryDelay } from "./saver.ts";
-import type { SaveState } from "./saver.ts";
+import type { SaveState, Settled } from "./saver.ts";
 import { createServerCopy } from "./serverCopy.ts";
 
-export type { EditError, SaveState };
+export type { EditError, SaveState, Settled };
+
+export interface EditOptions {
+  /** Who the change is recorded as, "You" when absent. Undoing it is recorded as "You" all the same. */
+  author?: "Assistant";
+  /** Told each time the server has saved an undo or a redo of this edit. */
+  followed?: Followed;
+  /** Told once the server has the edit, with null, or has refused it, with why. */
+  done?: (refusal: Error | null) => void;
+}
 
 /** @param ofATry Whether it is only about what was just asked for, and so is of no use once something else is. */
 export type Notify = (message: string, ofATry?: boolean) => void;
@@ -50,7 +59,7 @@ export interface EditorState {
    * Edits that pass the same `visit`, with nothing done between them, are undone in one step.
    * @returns null when applied.
    */
-  edit: (summary: string, operations: Operation[], visit?: object) => EditError | null;
+  edit: (summary: string, operations: Operation[], visit?: object, options?: EditOptions) => EditError | null;
   /**
    * Shows the change taken back at once. Resolves when the server has answered: empty when fully undone, or what
    * stood in the way, with nothing changed. Null when it was not done for another reason: the change had not been
@@ -59,8 +68,11 @@ export interface EditorState {
   undo: () => Promise<Conflict[] | null>;
   redo: () => Promise<Conflict[] | null>;
   select: (selection: Selection) => void;
-  /** Reads the model again. Without an answer it stays as it is: this rejects only for a fault in the app. */
-  refresh: () => Promise<void>;
+  /**
+   * Reads the model again, and says whether it could. Without an answer it stays as it is: this rejects only for a
+   * fault in the app.
+   */
+  refresh: () => Promise<boolean>;
 }
 
 export interface EditorStore extends StoreApi<EditorState> {
@@ -73,6 +85,11 @@ export interface EditorStore extends StoreApi<EditorState> {
   onTry(listener: () => void): () => void;
   /** Whether nothing shows it and everything is saved, so that it can be let go. */
   idle(): boolean;
+  /**
+   * Resolves once nothing is waiting, "saved"; or once it cannot be saved for now, "held"; or once something that was
+   * waiting is never going to be, "lost".
+   */
+  settled(): Promise<Settled>;
   /**
    * Stops all timers, listeners and requests. Anything unsaved is lost: from then on edit returns an error, watch does
    * nothing, and undo and redo reject, as do those still waiting.
@@ -173,13 +190,15 @@ export function createEditorStore(
     take(model, known);
   }
 
-  async function refresh(): Promise<void> {
-    if (disposed) return;
+  async function refresh(): Promise<boolean> {
+    if (disposed) return false;
     try {
       await load();
+      return true;
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       if (!disposed && isDeleted(error)) lose(error, saver.drop());
+      return false;
     }
   }
 
@@ -204,8 +223,8 @@ export function createEditorStore(
       if (copy.stale) throw new ApiError(0, "stale-read", "The server's answer was out of date.");
     },
     write(batch, ahead) {
-      const { batchId, summary, operations, source } = batch;
-      if (!source) return { batchId, sessionId, summary, operations };
+      const { batchId, summary, author, operations, source } = batch;
+      if (!source) return { batchId, sessionId, summary, operations, ...(author && { author }) };
       // An undo or redo goes only in its turn: the revision it expects says nothing about what is queued ahead of it,
       // as other tabs raise the revision too.
       if (ahead > 0 || copy.stale) return null;
@@ -225,6 +244,7 @@ export function createEditorStore(
       if (copy.confirm(batch.operations, confirmed, batch.sentAfter!)) publish();
       else rebuild();
       batch.answer([]);
+      if (batch.source) batch.entry.followed?.(batch.verb === "Undo" ? "undone" : "redone");
       void catchUp();
     },
     skipped(batch) {
@@ -259,30 +279,38 @@ export function createEditorStore(
     for (const listener of tryListeners) listener();
   }
 
-  function edit(summary: string, operations: Operation[], visit?: object): EditError | null {
+  function edit(summary: string, operations: Operation[], visit?: object, options: EditOptions = {}): EditError | null {
+    const { author, followed, done = () => {} } = options;
     if (disposed) return { index: 0, code: "closed", message: closed().message };
     if (gone) return { index: 0, code: "not-found", message: "This model has been deleted." };
-    if (operations.length === 0) return null;
-    tried();
-    const checked = checkEdit(screen, operations);
-    if (checked.error) return checked.error;
-    if (checked.effects.length === 0) return null;
+    if (operations.length > 0) tried();
+    const checked = operations.length > 0 ? checkEdit(screen, operations) : undefined;
+    if (checked?.error) return checked.error;
+    if (!checked || checked.effects.length === 0) {
+      done(null);
+      return null;
+    }
     const part: Part = { effects: checked.effects };
     const { entry, cleared } = history.record(clip(summary), part, visit);
+    if (followed) entry.followed = followed;
+    let refusal: Error | null = null;
     const batch = {
       summary: clip(summary),
+      author,
       operations: checked.operations,
       entry,
       part,
       cleared,
       // On the queued batch, which by then may have been handed what an edit before it had cleared.
-      revert(this: Batch) {
+      revert(this: Batch, error: ApiError) {
+        refusal = error;
         history.unrecord(entry, part, this.cleared!);
       },
     };
     // Before the change shows, so that what it makes is never off the screen, which would let go of the selection.
     showChanged(modelId, checked.effects, checked.graph);
-    queue({ ...batch, answer: () => {}, abandon: () => {} }, checked.graph);
+    const answer = (conflicts: unknown) => done(conflicts ? null : refusal);
+    queue({ ...batch, answer, abandon: done }, checked.graph);
     return null;
   }
 
@@ -312,6 +340,7 @@ export function createEditorStore(
     }
     const part: Part = { effects: result.effects };
     const entry = history.add(to, reversed.label, part);
+    entry.followed = reversed.followed;
     const revert = (error: ApiError) => {
       history.drop(entry);
       // One whose own change has been lost is not to be had again. Nor is one too large to take back, which would be
@@ -371,6 +400,7 @@ export function createEditorStore(
       return () => tryListeners.delete(listener);
     },
     idle: () => watchers.size === 0 && saver.batches().length === 0,
+    settled: () => saver.settled(),
     dispose() {
       if (disposed) return;
       disposed = true;

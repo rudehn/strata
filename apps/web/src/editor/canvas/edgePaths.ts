@@ -1,11 +1,5 @@
 // Where an edge runs between two nodes, and where its name goes.
-
-export interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+import type { Point, Rect } from "@strata/core";
 
 export interface EdgePath {
   /** For an SVG path's `d`. */
@@ -34,11 +28,6 @@ export interface EdgePath {
 
 /** A stretch of a line, from 0 at its start to 1 at its end. */
 export type Span = readonly [number, number];
-
-export interface Point {
-  x: number;
-  y: number;
-}
 
 // How far apart parallel edges pass their middle: room for two rows of a name each.
 export const FAN = 36;

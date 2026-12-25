@@ -1,6 +1,6 @@
+import type { Point, Rect } from "@strata/core";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { cardsInView, linesInView } from "./culling.ts";
-import type { Point, Rect } from "./edgePaths.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 import { rectOfArea, useViewArea } from "./useViewArea.ts";
 import type { Routes } from "./routes.ts";

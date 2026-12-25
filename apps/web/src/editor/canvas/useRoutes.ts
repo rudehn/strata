@@ -1,7 +1,6 @@
+import type { Point, Rect } from "@strata/core";
 import { useMemo, useState } from "react";
-import type { Point } from "../actions.ts";
 import { useEditor } from "./ui.ts";
-import type { Rect } from "./edgePaths.ts";
 import { Routes } from "./routes.ts";
 import { routerOf } from "./routers.ts";
 import type { LineEnds } from "./routes.ts";

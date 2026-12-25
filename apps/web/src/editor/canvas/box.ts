@@ -1,6 +1,6 @@
 // What a box drawn on the canvas takes. React Flow looks only among the cards it has been given, which in a large layer
 // is not all of them, so it is looked for here, by the rule React Flow has: a card is taken when it is wholly inside.
-import type { Rect } from "./edgePaths.ts";
+import type { Rect } from "@strata/core";
 import type { CardNode } from "./elements.ts";
 
 /** A rectangle of the canvas, in the model's coordinates, as the view is now. */
