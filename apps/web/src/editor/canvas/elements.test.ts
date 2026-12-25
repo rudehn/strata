@@ -63,4 +63,21 @@ describe("what an edit does not change is kept", () => {
     expect(picked).not.toBe(lines);
     expect(picked[0]!.selected).toBe(true);
   });
+
+  it("marks, but does not select, a line that has only some of its connections picked", () => {
+    // Two into b, which the layer draws as one line.
+    const inner = ["c", "d"].map((id): GraphNode => ({ ...node(id, id, 0), parentId: "b" }));
+    const into = [{ ...edge, targetId: "c" }, { ...edge, id: "f", targetId: "d" }];
+    const both = { ...graphOf(a, b, ...inner), edges: new Map(into.map((each) => [each.id, each])) };
+    const view = layerView(both, null);
+    const own = {};
+
+    const [held] = linesOf(both, view, { ...nothing, edges: new Set(["f"]) }, own);
+    const [all] = linesOf(both, view, { ...nothing, edges: new Set(["e", "f"]) }, own);
+    const [none] = linesOf(both, view, nothing, own);
+
+    expect([held!.data!.holds, held!.selected]).toEqual([true, false]);
+    expect([all!.data!.holds, all!.selected]).toEqual([false, true]);
+    expect([none!.data!.holds, none!.selected]).toEqual([false, false]);
+  });
 });

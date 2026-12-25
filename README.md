@@ -17,6 +17,13 @@ A connection to something deeper is drawn to the node on screen that holds it, s
 Selecting that node lists such connections under "From inside", so no line goes unexplained.
 Inside a node, what lies outside it shows as faded stand-ins that you can connect to and open.
 
+## Lines
+
+A line says what its connection is called, or its type, and names an end that is deeper than its card, such as "to Disk 2".
+Several connections between the same two cards are one line, counted by type: "wi-fi ×6, cable".
+The five most used types each get a color and a pattern of their own, any connection can be given others, and the "Connections" list is the key.
+A line bends round a card in its way, or else passes under it with a gap, so that it is not taken to belong to it.
+
 ## What it does
 
 - Create, rename, duplicate and delete models.
@@ -32,6 +39,7 @@ Inside a node, what lies outside it shows as faded stand-ins that you can connec
 - Connect to, delete and swap the ends of what is selected from the side panel.
   A connection just made is selected, so that it can be named at once.
 - Hide connections by type, to read one kind of thing at a time.
+  The canvas says which types are hidden.
   It is a choice of view, kept in your browser, and changes nothing in the model.
 - Light and dark themes, keyboard control, and reading and simple edits on a phone.
 

@@ -65,16 +65,18 @@ interface StrokeProps {
   head: string;
   className?: string;
   ref?: Ref<SVGPathElement>;
+  /** Marks a line that holds a selected connection among others. */
+  held?: boolean;
 }
 
 /** A line in its look: one path, in parts where there are gaps. */
-function Stroke({ look, line, gaps, head, className, ref }: StrokeProps) {
+function Stroke({ look, line, gaps, head, className, ref, held }: StrokeProps) {
   const style = cn(className, "strata-line");
   if (look === "double") {
     const path = line.drawn(gaps);
     return (
       <>
-        <path ref={ref} className={style} data-color="gray" data-double d={path} />
+        <path ref={ref} className={style} data-color="gray" data-double data-held={held || undefined} d={path} />
         <path className="strata-line-between" d={path} markerEnd={head} />
       </>
     );
@@ -86,6 +88,7 @@ function Stroke({ look, line, gaps, head, className, ref }: StrokeProps) {
       className={style}
       data-color={look.color}
       data-pattern={look.pattern}
+      data-held={held || undefined}
       d={line.drawn(gaps, dashes)}
       strokeDasharray={dashes.join(" ") || undefined}
       markerEnd={head}
@@ -116,16 +119,26 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
   if (!from || !to || !data) return null;
   const { words, label, look, route = STRAIGHT } = data;
   const line = edgePath(rectOf(from), rectOf(to), data.offset, source === target, route.bend);
-  const picked = selected || focused;
+  // As a selected one is drawn, which a line that holds a selected connection among others is too.
+  const marked = selected || data.holds;
+  const picked = marked || focused;
   const kind = look === "double" ? (picked ? "double-selected" : "double") : picked ? "selected" : look.color;
   const head = `url(#${ARROW}-${kind})`;
   const said = words.main || words.ends;
-  const whole = selected || focused || pointed;
+  const whole = picked || pointed;
   const point = { onPointerEnter: () => setPointed(true), onPointerLeave: () => setPointed(false) };
   return (
     <>
       {/* Left out where it passes under cards. */}
-      <Stroke ref={first} className="react-flow__edge-path" look={look} line={line} gaps={route.gaps} head={head} />
+      <Stroke
+        ref={first}
+        className="react-flow__edge-path"
+        look={look}
+        line={line}
+        gaps={route.gaps}
+        head={head}
+        held={data.holds}
+      />
       <path className="react-flow__edge-interaction" d={line.path} {...point}>
         {/* For when the view is too far out for any label. Only made when it is wanted: a thousand take their time. */}
         {pointed && said && !label && <title>{[words.whole.main, words.whole.ends].filter(Boolean).join(", ")}</title>}
@@ -134,7 +147,7 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
       {whole && (route.gaps.length > 0 || from.dragging || to.dragging) && (
         // Among the names, which lie over the cards. It takes no pointer, so the card under it can still be clicked.
         <EdgeLabelRenderer>
-          <svg aria-hidden="true" data-edge={id} className={cn("strata-edge-over", (selected || focused) && "selected")}>
+          <svg aria-hidden="true" data-edge={id} className={cn("strata-edge-over", picked && "selected")}>
             <Stroke look={look} line={line} gaps={NO_GAPS} head={head} />
           </svg>
         </EdgeLabelRenderer>
@@ -147,7 +160,7 @@ export const EdgeLine = memo(function EdgeLine({ id, source, target, data, selec
             data-edge={id}
             className={cn(
               "strata-edge-name nodrag nopan",
-              selected && "selected",
+              marked && "selected",
               focused && "focused",
               label.lines === 2 && "two-lines",
               whole && "whole",

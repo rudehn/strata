@@ -1,4 +1,5 @@
 // "In plain sight" under a finger, from real touch input.
+import { randomUUID } from "node:crypto";
 import { devices } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { finger } from "./finger.ts";
@@ -29,6 +30,23 @@ test("\"inside\" is at least 44 px to hit, and a tap on it opens the node", asyn
 
   await expect(page).toHaveURL(new RegExp(`/models/${model}/${ID.rack}$`));
   await expect(panel(page)).toHaveCount(0);
+});
+
+test("\"inside\" is still 44 px to hit, both ways, where a layer too large to be read opens", async ({ page, seed }) => {
+  const [west, mid, east] = [randomUUID(), randomUUID(), randomUUID()];
+  await openRack(page, seed, undefined, [
+    node(west, "West", -3000, 0),
+    node(mid, "Middle", 0, 0),
+    node(east, "East", 3000, 0),
+    node(randomUUID(), "Held", 0, 0, mid),
+  ]);
+  const { x, y } = await middle(inside(page, "Middle, 1 inside"));
+  await expect(page.locator(".react-flow__viewport")).toHaveAttribute("style", /scale\(0\.75\)/);
+
+  for (const [dx, dy] of [[0, -21.5], [0, 21.5], [-21.5, 0], [21.5, 0]]) {
+    const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest("button")?.textContent, [x + dx!, y + dy!]);
+    expect(hit, `${dx}, ${dy}`).toBe("1 inside");
+  }
 });
 
 test("a double tap on \"inside\" opens once, and names or adds nothing", async ({ page, seed }) => {

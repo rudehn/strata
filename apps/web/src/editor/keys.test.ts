@@ -4,7 +4,7 @@ import { ariaShortcuts, SHORTCUTS, written } from "./keys.ts";
 describe("the shortcuts", () => {
   it("are written as the keyboard at hand has them", () => {
     expect(written("Shift+Mod+Z", true)).toBe("Shift+⌘Z");
-    expect(written("Shift+Mod+Z", false)).toBe("Shift+Ctrl+Z");
+    expect(written("Shift+Mod+Z", false)).toBe("Ctrl+Shift+Z");
     expect(written("Backspace", true)).toBe("⌫");
     expect(written("Delete", false)).toBe("Del");
   });

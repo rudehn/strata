@@ -1,6 +1,6 @@
 # Clear lines: a canvas that says what is true, and can be read
 
-**Status:** approved by the owner on 2026-12-23, after clickable mockups.
+**Status:** approved by the owner on 2026-12-23, after clickable mockups; built on 2026-12-24.
 It extends [layers](2026-12-22-layers-design.md) and changes [the agent chat](2026-12-23-agent-chat-design.md) in one point, and wins where they differ.
 
 ## Why
@@ -54,14 +54,14 @@ For a line with a card in its way:
 - **An end that is deeper than its card** is named under that, in smaller text: "to Hue Bridge", "from proxy", or "proxy to web" when both are. An end without a name is left out.
 - **Several connections drawn as one line** are counted by type, the most first: "wi-fi ×6, cable". A number stands only where there is more than one. After two types it says "and 4 others", so that the numbers add up. The types in the count are in order of their number, then by name. Those without a type count as "no type", and when none has a type it says "7 connections". An end that all of them share is named as for one.
 - The deeper end is named on every line, also where many lines share it: the owner chose this over naming it only when pointed at.
-- Where there is little room, the second row goes first, then a type that stands in for a name, and then the text is cut, each end on its own. Names get their places before types do.
+- Where there is little room, the second row goes first, then a type that stands in for a name, and then the text is cut, each end on its own. Names get their places before types do. Where a line ends is left unsaid rather than put on a card, also where it is all there is to say.
 - Pointing at the line, focusing it or selecting it shows all of it, with the type, and with where a deeper end is, such as "Rack / Switch / Port 1". A screen reader is told the same.
 - Selecting a line lists what it stands for in the panel, as today.
 
 ## Lines that do not come along
 
 - A connection of the open node itself to something outside it is not drawn inside it, as today: it belongs to the layer above.
-- The canvas then says so in a quiet line at its top left: "3 connections of Tailscale itself are not shown here". Pressing it lists them in the panel, each of which can be gone to.
+- The canvas then says so in a quiet line at its top left: "2 connections of Pantry itself are not shown here". Pressing it lists them in the panel, each of which can be gone to.
 - Hidden types are not counted in it.
 
 ## Lines and cards
@@ -94,6 +94,7 @@ For a line with a card in its way:
 - Types are ranked by their number in the whole model, hidden ones too, and then by name. The looks are thus the same in every browser, but can change when a type becomes more or less used than another. A chosen look never does.
 - **To choose from:** the colors gray, teal, orange, violet, pink, amber, green and red, and the patterns solid, dashed, dotted, dash-dot and long-dashed. They are saved by name, so that each theme has its own shade. Blue is not among them, as it stays for what is selected.
 - The panel has "Color" and "Pattern" for one connection, and for all the connections selected at once, which is one undo. Where they differ it says "Mixed".
+- Too far out to read anything, below half size, a dotted line is drawn unbroken, as its dots would all but vanish.
 - A line that stands for several connections has their look when they are all of one type and look the same, and otherwise is a gray double line.
 - The "Connections" list shows each type's automatic look beside it, and so is the key to the picture.
 - Colors have a contrast of at least 3 to 1 with the canvas in both themes.

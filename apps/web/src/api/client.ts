@@ -81,11 +81,28 @@ async function request<T>(
   throw new ApiError(response.status, error.code, error.message, error.index);
 }
 
+// The restores still on their way. The list of models is not asked for until they are done, or a model restored
+// just before going back to the list could be missing from it.
+const restores = new Set<Promise<void>>();
+
+function restore(id: string): Promise<void> {
+  const sent = request<void>("POST", `/trash/${encodeURIComponent(id)}/restore`);
+  restores.add(sent);
+  const done = () => void restores.delete(sent);
+  void sent.then(done, done);
+  return sent;
+}
+
+async function listModels(): Promise<ModelSummary[]> {
+  await Promise.allSettled(restores);
+  return request<ModelSummary[]>("GET", "/models");
+}
+
 const model = (id: string) => `/models/${encodeURIComponent(id)}`;
 
 export const api = {
   settings: () => request<Settings>("GET", "/settings"),
-  listModels: () => request<ModelSummary[]>("GET", "/models"),
+  listModels,
   listTrash: () => request<ModelSummary[]>("GET", "/trash"),
   createModel: (body: CreateModelRequest) => request<ModelSummary>("POST", "/models", body),
   // Saving waits for these two, so neither may hang for good. A change that arrived after all is harmless to repeat.
@@ -104,5 +121,5 @@ export const api = {
   duplicateModel: (id: string, body: DuplicateModelRequest) =>
     request<ModelSummary>("POST", `${model(id)}/duplicate`, body),
   deleteModel: (id: string) => request<void>("DELETE", model(id)),
-  restoreModel: (id: string) => request<void>("POST", `/trash/${encodeURIComponent(id)}/restore`),
+  restoreModel: restore,
 };

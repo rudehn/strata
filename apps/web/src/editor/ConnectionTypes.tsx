@@ -54,6 +54,8 @@ function fitList(list: HTMLElement): void {
   const popup = list.closest<HTMLElement>('[role="dialog"]');
   const trigger = document.querySelector("[data-connections]");
   if (!popup || !trigger) return;
+  // Kept over the measuring, which lets the list be as tall as it likes and so loses where it was scrolled to.
+  const at = list.scrollTop;
   list.style.maxHeight = "";
   // The popup stands as far under the button as it is to stay off the window's edge.
   const room = window.innerHeight - trigger.getBoundingClientRect().bottom - MARGIN * 2;
@@ -64,6 +66,7 @@ function fitList(list: HTMLElement): void {
   // Never less than one row and a part of the next.
   const cut = rows.findLast((row, index) => index === 1 || middle(row) <= allowed);
   if (cut) list.style.maxHeight = `${middle(cut)}px`;
+  list.scrollTop = at;
 }
 
 function List({ ranks }: { ranks: ReadonlyMap<string, TypeRank> }) {
@@ -132,7 +135,7 @@ function Trigger({ ranks, ...props }: TriggerProps) {
           size="sm"
           data-connections
           aria-label={some ? "Connections, some hidden" : "Connections"}
-          className="relative max-lg:aspect-square max-lg:px-0"
+          className={cn("relative max-lg:aspect-square max-lg:px-0", some && "lg:pr-4")}
         >
           <Cable aria-hidden="true" />
           <span className="max-lg:sr-only">Connections</span>
@@ -165,7 +168,8 @@ export function ConnectionTypes() {
   const { store } = useEditor();
   const edges = useStore(store, (state) => state.graph.edges);
   return (
-    <Tooltip content="Connections" side="bottom">
+    // Where the button has its name beside it, a hint would only say it again.
+    <Tooltip content="Connections" side="bottom" className="lg:hidden">
       <Trigger ranks={ranksOf(edges)} />
     </Tooltip>
   );

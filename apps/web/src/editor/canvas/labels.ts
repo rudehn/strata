@@ -247,6 +247,8 @@ function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
   const widest = Math.min(WIDEST, full);
   // A type says less than a name, so is left out rather than cut short or put on top of something.
   const type = !named && !small;
+  // Where a line ends is left out rather than put on top of something too, though cut short it still helps.
+  const droppable = !named;
   if (!path) {
     // Above the outermost loop of its node, or where that is taken, to one side. A loop has no end deeper than its card.
     const y = source.y - loopHeight(loops - 1) - STACK * (loops - offset) + LABEL_HEIGHT / 2 - 1;
@@ -254,7 +256,7 @@ function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
       label: { x: loopMiddle(source) + (side * widest) / 2, y, width: widest, lines: 1, ends: false },
       beside: true,
       form: 1,
-      spare: type,
+      spare: droppable,
     }));
   }
   const { x: across, y: down } = path.chord;
@@ -290,7 +292,7 @@ function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
     // Where a line ends is never wrapped: each of its two ends is cut on its own.
     const lines = small ? 1 : linesFor(name, width);
     const form: Form = width < widest && lines === 1 ? 2 : 1;
-    return { width, lines, ends: false, form, spare: type };
+    return { width, lines, ends: false, form, spare: droppable };
   };
   if (inline >= narrowest) on.push({ ...first(inline), dx: 0, dy: 0 });
   // A shorter form of a long name may fit where the whole of it does not.

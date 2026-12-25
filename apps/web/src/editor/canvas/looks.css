@@ -52,16 +52,21 @@
     stroke: var(--gray-11);
   }
 
-  /* Selected or in focus: blue and wider, in the same pattern. */
-  :is(.react-flow__edge.selected, .react-flow__edge:focus-visible, .strata-edge-over.selected) .strata-line {
+  /* Too far out to read, dots a px or two long all but vanish, so a dotted line is drawn unbroken. */
+  [data-far] .strata-line[data-pattern="dotted"] {
+    stroke-dasharray: none;
+  }
+
+  /* Selected, in focus, or holding a selected connection among others: blue and wider, in the same pattern. */
+  :is(.react-flow__edge.selected, .react-flow__edge:focus-visible, .react-flow__edge:has([data-held]), .strata-edge-over.selected) .strata-line {
     stroke: var(--ring);
     stroke-width: 2.75;
   }
-  :is(.react-flow__edge.selected, .react-flow__edge:focus-visible, .strata-edge-over.selected)
+  :is(.react-flow__edge.selected, .react-flow__edge:focus-visible, .react-flow__edge:has([data-held]), .strata-edge-over.selected)
     .strata-line[data-color="gray"][data-pattern="solid"] {
     stroke-width: 2;
   }
-  :is(.react-flow__edge.selected, .react-flow__edge:focus-visible, .strata-edge-over.selected)
+  :is(.react-flow__edge.selected, .react-flow__edge:focus-visible, .react-flow__edge:has([data-held]), .strata-edge-over.selected)
     .strata-line[data-double] {
     stroke-width: 6;
   }
