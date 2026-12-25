@@ -4,6 +4,7 @@ import { addNode, id, rename, seed, server } from "../editor/storeTesting.ts";
 import { advance, asked, listed, modelId, NOTHING, noteOf, openTab, proposalOf, refusals, settle } from "./chatTesting.ts";
 import { createChat, openChat } from "./chatStore.ts";
 import { read } from "./conversations.ts";
+import { isExpected, proposals } from "../editor/proposals.ts";
 
 describe("sending", () => {
   it("says at once that it is under way, and sends the message with its note", async () => {
@@ -399,6 +400,34 @@ describe("what is kept", () => {
     expect(openChat(modelId.toUpperCase(), tab.editor.store)).toBe(chat);
     expect(chat.getState().status).toBe("answering");
     await asked[0]!.finish();
+  });
+});
+
+describe("what the canvas is given", () => {
+  const drawn = () => proposals.getState()[modelId];
+
+  it("is the open proposal, also after a reload, until it is discarded", async () => {
+    const { tab, proposal } = await proposed();
+    expect(drawn()).toEqual(proposal);
+
+    proposals.setState({}, true);
+    expect(isExpected(modelId)).toBe(true);
+    await openTab();
+    expect(drawn()).toEqual(proposal);
+
+    tab.state.discard();
+    await settle();
+    expect(drawn()).toBeNull();
+    expect(isExpected(modelId)).toBe(false);
+  });
+
+  it("is nothing once there is none to be had", async () => {
+    localStorage.setItem(`strata.proposal.${modelId}`, "1");
+
+    await openTab();
+
+    expect(drawn()).toBeNull();
+    expect(localStorage.getItem(`strata.proposal.${modelId}`)).toBeNull();
   });
 });
 

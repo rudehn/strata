@@ -38,13 +38,13 @@ describe("what a link names", () => {
     expect(resolve("node", "1a2b")).toBeNull();
   });
 
-  it("is not yet gone to where it is only proposed, though it counts against what else fits", () => {
+  it("is found where it is only proposed, and counts against what else fits", () => {
     const graph = graphOf(ONE);
     const extended = extendProposal(graph, null, [{ op: "addNode", node: node(NEW) }, { op: "addNode", node: node(TWO) }]);
     if (!extended.ok || !extended.proposal) throw new Error("No proposal was made.");
     const resolve = resolverOf(graph, extended.proposal);
 
-    expect(resolve("node", NEW)).toBeNull();
+    expect(resolve("node", NEW)).toBe(NEW);
     expect(resolve("node", "1a2b3c4d")).toBeNull();
   });
 });

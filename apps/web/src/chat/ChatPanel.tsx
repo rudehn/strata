@@ -8,6 +8,7 @@ import { useCommands } from "../editor/canvas/commands.ts";
 import { isCoarse } from "../editor/canvas/useCoarsePointer.ts";
 import { useEditor } from "../editor/canvas/ui.ts";
 import { useChatSettings } from "../editor/chatSettings.ts";
+import { proposedOf } from "../editor/proposals.ts";
 import type { Selection } from "../editor/store.ts";
 import type { Graph } from "@strata/core";
 import { unitsOf } from "./announce.ts";
@@ -157,6 +158,8 @@ export function ChatPanel() {
   const focus = useStore(ui, (all) => all.chatFocus);
   const field = useRef<HTMLTextAreaElement>(null);
   const resolve = useMemo(() => resolverOf(graph, proposal?.proposal ?? null), [graph, proposal]);
+  // With what is proposed, which links name too.
+  const seen = proposedOf(graph, proposal?.proposal);
   const [folds, setFolds] = useState(() => folded.get(chat) ?? new Map<string, boolean>());
   const { list, atEnd, onScroll, follow } = useFollowing(messages, notDone);
 
@@ -230,7 +233,7 @@ export function ChatPanel() {
             onGo={commands.goToThing}
             nameOf={(ref) => {
               const id = resolve("node", ref);
-              return id === null ? undefined : nameOf(graph.nodes.get(id));
+              return id === null ? undefined : nameOf(seen.nodes.get(id));
             }}
             folds={folds}
             onFold={(id, open) => {

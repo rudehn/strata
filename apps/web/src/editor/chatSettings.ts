@@ -5,14 +5,15 @@ import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { api } from "../api/client.ts";
 
-export const chatSettings = createStore<{ chat: Settings["chat"] }>()(() => ({ chat: null }));
+/** `known` once it has been said whether there is a chat. */
+export const chatSettings = createStore<{ chat: Settings["chat"]; known?: boolean }>()(() => ({ chat: null }));
 
 let asking: Promise<void> | undefined;
 
 /** Asks until it is answered, less and less often: without the answer the chat's button stays away. */
 function load(wait = 1000): void {
   asking ??= api.settings().then(
-    ({ chat }) => chatSettings.setState({ chat }),
+    ({ chat }) => chatSettings.setState({ chat, known: true }),
     () => {
       setTimeout(() => {
         asking = undefined;

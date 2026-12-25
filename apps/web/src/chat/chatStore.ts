@@ -8,6 +8,7 @@ import type { ChatNote, ProposalUpdate } from "@strata/core";
 import { createStore } from "zustand/vanilla";
 import type { StoreApi } from "zustand/vanilla";
 import { api } from "../api/client.ts";
+import { showProposal } from "../editor/proposals.ts";
 import type { EditorStore } from "../editor/store.ts";
 import { randomId } from "../lib/randomId.ts";
 import * as conversations from "./conversations.ts";
@@ -104,6 +105,8 @@ export function createChat(modelId: string, editor: EditorStore) {
   /** The conversation before the first of them, for a storage that has none. */
   let unwrittenBase: Conversation | undefined;
   let notKept = false;
+  /** What is stored has been read, so that what there is can be said. */
+  let loaded = false;
   /** The turn whose answer this tab is asking for or reading. */
   let answering: { conversation: string; message: string; turn: string; stop: AbortController } | undefined;
 
@@ -117,6 +120,9 @@ export function createChat(modelId: string, editor: EditorStore) {
       status: doing !== "idle" ? doing : elsewhere ? "elsewhere" : "idle",
       notKept,
     });
+    // Nothing is said before what is kept has been read: a reload would take it to mean that there is none.
+    const open = conversation.proposal?.proposal ?? null;
+    if (loaded) showProposal(modelId, applied ? null : open, open !== null);
   }
 
   /** Does these to a record, and tells which of them found that it had moved on. */
@@ -200,6 +206,7 @@ export function createChat(modelId: string, editor: EditorStore) {
 
   function apply(change: Change): void {
     conversation = change(conversation);
+    loaded = true;
     publish();
   }
 
@@ -222,8 +229,10 @@ export function createChat(modelId: string, editor: EditorStore) {
         if (same(next.proposal, conversation.proposal)) next.proposal = conversation.proposal;
         conversation = next;
       }
+      loaded = at === writes || loaded;
     } catch {
       notKept = true;
+      loaded = true;
     }
     publish();
   }
