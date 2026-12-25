@@ -255,11 +255,11 @@ describe("models", () => {
     await expectError(await post("/api/models", body), 400, "malformed");
   });
 
-  it("carry an ETag of their revision and time of change, and are not sent again while it matches", async () => {
+  it("carry an ETag of their shape, revision and time of change, and are not sent again while it matches", async () => {
     const model = await create();
     const first = await request(`/api/models/${model.id}`);
     const tag = first.headers.get("etag")!;
-    expect(tag).toBe(`"0-${Date.parse(model.updatedAt)}"`);
+    expect(tag).toBe(`"2-0-${Date.parse(model.updatedAt)}"`);
     expect(first.headers.get("cache-control")).toBe("no-cache");
 
     // Compression marks the tag as weak, and a browser sends it back that way.
@@ -272,7 +272,18 @@ describe("models", () => {
     await post(`/api/models/${model.id}/changes`, changeRequest());
     const later = await request(`/api/models/${model.id}`, { headers: { "if-none-match": tag } });
     expect(later.status).toBe(200);
-    expect(later.headers.get("etag")).toMatch(/^"1-\d+"$/);
+    expect(later.headers.get("etag")).toMatch(/^"2-1-\d+"$/);
+  });
+
+  it("are sent in full to a browser that kept them before the response changed its shape", async () => {
+    const model = await create();
+    // The tag as it was made before it named a shape: the revision and time of change alone.
+    const old = `W/"0-${Date.parse(model.updatedAt)}"`;
+
+    const response = await request(`/api/models/${model.id}`, { headers: { "if-none-match": old } });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(await read(model.id));
   });
 
   it("have a new ETag at a revision they have been at before, as after restoring a backup", async () => {

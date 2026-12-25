@@ -9,6 +9,10 @@ import type { ModelStore } from "../store/modelStore.ts";
 
 const SUMMARY_LIMIT = 200;
 
+// Part of a model's ETag, or a browser would go on showing the copy it kept from before an update of the app.
+// Raise it whenever the response with a model gains, loses or changes a field.
+const MODEL_SHAPE = 2;
+
 const idSchema = z.uuid().toLowerCase();
 
 const duplicateSchema = modelSchema.pick({ name: true });
@@ -67,7 +71,7 @@ export function modelRoutes(store: ModelStore): Hono {
       const model = await store.get(modelId(c));
       if (!model) throw noSuchModel();
       // Not the revision alone, which a restored backup comes to again with other contents.
-      const tag = `"${model.document.revision}-${model.updatedAt.getTime()}"`;
+      const tag = `"${MODEL_SHAPE}-${model.document.revision}-${model.updatedAt.getTime()}"`;
       c.header("ETag", tag);
       // Kept by the browser, but checked against the server before each use.
       c.header("Cache-Control", "no-cache");
