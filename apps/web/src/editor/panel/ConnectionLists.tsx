@@ -1,8 +1,8 @@
 // Lists of connections, and their ends, each row of which leads somewhere.
-import { Button } from "@rudehn/ui";
+import { Button, cn } from "@rudehn/ui";
 import { connectionsFromInside } from "@strata/core";
-import type { Graph, GraphEdge, GraphNode, MoreId } from "@strata/core";
-import { ArrowLeft, ArrowRight, RefreshCw } from "lucide-react";
+import type { Graph, GraphEdge, GraphNode, LayerId, MoreId } from "@strata/core";
+import { ArrowLeft, ArrowRight, Info, RefreshCw } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -14,7 +14,7 @@ import { nameOf } from "../actions.ts";
 import { useCommands } from "../canvas/commands.ts";
 import { connectionCalled } from "../canvas/lineWords.ts";
 import { useEditor } from "../canvas/ui.ts";
-import { viewOf, wayTo, whereIs } from "../layer.ts";
+import { viewOf, wayTo, whereAbouts, whereIs, within } from "../layer.ts";
 import type { EditorState } from "../store.ts";
 
 export const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
@@ -25,11 +25,14 @@ interface GoProps {
   onClick: () => void;
   /** The one of a list that was gone to. */
   current?: boolean;
+  className: string;
   children: ReactNode;
 }
 
-/** A row that leads to what it names. */
-function Go({ icon: Icon, label, onClick, current, children }: GoProps) {
+const ROW = "cursor-pointer rounded-md hover:bg-secondary-hover focus-visible:outline-2 focus-visible:outline-ring";
+
+/** A row, or the part of one, that leads to what it names. */
+function Go({ icon: Icon, label, onClick, current, className, children }: GoProps) {
   return (
     <button
       type="button"
@@ -37,7 +40,7 @@ function Go({ icon: Icon, label, onClick, current, children }: GoProps) {
       aria-label={label}
       aria-current={current || undefined}
       onClick={onClick}
-      className="aria-current:bg-accent aria-current:text-accent-foreground -mx-2 flex min-h-9 scroll-my-1 w-[calc(100%+1rem)] cursor-pointer items-start gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-secondary-hover focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
+      className={cn(ROW, "flex min-h-9 scroll-my-1 items-start gap-2 px-2 py-2 text-left text-sm pointer-coarse:min-h-11", className)}
     >
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <span className="flex min-w-0 flex-col wrap-anywhere">{children}</span>
@@ -58,34 +61,28 @@ interface EndProps {
   node: GraphNode;
   label: string;
   icon: LucideIcon;
-  /** Small text above the node's name, and below it. */
-  before?: string;
-  after?: string;
-  /** The type of the connection it is listed for, which going there is to show. */
-  type?: string;
+  /** Small text above the node's name. */
+  before: string;
 }
 
-/** A node at the other end of a connection, which choosing selects and brings into view. */
-export function End({ node, label, icon, before, after, type }: EndProps) {
-  const { store, layer, hidden } = useEditor();
+/** A node at one end of a connection or a line, which choosing selects and brings into view. */
+export function End({ node, label, icon, before }: EndProps) {
+  const { store, layer } = useEditor();
   const commands = useCommands();
-  // Where the other end is, if that is not the layer on screen.
+  // Where the end is, if that is not the layer on screen.
   const elsewhere = useStore(store, (state) => (node.parentId === layer ? undefined : whereIs(state.graph, node)));
   return (
-    // The label is "To Ledger: writes", and where it is comes between.
     <Go
       icon={icon}
-      label={elsewhere ? label.replace(nameOf(node), `${nameOf(node)}, ${elsewhere}`) : label}
-      onClick={() => {
-        if (type !== undefined) hidden.getState().show(type);
-        commands.showNode(node.id);
-      }}
+      // The label is "To: Switch", and where it is follows.
+      label={elsewhere ? `${label}, ${elsewhere}` : label}
+      onClick={() => commands.showNode(node.id)}
+      className="-mx-2 w-[calc(100%+1rem)]"
     >
       {/* The spaces keep the words apart for whoever reads the text rather than sees it. */}
-      {before && <span className="text-xs text-muted-foreground">{before} </span>}
+      <span className="text-xs text-muted-foreground">{before} </span>
       <span>{nameOf(node)} </span>
       {elsewhere && <span className="text-xs text-muted-foreground">{elsewhere} </span>}
-      {after && <Called text={after} />}
     </Go>
   );
 }
@@ -94,7 +91,105 @@ export function Heading({ children }: { children: string }) {
   return <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{children}</h3>;
 }
 
+/** A connection as a list has it: which way it leads, where its row goes, and what it says of where its ends are. */
+interface Listed {
+  edge: GraphEdge;
+  source: GraphNode;
+  target: GraphNode;
+  /** The end the row goes to: the one the list is not about. */
+  to: GraphNode;
+  /** Where ends are, such as "in Rack" or "at the top", by their ids. */
+  at: Readonly<Record<string, string>>;
+  icon: LucideIcon;
+}
+
+const arrow = ({ sourceId, targetId }: GraphEdge, leadsIn: boolean) =>
+  sourceId === targetId ? RefreshCw : leadsIn ? ArrowLeft : ArrowRight;
+
+/** "From Web to Server, in Rack": for a screen reader, which hears the ends together with where they are. */
+function ends({ source, target, at }: Listed): string {
+  // One from a node to itself says where that is once.
+  const from = source !== target && at[source.id] ? `${nameOf(source)}, ${at[source.id]},` : nameOf(source);
+  const to = at[target.id] ? `${nameOf(target)}, ${at[target.id]}` : nameOf(target);
+  return `From ${from} to ${to}`;
+}
+
+interface RowProps {
+  listed: Listed;
+  /** What the row that goes to the node is called by a screen reader, short of the connection's own name. */
+  label: string;
+  /** The one of a list that was gone to. */
+  current?: boolean;
+  /** Whether the list is of a selected line, from which a connection is gone on to where it is drawn alone. */
+  on?: boolean;
+  /** The ends, as they are seen. */
+  children: ReactNode;
+}
+
+/**
+ * The row of every list of connections: it goes to the node at the other end, and has a second button that shows the
+ * connection itself.
+ */
+function ConnectionRow({ listed, label, current, on, children }: RowProps) {
+  const { hidden } = useEditor();
+  const commands = useCommands();
+  const { edge, to, icon } = listed;
+  const called = connectionCalled(edge);
+  const named = (text: string) => (called ? `${text}: ${called}` : text);
+  return (
+    <div className="-mx-2 flex items-start rounded-md has-[[aria-current]]:bg-accent has-[[aria-current]]:text-accent-foreground">
+      <Go
+        icon={icon}
+        label={named(label)}
+        current={current}
+        onClick={() => {
+          hidden.getState().show(edge.type);
+          commands.showNode(to.id);
+        }}
+        className="min-w-0 flex-1"
+      >
+        {children}
+        {called && <Called text={called} />}
+      </Go>
+      <button
+        type="button"
+        // Passed over when a row that has gone leaves the keyboard to another.
+        data-row="beside"
+        aria-label={named(`Show the connection ${ends(listed).replace(/^From/, "from")}`)}
+        title="Show this connection"
+        onClick={() => (on ? commands.goToEdge : commands.showEdge)(edge.id)}
+        className={cn(ROW, "flex size-9 shrink-0 scroll-my-1 items-center justify-center pointer-coarse:size-11")}
+      >
+        <Info aria-hidden="true" className="size-4 text-muted-foreground" />
+      </button>
+    </div>
+  );
+}
+
+const Where = ({ children }: { children: ReactNode }) => (
+  <span className="text-xs text-muted-foreground">{children}</span>
+);
+
+/** A connection in a list that is not of one node: both its ends are named, each with where it is if that is said. */
+function PairRow({ listed, current, on }: { listed: Listed; current?: boolean; on?: boolean }) {
+  const { source, target, at } = listed;
+  return (
+    <ConnectionRow listed={listed} label={ends(listed)} current={current} on={on}>
+      {/* A line for each end, so that neither is broken between its name and where it is. */}
+      <span>
+        {nameOf(source)}
+        {source !== target && at[source.id] && <Where>, {at[source.id]},</Where>}{" "}
+      </span>
+      <span>
+        to {nameOf(target)}
+        {at[target.id] && <Where>, {at[target.id]}</Where>}{" "}
+      </span>
+    </ConnectionRow>
+  );
+}
+
 export function Connections({ graph, node }: { graph: Graph; node: GraphNode }) {
+  const where = whereAbouts(graph);
   const connections = [...graph.edges.values()]
     .filter(({ sourceId, targetId }) => sourceId === node.id || targetId === node.id)
     .flatMap((edge) => {
@@ -116,57 +211,26 @@ export function Connections({ graph, node }: { graph: Graph; node: GraphNode }) 
       <ul aria-label="Connections">
         {connections.map(({ edge, other, out, self }) => {
           const direction = self ? "To itself" : out ? "To" : "From";
-          const to = self ? direction : `${direction} ${nameOf(other)}`;
-          const called = connectionCalled(edge);
+          const at = where(other);
+          const listed: Listed = {
+            edge,
+            source: out ? node : other,
+            target: out ? other : node,
+            to: other,
+            at: { [other.id]: at },
+            icon: arrow(edge, !out),
+          };
           return (
             <li key={edge.id}>
-              <End
-                node={other}
-                icon={self ? RefreshCw : out ? ArrowRight : ArrowLeft}
-                label={called ? `${to}: ${called}` : to}
-                after={called}
-                type={edge.type}
-              />
+              <ConnectionRow listed={listed} label={`${self ? direction : `${direction} ${nameOf(other)}`}, ${at}`}>
+                <span>{nameOf(other)} </span>
+                <Where>{at} </Where>
+              </ConnectionRow>
             </li>
           );
         })}
       </ul>
     </section>
-  );
-}
-
-interface ConnectionRowProps {
-  edge: GraphEdge;
-  source: GraphNode;
-  target: GraphNode;
-  icon: LucideIcon;
-  /** Where one of the ends is, such as "in Rack", if that is to be said. */
-  where?: { id: string; text: string };
-  current?: boolean;
-  /** Whether the row is of a selected line, from which the connection is gone on to where it is drawn alone. */
-  on?: boolean;
-}
-
-/** A connection, named by both its ends, which choosing goes to. */
-function ConnectionRow({ edge, source, target, icon, where, current, on }: ConnectionRowProps) {
-  const commands = useCommands();
-  const end = (node: GraphNode, after = "") =>
-    where?.id === node.id ? `${nameOf(node)}, ${where.text}${after}` : nameOf(node);
-  const ends = `From ${end(source, ",")} to ${end(target)}`;
-  const called = connectionCalled(edge);
-  return (
-    <Go
-      icon={icon}
-      label={called ? `${ends}: ${called}` : ends}
-      current={current}
-      onClick={() => (on ? commands.goToEdge : commands.showEdge)(edge.id)}
-    >
-      <span>
-        {nameOf(source)} to {nameOf(target)}{" "}
-      </span>
-      {where && <span className="text-xs text-muted-foreground">{where.text} </span>}
-      {called && <Called text={called} />}
-    </Go>
   );
 }
 
@@ -181,7 +245,7 @@ function LongList({ label, rows }: { label: string; rows: readonly { key: string
   function showAll(): void {
     // The button goes, so the keyboard goes on to the first of what it brought.
     flushSync(() => setAll(true));
-    list.current?.querySelectorAll("button")[LISTED]?.focus();
+    list.current?.children[LISTED]?.querySelector("button")?.focus();
   }
 
   return (
@@ -204,8 +268,10 @@ function LongList({ label, rows }: { label: string; rows: readonly { key: string
 export function FromInside({ store, id }: { store: StoreApi<EditorState>; id: string }) {
   const nodes = useStore(store, (state) => state.graph.nodes);
   const edges = useStore(store, (state) => state.graph.edges);
-  const found = useMemo(
-    () =>
+  const found = useMemo(() => {
+    const where = whereAbouts({ nodes });
+    const below = wayTo({ nodes }, id);
+    return (
       connectionsFromInside({ nodes, edges }, id)
         .map(({ edge, insideId, outsideId }) => {
           const inside = nodes.get(insideId)!;
@@ -219,60 +285,54 @@ export function FromInside({ store, id }: { store: StoreApi<EditorState>; id: st
             compareNames(nameOf(a.inside), nameOf(b.inside)) ||
             compareNames(nameOf(a.outside), nameOf(b.outside)) ||
             compareNames(connectionCalled(a.edge), connectionCalled(b.edge)),
-        ),
-    [nodes, edges, id],
-  );
+        )
+        .map(({ edge, inside, outside, out }): Listed => {
+          // Of the end inside, only how far down it is from the node the list is of.
+          const down = below(inside.parentId);
+          return {
+            edge,
+            source: out ? inside : outside,
+            target: out ? outside : inside,
+            to: outside,
+            at: { ...(down && { [inside.id]: `in ${down}` }), [outside.id]: where(outside) },
+            icon: arrow(edge, !out),
+          };
+        })
+    );
+  }, [nodes, edges, id]);
   if (found.length === 0) return null;
-  const way = wayTo({ nodes }, id);
 
   return (
     <section className="mt-2 flex flex-col gap-1">
       <Heading>From inside</Heading>
-      <LongList
-        label="From inside"
-        rows={found.map(({ edge, inside, outside, out }) => {
-          const below = way(inside.parentId);
-          return {
-            key: edge.id,
-            row: (
-              <ConnectionRow
-                edge={edge}
-                source={out ? inside : outside}
-                target={out ? outside : inside}
-                icon={out ? ArrowRight : ArrowLeft}
-                where={below ? { id: inside.id, text: `in ${below}` } : undefined}
-              />
-            ),
-          };
-        })}
-      />
+      <LongList label="From inside" rows={found.map((listed) => ({ key: listed.edge.id, row: <PairRow listed={listed} /> }))} />
     </section>
   );
 }
 
 /**
- * Connections that lead out of or into a set of nodes, as rows: those leading in first, then by the node outside the
- * set, the other one, and the connection's name.
+ * How the lists of a layer's lines see a connection. The row goes to the end outside the layer, or else, with both or
+ * neither there, to the one it leads to.
  */
-function rowsFrom(graph: Graph, edges: readonly GraphEdge[], of: ReadonlySet<string>) {
-  return edges
-    .map((edge) => {
-      const out = of.has(edge.sourceId);
-      const source = graph.nodes.get(edge.sourceId)!;
-      const target = graph.nodes.get(edge.targetId)!;
-      return { edge, source, target, out, near: out ? source : target, far: out ? target : source };
-    })
-    .sort(
-      (a, b) =>
-        Number(a.out) - Number(b.out) ||
-        compareNames(nameOf(a.near), nameOf(b.near)) ||
-        compareNames(nameOf(a.far), nameOf(b.far)) ||
-        compareNames(connectionCalled(a.edge), connectionCalled(b.edge)),
-    )
-    .map(({ edge, source, target, out }) => ({
-      key: edge.id,
-      row: <ConnectionRow edge={edge} source={source} target={target} icon={out ? ArrowRight : ArrowLeft} />,
-    }));
+function acrossLayer(graph: Graph, layer: LayerId): (edge: GraphEdge) => Listed {
+  const where = whereAbouts(graph);
+  const below = wayTo(graph, layer);
+  return (edge) => {
+    const source = graph.nodes.get(edge.sourceId)!;
+    const target = graph.nodes.get(edge.targetId)!;
+    const leadsIn = !within(graph, layer, source) && within(graph, layer, target);
+    const [to, near] = leadsIn ? [source, target] : [target, source];
+    // Of the other end, only how far down in the layer it is.
+    const down = near === to ? "" : below(near.parentId);
+    return {
+      edge,
+      source,
+      target,
+      to,
+      at: { ...(down && { [near.id]: `in ${down}` }), [to.id]: where(to) },
+      icon: arrow(edge, leadsIn),
+    };
+  };
 }
 
 /** What a "more" card stands for: the connections drawn to it, each of which can be gone to. */
@@ -284,20 +344,25 @@ export function More({ store, id }: { store: StoreApi<EditorState>; id: MoreId }
   const card = view.more.find((each) => each.id === id);
   if (!card) return null;
   const behind = new Set(card.nodes.map((node) => node.id));
-  const edges = view.lines.filter((line) => line.sourceId === id || line.targetId === id).flatMap((line) => line.edges);
-  // Which end of each is behind the card: it may be deep inside one of its nodes.
-  const ends = new Set(
-    view.lines.flatMap((line) => {
-      if (line.sourceId === id) return line.edges.map((edge) => edge.sourceId);
-      return line.targetId === id ? line.edges.map((edge) => edge.targetId) : [];
-    }),
+  const listed = view.lines
+    .filter((line) => line.sourceId === id || line.targetId === id)
+    .flatMap((line) => line.edges)
+    .map(acrossLayer(graph, layer));
+  const near = (each: Listed) => nameOf(each.to === each.source ? each.target : each.source);
+  // Those leading in first, then by the end in the layer, the other one, and the connection's name.
+  listed.sort(
+    (a, b) =>
+      Number(a.icon !== ArrowLeft) - Number(b.icon !== ArrowLeft) ||
+      compareNames(near(a), near(b)) ||
+      compareNames(nameOf(a.to), nameOf(b.to)) ||
+      compareNames(connectionCalled(a.edge), connectionCalled(b.edge)),
   );
   return (
     <>
       <p className="text-sm">
-        {behind.size} nodes outside this layer, with {count(edges.length, "connection")} to what is in it.
+        {behind.size} nodes outside this layer, with {count(listed.length, "connection")} to what is in it.
       </p>
-      <LongList label="Connections" rows={rowsFrom(graph, edges, ends)} />
+      <LongList label="Connections" rows={listed.map((each) => ({ key: each.edge.id, row: <PairRow listed={each} /> }))} />
     </>
   );
 }
@@ -310,10 +375,26 @@ export function Own({ store }: { store: StoreApi<EditorState> }) {
   const { own } = viewOf(graph, layer, types);
   const open = layer === null ? undefined : graph.nodes.get(layer);
   if (!open) return null;
+  const where = whereAbouts(graph);
+  const listed = own
+    .map((edge): Listed => {
+      const out = edge.sourceId === open.id;
+      const source = graph.nodes.get(edge.sourceId)!;
+      const target = graph.nodes.get(edge.targetId)!;
+      const to = out ? target : source;
+      return { edge, source, target, to, at: { [to.id]: where(to) }, icon: arrow(edge, !out) };
+    })
+    // Incoming first, then by the other end and the connection's name.
+    .sort(
+      (a, b) =>
+        Number(a.icon !== ArrowLeft) - Number(b.icon !== ArrowLeft) ||
+        compareNames(nameOf(a.to), nameOf(b.to)) ||
+        compareNames(connectionCalled(a.edge), connectionCalled(b.edge)),
+    );
   return (
     <>
       <p className="text-sm wrap-anywhere">Connections of {nameOf(open)} itself, which belong to the layer above.</p>
-      <LongList label="Connections" rows={rowsFrom(graph, own, new Set([open.id]))} />
+      <LongList label="Connections" rows={listed.map((each) => ({ key: each.edge.id, row: <PairRow listed={each} /> }))} />
     </>
   );
 }
@@ -322,7 +403,7 @@ export function Own({ store }: { store: StoreApi<EditorState> }) {
 export function Selected({ store }: { store: StoreApi<EditorState> }) {
   const graph = useStore(store, (state) => state.graph);
   const picked = useStore(store, (state) => state.selection.edges);
-  const { ui } = useEditor();
+  const { ui, layer } = useEditor();
   const sought = useStore(ui, (state) => (state.sought?.among === picked ? state.sought : null));
   const list = useRef<HTMLUListElement>(null);
 
@@ -345,7 +426,7 @@ export function Selected({ store }: { store: StoreApi<EditorState> }) {
     <ul ref={list} aria-label="Selected connections">
       {[...graph.edges.values()]
         .filter(({ id }) => picked.has(id))
-        .map((edge) => ({ edge, source: graph.nodes.get(edge.sourceId)!, target: graph.nodes.get(edge.targetId)! }))
+        .map(acrossLayer(graph, layer))
         // By their names, as a list of many is read.
         .sort(
           (a, b) =>
@@ -353,16 +434,9 @@ export function Selected({ store }: { store: StoreApi<EditorState> }) {
             compareNames(nameOf(a.target), nameOf(b.target)) ||
             compareNames(connectionCalled(a.edge), connectionCalled(b.edge)),
         )
-        .map(({ edge, source, target }) => (
-          <li key={edge.id}>
-            <ConnectionRow
-              edge={edge}
-              source={source}
-              target={target}
-              icon={source === target ? RefreshCw : ArrowRight}
-              current={sought?.edge === edge.id}
-              on
-            />
+        .map((listed) => (
+          <li key={listed.edge.id}>
+            <PairRow listed={listed} current={sought?.edge === listed.edge.id} on />
           </li>
         ))}
     </ul>

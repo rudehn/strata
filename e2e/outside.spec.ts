@@ -30,7 +30,8 @@ const fed = (count: number, type = ""): Operation[] =>
 
 const notes = (page: Page) => page.locator("[data-layer-notes]");
 const panel = (page: Page) => page.getByRole("complementary");
-const rows = (list: Locator) => list.getByRole("button");
+/** The part of each row that goes to a node, not the button beside it that shows the connection. */
+const rows = (list: Locator) => list.getByRole("button", { name: /^(From|To)/ });
 const more = (page: Page, count: number) => card(page, `${count} more, outside Tray`);
 
 test.describe("the open node's own connections", () => {
@@ -56,7 +57,7 @@ test.describe("the open node's own connections", () => {
     await expect(rows(list)).toHaveCount(3);
     await expectAccessible(page);
 
-    await list.getByRole("button", { name: "From Shed to Tray: returns" }).click();
+    await list.getByRole("button", { name: "Show the connection from Shed, at the top, to Tray: returns" }).click();
     await expect(page).toHaveURL(new RegExp(`/models/${model}$`));
     await expect(panel(page).getByRole("textbox", { name: "Name" })).toHaveValue("returns");
   });
@@ -143,10 +144,10 @@ test.describe("rows of connections", () => {
     await page.getByRole("button", { name: "4 connections of Tray itself are not shown here" }).click();
     const list = panel(page).getByRole("list", { name: "Connections" });
     for (const name of [
-      "From Shed to Tray: Guest (wi-fi)",
-      "From Tray to Shed",
-      "From Tray to Shed: cable",
-      "From Tray to Shed: fiber",
+      "From Shed, at the top, to Tray: Guest (wi-fi)",
+      "From Tray to Shed, at the top",
+      "From Tray to Shed, at the top: cable",
+      "From Tray to Shed, at the top: fiber",
     ]) {
       await expect(list.getByRole("button", { name, exact: true })).toBeVisible();
     }
@@ -233,7 +234,7 @@ test.describe("more outside than a side has room for", () => {
     await expect(panel(page).getByRole("heading", { name: "17 more" })).toBeVisible();
     const list = panel(page).getByRole("list", { name: "Connections" });
     await expect(rows(list)).toHaveCount(17);
-    await expect(rows(list).first()).toHaveAccessibleName("From Feed 12 to Sink: run 12");
+    await expect(rows(list).first()).toHaveAccessibleName("From Feed 12, at the top, to Sink: run 12");
     await expectAccessible(page);
 
     // The card cannot be opened.
@@ -348,7 +349,7 @@ test.describe("more outside than a side has room for", () => {
       await expect(page).toHaveURL(new RegExp(`/${TRAY}$`));
       const list = panel(page).getByRole("list", { name: "Selected connections" });
       await expect(rows(list)).toHaveCount(58);
-      const row = list.getByRole("button", { name: `From ${feed(39)} to Sink: again 29` });
+      const row = list.getByRole("button", { name: `From ${feed(39)}, at the top, to Sink: again 29`, exact: true });
       await expect(row).toHaveAttribute("aria-current", "true");
       await expect(row).toBeInViewport({ ratio: 1 });
       if (byKey) await expect(row).toBeFocused();
@@ -356,8 +357,13 @@ test.describe("more outside than a side has room for", () => {
       await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
       await expectAccessible(page);
 
-      // From that list, on to where it is drawn alone.
-      await row.click();
+      // From that list, on to where it is drawn alone, by the button beside the row.
+      const onward = list.getByRole("button", { name: `Show the connection from ${feed(39)}, at the top, to Sink: again 29`, exact: true });
+      if (byKey) {
+        await page.keyboard.press("Tab");
+        await expect(onward).toBeFocused();
+        await page.keyboard.press("Enter");
+      } else await onward.click();
       await expect(page).not.toHaveURL(new RegExp(`/${TRAY}$`));
       await expect(panel(page).getByRole("textbox", { name: "Name" })).toHaveValue("again 29");
     });
@@ -388,7 +394,7 @@ test.describe("more outside than a side has room for", () => {
 
       await search(page, "again 28");
 
-      await expect(marked(page)).toHaveAccessibleName(`From ${feed(38)} to Sink: again 28`);
+      await expect(marked(page)).toHaveAccessibleName(`From ${feed(38)}, at the top, to Sink: again 28`);
       await expect(marked(page)).toBeFocused();
       await expect(page).toHaveURL(new RegExp(`/${TRAY}$`));
     });
@@ -405,7 +411,7 @@ test.describe("more outside than a side has room for", () => {
 
     await search(page, "kept aside");
 
-    await expect(marked(page)).toHaveAccessibleName(`From ${feed(12)} to Sink: kept aside (spare)`);
+    await expect(marked(page)).toHaveAccessibleName(`From ${feed(12)}, at the top, to Sink: kept aside (spare)`);
     await expect(page).toHaveURL(new RegExp(`/${TRAY}$`));
     await expect(notes(page)).toHaveCount(0);
   });
@@ -428,15 +434,16 @@ test.describe("more outside than a side has room for", () => {
     const found = rows(panel(page).getByRole("list", { name: "Connections" }));
     await expect(found).toHaveCount(4);
     expect(await found.evaluateAll((all) => all.map((row) => row.getAttribute("aria-label")))).toEqual([
-      "From Tap to Pipe: back",
-      `From ${feed(12)} to Sink`,
-      "From Pipe to Sink: out one",
-      "From Pipe to Sink: out two",
+      `From ${feed(12)}, at the top, to Sink`,
+      "From Pipe, in Feed 12, to Sink: out one",
+      "From Pipe, in Feed 12, to Sink: out two",
+      "From Tap to Pipe, in Feed 12: back",
     ]);
     const arrows = await found.evaluateAll((all) =>
       all.map((row) => (row.querySelector("svg")!.classList.contains("lucide-arrow-left") ? "left" : "right")),
     );
-    expect(arrows).toEqual(["left", "right", "right", "right"]);
+    // As the layer sees them, whichever end of each is deep inside what is behind the card.
+    expect(arrows).toEqual(["left", "left", "left", "right"]);
   });
 
   test("its list does not come back with another card for the rest", async ({ page, seed }) => {

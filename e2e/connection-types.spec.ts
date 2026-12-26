@@ -323,7 +323,7 @@ test("the panel's list of connections counts hidden ones, and going to one shows
   await openRack(page, seed, undefined, MODEL);
   await toggle(page, "power");
   await card(page, "Backup").click();
-  const listed = panel(page).getByRole("list", { name: "Connections" }).getByRole("button");
+  const listed = panel(page).getByRole("list", { name: "Connections" }).getByRole("button", { name: /^(From|To)/ });
   await expect(listed).toHaveCount(2);
 
   await listed.filter({ hasText: "feeds" }).click();

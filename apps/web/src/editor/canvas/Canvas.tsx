@@ -2,7 +2,7 @@ import { placesOf, SNAP } from "@strata/core";
 import { ContextMenu, MenuItem, MenuSeparator } from "@rudehn/ui";
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow/react";
-import { Copy, CornerLeftUp, FolderInput, List, Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
+import { Copy, CornerLeftUp, FolderInput, List, LocateFixed, Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, FocusEvent, MouseEvent, TouchEvent } from "react";
 import { isMore } from "@strata/core";
@@ -11,7 +11,7 @@ import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
 import { ariaShortcuts, shortcut } from "../keys.ts";
 import type { ShortcutId } from "../keys.ts";
-import { bothOutside, graphFor, viewOf } from "../layer.ts";
+import { bothOutside, graphFor, viewOf, whereIs } from "../layer.ts";
 import type { Selection } from "../store.ts";
 import { cardsInBox, inModel } from "./box.ts";
 import { useCommands } from "./commands.ts";
@@ -24,6 +24,7 @@ import { onCanvas } from "./onCanvas.ts";
 import { overLines } from "./overLines.ts";
 import { useProposed } from "./useProposed.ts";
 import { ProposedCard } from "./ProposedCard.tsx";
+import { lineEnds } from "./lineWords.ts";
 import { openingViewport, READABLE } from "./opening.ts";
 import type { Size } from "./opening.ts";
 import { reveal, roomOnCanvas } from "../panel/usePanelPlacement.ts";
@@ -427,7 +428,41 @@ export function Canvas() {
   // Whether what the menu is about has nodes in it, which a connection opened on its own does not.
   const onEdge = "edge" in target && !view.lines.find(({ id }) => id === target.edge)?.edges.every(({ id }) => selection.edges.has(id));
   const ofNodes = !onEdge && ("node" in target ? !isStandIn(target.node) : selection.nodes.size > 0);
-  const items =
+  // The line a menu is about, unless it is part of a larger selection, which the menu is then about.
+  const line = "edge" in target ? view.lines.find(({ id }) => id === target.edge) : undefined;
+  const lineAlone = line && (onEdge || (selection.nodes.size === 0 && selection.edges.size === line.edges.length));
+  const reached = lineAlone ? lineEnds(graph, line) : [];
+  const deleteItem = (
+    <Item keyed="delete" icon={Trash2} variant="destructive" onClick={commands.deleteSelected}>
+      Delete
+    </Item>
+  );
+  const items = lineAlone ? (
+    <>
+      {reached.map((end) => {
+        // Two of the same name are told apart by where they are.
+        const alike = reached.some((other) => other !== end && nameOf(other) === nameOf(end));
+        const text = `Go to ${nameOf(end)}${alike ? `, ${whereIs(graph, end)}` : ""}`;
+        return (
+          <MenuItem key={end.id} icon={LocateFixed} className="py-1.5" onClick={() => commands.showNode(end.id)}>
+            {/* Over more lines rather than cut short, as two long names may differ only at their ends. */}
+            <span className="max-w-64 min-w-0 wrap-anywhere">{text}</span>
+          </MenuItem>
+        );
+      })}
+      {line.edges.length === 1 ? (
+        <Item keyed="enter" icon={Pencil} onClick={() => commands.nameLine(line.id)}>
+          Rename
+        </Item>
+      ) : (
+        <Item keyed="enter" icon={List} onClick={() => commands.nameLine(line.id)}>
+          List connections
+        </Item>
+      )}
+      <MenuSeparator />
+      {deleteItem}
+    </>
+  ) :
     "node" in target && isMore(target.node) ? (
       <Item keyed="enter" icon={List} onClick={() => commands.openNode(target.node)}>
         List connections
@@ -488,9 +523,7 @@ export function Canvas() {
             Connect to…
           </Item>
         ) : (
-          <Item keyed="delete" icon={Trash2} variant="destructive" onClick={commands.deleteSelected}>
-            Delete
-          </Item>
+          deleteItem
         )}
       </>
     );

@@ -5,7 +5,7 @@ import type { Graph, GraphEdge, GraphNode, LayerId, MoreId, PropertyPatch } from
 import { useReactFlow } from "@xyflow/react";
 import { ArrowLeft, ArrowLeftRight, ArrowRight, Copy, CornerLeftUp, FolderInput, Spline, SquareArrowOutDownRight, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 import { compareNames } from "../../lib/order.ts";
@@ -178,6 +178,19 @@ function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
   );
 }
 
+/** What a connection or a line joins, to be read first and gone to. One end may be missing, as a "more" card is. */
+function Ends({ ends: [source, target] }: { ends: readonly [GraphNode | undefined, GraphNode | undefined] }) {
+  return (
+    <section data-ends className="flex flex-col gap-1">
+      <Heading>Ends</Heading>
+      <div>
+        {source && <End node={source} icon={ArrowLeft} label={`From: ${nameOf(source)}`} before="From" />}
+        {target && <End node={target} icon={ArrowRight} label={`To: ${nameOf(target)}`} before="To" />}
+      </div>
+    </section>
+  );
+}
+
 function EdgeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }) {
   const { thing, graph, change, field } = useThing(store, "edge", id);
   const commands = useCommands();
@@ -188,6 +201,7 @@ function EdgeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
   const name = `the connection from ${nameOf(source)} to ${nameOf(target)}`;
   return (
     <>
+      <Ends ends={[source, target]} />
       <NameField value={edge.name} what={`The name of ${name}`} parse={field("name", `Name ${name}`)} />
       <TypeField
         value={edge.type}
@@ -196,13 +210,6 @@ function EdgeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
         types={sorted([...graph.edges.values()].map(({ type }) => type))}
       />
       <LookFields store={store} ids={[id]} />
-      <section className="mt-2 flex flex-col gap-1">
-        <Heading>Ends</Heading>
-        <div>
-          <End node={source} icon={ArrowLeft} label={`From: ${nameOf(source)}`} before="From" />
-          <End node={target} icon={ArrowRight} label={`To: ${nameOf(target)}`} before="To" />
-        </div>
-      </section>
       <PropertyList
         of={name}
         properties={edge.properties}
@@ -246,28 +253,47 @@ function ModelDetails({ store }: { store: StoreApi<EditorState> }) {
   );
 }
 
-/** What the selected connections say as a line, if they are just what one line of the layer stands for. */
-function useLineSelected(store: StoreApi<EditorState>) {
-  const { layer, hidden } = useEditor();
-  const graph = useStore(store, (state) => state.graph);
-  const picked = useStore(store, (state) => state.selection);
-  const types = useStore(hidden, (state) => state.types);
+/** The line of the layer that the selected connections are just what stands behind, if they are. */
+function selectedLine(graph: Graph, picked: Selection, layer: LayerId, types: ReadonlySet<string>) {
   if (picked.nodes.size > 0) return undefined;
   const view = viewOf(graph, layer, types);
   const line = view.lines.find(
     ({ edges }) => edges.length === picked.edges.size && edges.every(({ id }) => picked.edges.has(id)),
   );
-  return line && lineWords(graph, line, view.more).whole;
+  return line && { line, more: view.more };
+}
+
+/** "Router to Printer": what the panel calls one connection, or a line that is selected. */
+function calledByEnds(graph: Graph, picked: Selection, layer: LayerId, types: ReadonlySet<string>): string | undefined {
+  const [only] = picked.nodes.size === 0 && picked.edges.size === 1 ? picked.edges : [];
+  const edge = only === undefined ? undefined : graph.edges.get(only);
+  const found = edge ? { ids: [edge.sourceId, edge.targetId], more: [] } : undefined;
+  const selected = found ? undefined : selectedLine(graph, picked, layer, types);
+  const { ids, more } = found ?? {
+    ids: selected ? [selected.line.sourceId, selected.line.targetId] : [],
+    more: selected?.more ?? [],
+  };
+  const [source, target] = ids.map((id) => {
+    const node = graph.nodes.get(id);
+    return node ? nameOf(node) : `${more.find((card) => card.id === id)?.nodes.length} more`;
+  });
+  return source === undefined ? undefined : `${source} to ${target}`;
 }
 
 function Several({ store }: { store: StoreApi<EditorState> }) {
   const nodes = useStore(store, (state) => state.selection.nodes.size);
   const picked = useStore(store, (state) => state.selection.edges);
   const edges = picked.size;
-  const line = useLineSelected(store);
+  const { layer, hidden } = useEditor();
+  const graph = useStore(store, (state) => state.graph);
+  const selection = useStore(store, (state) => state.selection);
+  const types = useStore(hidden, (state) => state.types);
+  const found = selectedLine(graph, selection, layer, types);
+  const line = found && lineWords(graph, found.line, found.more).whole;
   const parts = [...(nodes > 0 ? [count(nodes, "node")] : []), ...(edges > 0 ? [count(edges, "connection")] : [])];
   return (
     <>
+      {found && <Ends ends={[graph.nodes.get(found.line.sourceId), graph.nodes.get(found.line.targetId)]} />}
       {line ? (
         <p className="text-sm wrap-anywhere">
           {line.main}
@@ -299,8 +325,22 @@ function Content({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     ref.current?.closest('[data-slot="side-panel-body"]')?.scrollTo?.(0, 0);
   }, []);
+  // Whether the first of the clicks in hand was on this. If not, it brought this here, as by a row of what was shown
+  // before, and the second is not meant for whatever has come under the pointer.
+  const clicked = useRef(false);
+  const stray = (event: MouseEvent) => event.detail > 1 && !clicked.current;
   return (
-    <div ref={ref} className="flex flex-col gap-4">
+    <div
+      ref={ref}
+      onMouseDownCapture={(event) => {
+        if (event.detail === 1) clicked.current = true;
+        else if (stray(event)) event.preventDefault();
+      }}
+      onClickCapture={(event) => {
+        if (stray(event)) event.stopPropagation();
+      }}
+      className="flex flex-col gap-4"
+    >
       {children}
     </div>
   );
@@ -355,9 +395,11 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
     const body = '[data-slot="side-panel-body"]';
     const controls = ":is(textarea, input, button, a)";
     // With a chat the tabs come first, and it is what they lead to that is gone into.
+    // Past the ends, which stand above the name, to the first field.
+    const first = `${controls}:not([data-ends] *)`;
     const field =
-      document.querySelector<HTMLElement>(`${body} [data-details] ${controls}`) ??
-      document.querySelector<HTMLElement>(`${body} ${controls}`);
+      document.querySelector<HTMLElement>(`${body} [data-details] ${first}`) ??
+      document.querySelector<HTMLElement>(`${body} ${first}`);
     field?.focus({ preventScroll: true });
     // A connection has no name field on the canvas: this is it, so it is taken whole, to be typed over.
     if (kind === "edge" && field instanceof HTMLTextAreaElement) field.select();
@@ -426,7 +468,12 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
     else ui.setState({ tab: "details", ...(nothingSelected && { details: true }) });
   }
 
-  const title = !subject ? "" : subject.kind === "more" ? `${behind} more` : TITLES[subject.kind];
+  const ends = useStore(store, (state) =>
+    subject?.kind === "edge" || subject?.kind === "several" ? calledByEnds(state.graph, selection, layer, types) : undefined,
+  );
+  const title = ends ?? (!subject ? "" : subject.kind === "more" ? `${behind} more` : TITLES[subject.kind]);
+  // Two long names are cut short, so that the ends below them stay in view on a phone.
+  const cut = ends !== undefined;
   /* Fields belong to one thing: another gets its own, and what was typed goes where it was typed. */
   const content = subject && (
     <Content key={id ?? subject.kind}>
@@ -450,7 +497,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
         onClose={close}
         onKeyDown={onKeyDown}
         data-no-letters
-        className="strata-panel max-sm:max-h-[45dvh]"
+        className={cn("strata-panel max-sm:max-h-[45dvh]", cut && "[&>div:first-child>h2]:line-clamp-2")}
       >
         {content}
       </SidePanel>
@@ -488,7 +535,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
         </TabsList>
         <TabsPanel value="details" tabIndex={-1} data-details className="px-4 pt-3 pb-4">
           {/* The panel is named after it already. */}
-          <div aria-hidden="true" className="mb-4 text-lg font-semibold tracking-tight wrap-anywhere">
+          <div aria-hidden="true" className={cn("mb-4 text-lg font-semibold tracking-tight wrap-anywhere", cut && "line-clamp-2")}>
             {title}
           </div>
           {content}

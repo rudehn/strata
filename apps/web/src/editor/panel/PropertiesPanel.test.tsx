@@ -132,10 +132,10 @@ describe("a node", () => {
     expect(screen.getByRole("combobox", { name: "Type" })).toHaveValue("service");
     expect(field("Description")).toHaveValue("");
     const list = screen.getByRole("list", { name: "Connections" });
-    expect(within(list).getAllByRole("button").map((item) => item.getAttribute("aria-label"))).toEqual([
-      "From Web: calls",
-      "To Ledger: reads",
-      "To Ledger: writes",
+    expect(within(list).getAllByRole("button", { name: /^(From|To)/ }).map((item) => item.getAttribute("aria-label"))).toEqual([
+      "From Web, at the top: calls",
+      "To Ledger, at the top: reads",
+      "To Ledger, at the top: writes",
     ]);
   });
 
@@ -149,18 +149,26 @@ describe("a node", () => {
     const { user } = show();
 
     const list = screen.getByRole("list", { name: "Connections" });
-    expect(within(list).getAllByRole("button").map((item) => item.getAttribute("aria-label"))).toEqual([
-      "From Disk 2: port 2",
-      "From Disk 2: port 10",
-      "From Disk 10: calls",
+    expect(within(list).getAllByRole("button", { name: /^(From|To)/ }).map((item) => item.getAttribute("aria-label"))).toEqual([
+      "From Disk 2, at the top: port 2",
+      "From Disk 2, at the top: port 10",
+      "From Disk 10, at the top: calls",
     ]);
     expect(await typeOptions(user)).toEqual(["disk 2", "disk 10", "service"]);
+  });
+
+  it("has a second button on a row, which says which connection it shows", () => {
+    show();
+
+    expect(
+      screen.getByRole("button", { name: "Show the connection from Web, at the top, to API: calls" }),
+    ).toBeInTheDocument();
   });
 
   it("selects the other end of a connection that is chosen", async () => {
     const { user } = show();
 
-    await user.click(screen.getByRole("button", { name: "From Web: calls" }));
+    await user.click(screen.getByRole("button", { name: "From Web, at the top: calls" }));
 
     expect([...store.getState().selection.nodes]).toEqual([WEB]);
     expect(name()).toHaveValue("Web");
@@ -293,7 +301,7 @@ describe("a node", () => {
 
 describe("connections from inside", () => {
   const list = () => screen.getByRole("list", { name: "From inside" });
-  const labels = () => within(list()).getAllByRole("button").map((row) => row.getAttribute("aria-label"));
+  const labels = () => within(list()).getAllByRole("button", { name: /^From/ }).map((row) => row.getAttribute("aria-label"));
   const put = (id: string, name: string, parentId: string): Operation => ({
     op: "addNode",
     node: { id, parentId, type: "", name, description: "", properties: {}, x: 0, y: 0, width: 184, height: 64 },
@@ -315,11 +323,11 @@ describe("connections from inside", () => {
     show();
 
     expect(labels()).toEqual([
-      "From Web to App: browses",
-      "From Ledger to Store, in Dock: dumps",
-      "From App to Web",
-      "From Store, in Dock, to Ledger: port 2",
-      "From Store, in Dock, to Ledger: port 10",
+      "From Web, at the top, to App: browses",
+      "From Ledger, at the top, to Store, in Dock: dumps",
+      "From App to Web, at the top",
+      "From Store, in Dock, to Ledger, at the top: port 2",
+      "From Store, in Dock, to Ledger, at the top: port 10",
     ]);
     const lists = screen.getAllByRole("list").map((each) => each.getAttribute("aria-label"));
     expect(lists.indexOf("From inside")).toBe(lists.indexOf("Connections") + 1);
@@ -331,15 +339,15 @@ describe("connections from inside", () => {
     change(put(deeper, "Table", STORE), edge(randomId(), deeper, WEB, "rows"));
     show();
 
-    const row = within(list()).getByRole("button", { name: "From Table, in Dock / Store, to Web: rows" });
-    expect(row).toHaveTextContent("Table to Web in Dock / Store rows");
+    const row = within(list()).getByRole("button", { name: "From Table, in Dock / Store, to Web, at the top: rows" });
+    expect(row).toHaveTextContent("Table, in Dock / Store, to Web, at the top rows");
   });
 
   it("says nothing of where for what is directly inside", () => {
     change(edge(randomId(), APP, WEB, ""));
     show();
 
-    expect(within(list()).getByRole("button")).toHaveTextContent(/^App to Web$/);
+    expect(within(list()).getByRole("button", { name: /^From/ })).toHaveTextContent(/^App to Web, at the top$/);
   });
 
   it("is not there with nothing to list", () => {
@@ -356,19 +364,19 @@ describe("connections from inside", () => {
     change({ op: "updateNode", id: DOCK, set: { name: "Shelf" } });
     await refresh();
 
-    expect(labels()).toEqual(["From Store, in Shelf, to Web"]);
+    expect(labels()).toEqual(["From Store, in Shelf, to Web, at the top"]);
   });
 
   it("lists other connections once a container is moved out", async () => {
     change(edge(randomId(), STORE, APP, "keeps"), edge(randomId(), STORE, WEB, "sends"));
     show();
-    expect(labels()).toEqual(["From Store, in Dock, to Web: sends"]);
+    expect(labels()).toEqual(["From Store, in Dock, to Web, at the top: sends"]);
 
     change({ op: "updateNode", id: DOCK, set: { parentId: null } });
     await refresh();
 
     // What stayed within now has an end outside, and what left altogether is no business of this node's.
-    expect(labels()).toEqual(["From Store to App: keeps"]);
+    expect(labels()).toEqual(["From Store, in Dock, to App: keeps"]);
   });
 
   it("is kept up to date", async () => {
@@ -377,7 +385,7 @@ describe("connections from inside", () => {
     change(edge(randomId(), APP, WEB, "late"));
     await refresh();
 
-    expect(labels()).toEqual(["From App to Web: late"]);
+    expect(labels()).toEqual(["From App to Web, at the top: late"]);
   });
 
   it("shows the type of the connection chosen again", async () => {
@@ -386,7 +394,7 @@ describe("connections from inside", () => {
     hiddenTypes(server.document().id).getState().hide("cable");
     const { user } = show();
 
-    await user.click(within(list()).getByRole("button", { name: "From App to Web: browses (cable)" }));
+    await user.click(within(list()).getByRole("button", { name: "From App to Web, at the top: browses (cable)" }));
 
     expect(hiddenTypes(server.document().id).getState().types.has("cable")).toBe(false);
   });
@@ -411,7 +419,7 @@ describe("connections from inside", () => {
     await user.click(screen.getByRole("button", { name: "Show all 53" }));
 
     expect(labels()).toHaveLength(53);
-    expect(screen.getByRole("button", { name: "From App to Web: link 51" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "From App to Web, at the top: link 51" })).toHaveFocus();
     expect(screen.queryByRole("button", { name: /^Show all/ })).not.toBeInTheDocument();
   });
 
@@ -435,7 +443,7 @@ describe("connections from inside", () => {
 
     act(() => ui.setState({ details: true }));
 
-    expect(labels()).toEqual(["From App to Web"]);
+    expect(labels()).toEqual(["From App to Web, at the top"]);
   });
 });
 
@@ -451,19 +459,19 @@ describe("a row that goes while it has the focus", () => {
   it("leaves it to the row after, and at the end to the row before", async () => {
     toLedger("a", "b", "c");
     show();
-    act(() => row("To Ledger: a").focus());
+    act(() => row("To Ledger, at the top: a").focus());
 
     await remove("a");
-    await waitFor(() => expect(row("To Ledger: b")).toHaveFocus());
+    await waitFor(() => expect(row("To Ledger, at the top: b")).toHaveFocus());
 
-    act(() => row("To Ledger: c").focus());
+    act(() => row("To Ledger, at the top: c").focus());
     await remove("c");
-    await waitFor(() => expect(row("To Ledger: b")).toHaveFocus());
+    await waitFor(() => expect(row("To Ledger, at the top: b")).toHaveFocus());
   });
 
   it("leaves it to the panel's close button when none is left", async () => {
     show();
-    act(() => row("From Web: calls").focus());
+    act(() => row("From Web, at the top: calls").focus());
 
     await remove("calls");
 
@@ -484,13 +492,13 @@ describe("a row that goes while it has the focus", () => {
 
     await remove("link 1");
 
-    await waitFor(() => expect(row("From App to Web: link 50")).toHaveFocus());
+    await waitFor(() => expect(row("From App to Web, at the top: link 50")).toHaveFocus());
   });
 
   it("does not take the focus from where it has been put since", async () => {
     toLedger("a", "b");
     show();
-    act(() => row("To Ledger: a").focus());
+    act(() => row("To Ledger, at the top: a").focus());
     act(() => name().focus());
 
     await remove("a");
@@ -501,10 +509,10 @@ describe("a row that goes while it has the focus", () => {
   it("does not take a focus that was let go of", async () => {
     toLedger("a", "b");
     show();
-    act(() => row("To Ledger: a").focus());
+    act(() => row("To Ledger, at the top: a").focus());
     // The hook looks again a moment after a blur, to tell it from a removal.
     await act(async () => {
-      row("To Ledger: a").blur();
+      row("To Ledger, at the top: a").blur();
       await Promise.resolve();
     });
 
@@ -865,7 +873,7 @@ describe("a connection", () => {
   it("shows its name, type, ends and properties, and saves a name", async () => {
     const { user } = show({ edges: [CALLS] });
 
-    expect(screen.getByRole("complementary", { name: "Connection" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Web to API" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "From: Web" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "To: API" })).toBeInTheDocument();
     await user.type(name(), " often{Enter}");

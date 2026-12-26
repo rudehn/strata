@@ -293,7 +293,7 @@ test.describe("what a line says", () => {
 
     await clickLine(page.getByRole("group", { name: "Connections from Hub to Group: radio ×2, cable" }));
 
-    const panel = page.getByRole("complementary", { name: "Selection" });
+    const panel = page.getByRole("complementary", { name: "Hub to Group" });
     await expect(panel.locator("p").first()).toHaveText("radio ×2, cable");
     await expect(panel).not.toContainText("3 connections");
   });
@@ -306,9 +306,9 @@ test.describe("combined connections", () => {
 
     await clickLine(line);
     await expect(line).toHaveClass(/selected/);
-    const panel = page.getByRole("complementary", { name: "Selection" });
+    const panel = page.getByRole("complementary", { name: "Laptop to Rack" });
     await expect(panel).toContainText("2 connections");
-    await expect(panel.getByRole("button", { name: "From Laptop to Web app: browses" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "From Laptop to Web app, in Rack / Server: browses", exact: true })).toBeVisible();
 
     await page.keyboard.press("Delete");
     await expect(question(page)).toHaveAccessibleName("Delete 2 connections?");
@@ -355,7 +355,7 @@ test.describe("combined connections", () => {
     await connection(page, "Router to Rack / Switch: uplink").focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
-    const panel = page.getByRole("complementary", { name: "Connection" });
+    const panel = page.getByRole("complementary", { name: "Router to Switch" });
     await expect(panel.getByRole("textbox", { name: "Name" })).toBeFocused();
     await page.keyboard.type("cable");
     await page.keyboard.press("Enter");
@@ -541,7 +541,7 @@ test.describe("going in and out", () => {
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
 
-    await expect(page.getByRole("list", { name: "Selected connections" }).getByRole("button")).toHaveCount(2);
+    await expect(page.getByRole("list", { name: "Selected connections" }).getByRole("button", { name: /^From/ })).toHaveCount(2);
   });
 });
 
@@ -615,8 +615,8 @@ test.describe("the panel", () => {
     const model = await openRack(page, seed, ID.server);
 
     await card(page, "Database").click();
-    await expect(panel(page).getByRole("button", { name: "From Web app: reads" })).toBeVisible();
-    const out = panel(page).getByRole("button", { name: "To Backup, at the top: dumps" });
+    await expect(panel(page).getByRole("button", { name: "From Web app, in Rack / Server: reads" })).toBeVisible();
+    const out = panel(page).getByRole("button", { name: "To Backup, at the top: dumps", exact: true });
     await expect(out).toContainText("at the top");
     await expect(panel(page).getByRole("button", { name: "From Laptop, at the top: queries" })).toBeVisible();
     await out.click();
@@ -631,17 +631,17 @@ test.describe("the panel", () => {
     const model = await openRack(page, seed);
     await clickLine(combined(page, 2, "Laptop to Rack"));
 
-    await panel(page).getByRole("button", { name: "From Laptop to Database: queries" }).click();
+    await panel(page).getByRole("button", { name: "Show the connection from Laptop to Database, in Rack / Server: queries" }).click();
 
     await expect(page).toHaveURL(layer(model, ID.server));
     await expect(connection(page, "Laptop to Database: queries")).toHaveClass(/selected/);
-    await expect(page.getByRole("complementary", { name: "Connection" })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Laptop to Database" })).toBeVisible();
   });
 
   const fromInside = (page: Page) => panel(page).getByRole("list", { name: "From inside" });
   const rows = (page: Page) =>
     fromInside(page)
-      .getByRole("button")
+      .getByRole("button", { name: /^From/ })
       .evaluateAll((buttons) => buttons.map((each) => each.getAttribute("aria-label")));
 
   test("a card lists the lines on it that belong to something inside, and goes to the one chosen", async ({ page, seed }) => {
@@ -651,17 +651,19 @@ test.describe("the panel", () => {
     await expect(panel(page).getByRole("heading", { name: "From inside" })).toBeVisible();
     // Incoming first. The one from the Web app to the Database is wholly inside, and on no card up here.
     expect(await rows(page)).toEqual([
-      "From Laptop to Database, in Server: queries",
-      "From Router to Switch: uplink",
-      "From Laptop to Web app, in Server: browses",
-      "From Database, in Server, to Backup: dumps",
+      "From Laptop, at the top, to Database, in Server: queries",
+      "From Router, at the top, to Switch: uplink",
+      "From Laptop, at the top, to Web app, in Server: browses",
+      "From Database, in Server, to Backup, at the top: dumps",
     ]);
-    await fromInside(page).getByRole("button", { name: "From Laptop to Database, in Server: queries" }).click();
+    await fromInside(page)
+      .getByRole("button", { name: "Show the connection from Laptop, at the top, to Database, in Server: queries" })
+      .click();
 
     await expect(page).toHaveURL(layer(model, ID.server));
     await expect(connection(page, "Laptop to Database: queries")).toHaveClass(/selected/);
     await expect(connection(page, "Laptop to Database: queries")).toBeFocused();
-    await expect(page.getByRole("complementary", { name: "Connection" })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Laptop to Database" })).toBeVisible();
   });
 
   test("a connection from inside whose type is hidden is listed, and shown again on going to it", async ({ page, seed }) => {
@@ -676,7 +678,7 @@ test.describe("the panel", () => {
     await expect(connection(page, "Rack / Switch to Backup: spare")).toHaveCount(0);
 
     await card(page, "Rack, 2 inside").click();
-    await fromInside(page).getByRole("button", { name: "From Switch to Backup: spare" }).click();
+    await fromInside(page).getByRole("button", { name: "Show the connection from Switch to Backup, at the top: spare (cabling)" }).click();
 
     // Up here it is one line with the Database's, so it is gone to in the Rack, where it has one of its own.
     await expect(page).toHaveURL(layer(model, ID.rack));
@@ -692,9 +694,9 @@ test.describe("the panel", () => {
       await page.getByRole("button", { name: "Details" }).click();
 
       expect(await rows(page)).toEqual([
-        "From Laptop to Database: queries",
-        "From Laptop to Web app: browses",
-        "From Database to Backup: dumps",
+        "From Laptop, at the top, to Database: queries",
+        "From Laptop, at the top, to Web app: browses",
+        "From Database to Backup, at the top: dumps",
       ]);
       await expectAccessible(page);
     });
@@ -807,6 +809,9 @@ test.describe("when the open node goes", () => {
 
   for (const where of ["a name on the canvas", "a field in the panel", "a drag"] as const) {
     test(`in the middle of ${where}, nothing of it goes to another node`, async ({ page, seed }) => {
+      // To hold back what a field saves by itself after a pause, which could otherwise be sent between the node going on
+      // the server and the page hearing of it.
+      await page.clock.install();
       const model = await openRack(page, seed, ID.server);
       if (where === "a drag") {
         const from = await middle(card(page, "Web app"));
@@ -817,6 +822,7 @@ test.describe("when the open node goes", () => {
         await card(page, "Web app").click();
         if (where === "a name on the canvas") await page.keyboard.press("Enter");
         else await page.getByRole("complementary").getByRole("textbox", { name: "Description" }).click();
+        await page.clock.pauseAt(Date.now() + 60_000);
         await page.keyboard.type("Half ");
       }
 
@@ -825,6 +831,7 @@ test.describe("when the open node goes", () => {
       await look(page);
 
       await expect(gone(page, "Server")).toBeVisible();
+      await page.clock.resume();
       if (where === "a drag") await page.mouse.up();
       else {
         await expect(page.getByText(/was not saved/)).toBeVisible();
