@@ -19,12 +19,12 @@ const arrows = (within: Locator) =>
 const layer = (model: string, id?: string) => new RegExp(`/models/${model}${id ? `/${id}` : ""}$`);
 
 /** A click on a line, a third of the way along it, where no card or name is over it. */
-async function pointOn(line: Locator): Promise<{ x: number; y: number }> {
+async function pointOn(line: Locator, along = 0.3): Promise<{ x: number; y: number }> {
   await expect(line).toBeAttached();
-  return line.locator(".react-flow__edge-path").evaluate((path: SVGPathElement) => {
-    const point = path.getPointAtLength(path.getTotalLength() * 0.3).matrixTransform(path.getScreenCTM()!);
+  return line.locator(".react-flow__edge-path").evaluate((path: SVGPathElement, share) => {
+    const point = path.getPointAtLength(path.getTotalLength() * share).matrixTransform(path.getScreenCTM()!);
     return { x: point.x, y: point.y };
-  });
+  }, along);
 }
 async function clickLine(line: Locator, button: "left" | "right" = "left"): Promise<void> {
   const { x, y } = await pointOn(line);
@@ -363,6 +363,25 @@ test.describe("the menu of a line", () => {
     await touch.up();
     await context.close();
   });
+});
+
+test("a press on a line clicks it though its name has opened under the pointer by the time it lifts", async ({ page, seed }) => {
+  await openRack(page, seed);
+  const line = connection(page, "Router to Rack / Switch: uplink");
+  const name = page.locator(".strata-edge-name", { hasText: "uplink" });
+  // Well short of the name, which opens all the same and stays clear of the pointer.
+  const beside = await pointOn(line, 0.15);
+  await page.mouse.move(beside.x, beside.y);
+  await expect(name).toHaveClass(/whole/);
+  const box = (await name.boundingBox())!;
+  expect(beside.x).toBeLessThan(box.x);
+
+  // As when a quick press comes down before the name has opened, and lifts on it.
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.up();
+
+  await expect(line).toHaveClass(/selected/);
 });
 
 test.describe("the panel of a line", () => {

@@ -57,6 +57,11 @@
   .strata-edge-name > * {
     pointer-events: none;
   }
+  /* A press that began on a line is over it when it lifts too, though the name has opened under the pointer since:
+     lifted on the name, it would be a click on neither. */
+  .react-flow:has(.react-flow__edge-interaction:active) .strata-edge-name {
+    pointer-events: none;
+  }
   .strata-edge-main,
   .strata-edge-ends > span {
     overflow: hidden;
