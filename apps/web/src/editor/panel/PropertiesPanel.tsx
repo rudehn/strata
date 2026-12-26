@@ -334,7 +334,11 @@ function Content({ children }: { children: ReactNode }) {
       ref={ref}
       onMouseDownCapture={(event) => {
         if (event.detail === 1) clicked.current = true;
-        else if (stray(event)) event.preventDefault();
+        else if (stray(event)) {
+          // Not for the children either: a menu opens as soon as it is pressed.
+          event.preventDefault();
+          event.stopPropagation();
+        }
       }}
       onClickCapture={(event) => {
         if (stray(event)) event.stopPropagation();

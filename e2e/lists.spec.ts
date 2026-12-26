@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
 import { finger } from "./finger.ts";
-import { expect, expectAccessible, test } from "./fixtures.ts";
+import { atRest, expect, expectAccessible, test } from "./fixtures.ts";
 import { card, combined, connection, edge, ID, node, openRack } from "./rack.ts";
 
 const panel = (page: Page) => page.getByRole("complementary");
@@ -51,7 +51,7 @@ test.describe("a row", () => {
     await card(page, "Database").click();
     const own = list(page, "Connections");
 
-    expect(await labels(goes(own))).toEqual([
+    await expect.poll(() => labels(goes(own))).toEqual([
       "From Laptop, at the top: queries",
       "From Web app, in Rack / Server: reads",
       "To Backup, at the top: dumps",
@@ -75,7 +75,7 @@ test.describe("a row", () => {
     await expectAccessible(page);
     await page.keyboard.press("Enter");
 
-    await expect(connection(page, "Server / Database to Backup: dumps").or(connection(page, "Database to Backup: dumps"))).toHaveClass(/selected/);
+    await expect(connection(page, "Database to Backup: dumps")).toHaveClass(/selected/);
     await expect(panel(page)).toHaveAccessibleName("Database to Backup");
   });
 
@@ -84,7 +84,7 @@ test.describe("a row", () => {
     await card(page, "Rack, 2 inside").click();
     const inside = list(page, "From inside");
 
-    expect(await labels(goes(inside))).toEqual([
+    await expect.poll(() => labels(goes(inside))).toEqual([
       "From Laptop, at the top, to Database, in Server: queries",
       "From Router, at the top, to Switch: uplink",
       "From Laptop, at the top, to Web app, in Server: browses",
@@ -112,7 +112,7 @@ test.describe("a row", () => {
     await more(page).click();
     const found = list(page, "Connections");
 
-    expect(await labels(goes(found))).toEqual([
+    await expect.poll(() => labels(goes(found))).toEqual([
       `From ${feed(11)}, at the top, to Sink: run 12`,
       `From ${feed(12)}, at the top, to Sink: run 13`,
     ]);
@@ -127,7 +127,7 @@ test.describe("a row", () => {
     await clickLine(combined(page, 2, "Laptop to Rack"));
     const selected = list(page, "Selected connections");
 
-    expect(await labels(goes(selected))).toEqual([
+    await expect.poll(() => labels(goes(selected))).toEqual([
       "From Laptop to Database, in Rack / Server: queries",
       "From Laptop to Web app, in Rack / Server: browses",
     ]);
@@ -152,16 +152,103 @@ test.describe("a row", () => {
     await expect(page).toHaveURL(layer(model, ID.server));
   });
 
+  test("opens nothing that comes under the second click of a double click", async ({ page, seed }) => {
+    await page.setViewportSize({ width: 1440, height: 800 });
+    // Eighteen into one, so that the card for the rest lists several, and the line's Color lies where a row was.
+    await openRack(page, seed, TRAY, [
+      node(TRAY, "Tray", 0, 0),
+      node(SINK, "Sink", 0, 0, TRAY),
+      ...Array.from({ length: 18 }, () => randomUUID()).flatMap((id, n) => [node(id, feed(n), 800, n * 100), edge(id, SINK)]),
+    ]);
+    await card(page, "7 more, outside Tray").click();
+    const button = (await shows(list(page, "Connections")).nth(2).boundingBox())!;
+    const at = { x: button.x + 5, y: button.y + 8 };
+
+    await page.mouse.dblclick(at.x, at.y);
+
+    await expect(list(page, "Selected connections")).toBeVisible();
+    const color = (await panel(page).getByRole("button", { name: /^Color/ }).boundingBox())!;
+    expect(at.x).toBeGreaterThan(color.x);
+    expect(at.y).toBeGreaterThan(color.y);
+    expect(at.y).toBeLessThan(color.y + color.height);
+    await page.waitForTimeout(300);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  });
+
+  test("of a node's connection to itself goes to the node", async ({ page, seed }) => {
+    const [a, b] = [randomUUID(), randomUUID()];
+    await openRack(page, seed, undefined, [node(a, "Clock", 0, 0), node(b, "Desk", 500, 0), edge(a, a, "ticks")]);
+    await card(page, "Clock").click();
+    const own = list(page, "Connections");
+
+    await expect.poll(() => labels(goes(own))).toEqual(["To itself, at the top: ticks"]);
+    await expect(goes(own).locator("svg")).toHaveClass(/lucide-refresh-cw/);
+    await goes(own).click();
+
+    await expect(card(page, "Clock")).toHaveClass(/selected/);
+  });
+
+  test("of a line with both ends deep inside its cards goes to the one it leads to", async ({ page, seed }) => {
+    const [a, b, one, two, far, other] = Array.from({ length: 6 }, () => randomUUID()) as [string, string, string, string, string, string];
+    const model = await openRack(page, seed, undefined, [
+      node(a, "Cabinet", 0, 0),
+      node(b, "Vault", 500, 0),
+      node(one, "Shelf", 0, 0, a),
+      node(two, "Reader", 0, 0, one),
+      node(far, "Drawer", 0, 0, b),
+      node(other, "Disk", 0, 0, far),
+      edge(two, other, "copies"),
+      edge(two, far, "files"),
+    ]);
+    await clickLine(combined(page, 2, "Cabinet / Shelf / Reader to Vault"));
+    const selected = list(page, "Selected connections");
+
+    await expect.poll(async () => (await labels(goes(selected))).sort()).toEqual([
+      "From Reader, in Cabinet / Shelf, to Disk, in Vault / Drawer: copies",
+      "From Reader, in Cabinet / Shelf, to Drawer, in Vault: files",
+    ]);
+    await expect.poll(() => arrows(selected)).toEqual(["right", "right"]);
+    await goes(selected).filter({ hasText: "copies" }).click();
+
+    await expect(page).toHaveURL(layer(model, far));
+    await expect(card(page, "Disk")).toHaveClass(/selected/);
+  });
+
+  test("of the open node's own connection to something in it goes to the open node", async ({ page, seed }) => {
+    const model = await openRack(page, seed, TRAY, [
+      node(TRAY, "Tray", 0, 0),
+      node(SINK, "Sink", 0, 0, TRAY),
+      node(TAP, "Tap", 0, 240, TRAY),
+      edge(TRAY, SINK, "holds"),
+      edge(SINK, TAP, "pipe"),
+    ]);
+    // Two lines at once, which are then listed.
+    await clickLine(connection(page, "Tray to Sink: holds"));
+    await page.keyboard.down("Shift");
+    await clickLine(connection(page, "Sink to Tap: pipe"));
+    await page.keyboard.up("Shift");
+    const selected = list(page, "Selected connections");
+
+    await expect(goes(selected)).toHaveCount(2);
+    const holds = goes(selected).filter({ hasText: "holds" });
+    await expect(holds).toHaveAccessibleName("From Tray, at the top, to Sink: holds");
+    await expect(holds.locator("svg")).toHaveClass(/lucide-arrow-left/);
+    await holds.click();
+
+    await expect(page).toHaveURL(layer(model));
+    await expect(card(page, "Tray, 2 inside")).toHaveClass(/selected/);
+  });
+
   test("has the same arrow in the list of an N more card as in that of its line", async ({ page, seed }) => {
     await openRack(page, seed, TRAY, FED);
     await more(page).click();
-    expect(await arrows(list(page, "Connections"))).toEqual(["left", "left"]);
+    await expect.poll(() => arrows(list(page, "Connections"))).toEqual(["left", "left"]);
 
     await shows(list(page, "Connections")).first().click();
 
     const selected = list(page, "Selected connections");
     await expect(goes(selected)).toHaveCount(2);
-    expect(await arrows(selected)).toEqual(["left", "left"]);
+    await expect.poll(() => arrows(selected)).toEqual(["left", "left"]);
     await expect(selected.locator("[aria-current]")).toContainText("run 12");
   });
 
@@ -179,12 +266,12 @@ test.describe("a row", () => {
     ]);
     await clickLine(combined(page, 2, "Cabinet to Store"));
 
-    expect((await labels(goes(list(page, "Selected connections")))).sort()).toEqual([
+    await expect.poll(async () => (await labels(goes(list(page, "Selected connections")))).sort()).toEqual([
       "From Port, in Cabinet / Low shelf, to Store, at the top",
       "From Port, in Cabinet / Top shelf, to Store, at the top",
     ]);
     await card(page, "Store").click();
-    expect((await labels(goes(list(page, "Connections")))).sort()).toEqual([
+    await expect.poll(async () => (await labels(goes(list(page, "Connections")))).sort()).toEqual([
       "From Port, in Cabinet / Low shelf",
       "From Port, in Cabinet / Top shelf",
     ]);
@@ -312,11 +399,15 @@ test.describe("the panel of a line", () => {
       await expect(panel(page)).toHaveAccessibleName(`${long} to ${long} too`);
       await expect(panel(page).getByRole("button", { name: `From: ${long}`, exact: true })).toBeInViewport({ ratio: 1 });
       await expect(panel(page).getByRole("button", { name: `To: ${long} too` })).toBeInViewport({ ratio: 1 });
+      await expect(panel(page)).toHaveCSS("opacity", "1");
+      await atRest(page);
       await page.screenshot({ path: `/tmp/flowlists/phone-edge-${colorScheme}.png` });
       await panel(page).getByRole("button", { name: `To: ${long} too` }).tap();
       const second = await shows(list(page, "Connections")).first().boundingBox();
       expect(second!.width).toBeGreaterThanOrEqual(44);
       expect(second!.height).toBeGreaterThanOrEqual(44);
+      await list(page, "Connections").scrollIntoViewIfNeeded();
+      await atRest(page);
       await page.screenshot({ path: `/tmp/flowlists/phone-list-${colorScheme}.png` });
       await expectAccessible(page);
       await context.close();

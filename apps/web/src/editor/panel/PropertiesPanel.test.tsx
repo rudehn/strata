@@ -340,7 +340,7 @@ describe("connections from inside", () => {
     show();
 
     const row = within(list()).getByRole("button", { name: "From Table, in Dock / Store, to Web, at the top: rows" });
-    expect(row).toHaveTextContent("Table, in Dock / Store, to Web, at the top rows");
+    expect(row).toHaveTextContent("Table, in Dock / Store to Web, at the top rows");
   });
 
   it("says nothing of where for what is directly inside", () => {

@@ -167,7 +167,21 @@ function ConnectionRow({ listed, label, current, on, children }: RowProps) {
 }
 
 const Where = ({ children }: { children: ReactNode }) => (
-  <span className="text-xs text-muted-foreground">{children}</span>
+  // Moved to the next line whole rather than broken, unless it is longer than a line.
+  <span className="inline-block max-w-full text-xs text-muted-foreground">{children}</span>
+);
+
+/** A node's name, and where it is if that is said. */
+const Placed = ({ node, at }: { node: GraphNode; at: string | undefined }) => (
+  <>
+    {nameOf(node)}
+    {at && (
+      <>
+        <span className="text-xs text-muted-foreground">, </span>
+        <Where>{at}</Where>
+      </>
+    )}
+  </>
 );
 
 /** A connection in a list that is not of one node: both its ends are named, each with where it is if that is said. */
@@ -177,12 +191,10 @@ function PairRow({ listed, current, on }: { listed: Listed; current?: boolean; o
     <ConnectionRow listed={listed} label={ends(listed)} current={current} on={on}>
       {/* A line for each end, so that neither is broken between its name and where it is. */}
       <span>
-        {nameOf(source)}
-        {source !== target && at[source.id] && <Where>, {at[source.id]},</Where>}{" "}
+        <Placed node={source} at={source === target ? undefined : at[source.id]} />{" "}
       </span>
       <span>
-        to {nameOf(target)}
-        {at[target.id] && <Where>, {at[target.id]}</Where>}{" "}
+        to <Placed node={target} at={at[target.id]} />{" "}
       </span>
     </ConnectionRow>
   );
