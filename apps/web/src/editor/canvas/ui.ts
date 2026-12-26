@@ -36,6 +36,10 @@ export interface CanvasUi {
   entering: boolean;
   /** Set on coming to a layer with something selected, for the panel to open before the layer is fitted to its room. */
   arrived: boolean;
+  /** Set on coming back to a step, whose view nothing is to move until the person does something. */
+  asLeft: boolean;
+  /** How far the panel of a step that was come back to is to be scrolled, once it is there. */
+  scrollTo: number | null;
   /** A connection just made, both ends of which are to be brought into view once the panel has taken its room. */
   made: string | null;
   /** Whether the list of shortcuts is open. */
@@ -67,6 +71,8 @@ export const resting = (): CanvasUi => ({
   details: false,
   entering: false,
   arrived: false,
+  asLeft: false,
+  scrollTo: null,
   made: null,
   showingKeys: false,
   focusedEdge: null,

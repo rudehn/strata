@@ -5,13 +5,15 @@ import { DEFAULT_NODE_SIZE, freeSpot, isMore, layerView, snap } from "@strata/co
 import type { LayerId, MoreId, Point, Rect } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
 import { addNode, connect, deletionOf, duplicate, moveInto, moveNodes, nameOf, swapEnds } from "../actions.ts";
 import type { Deletion } from "../actions.ts";
 import { chatSettings } from "../chatSettings.ts";
 import { changeElsewhere } from "../elsewhere.ts";
-import { graphFor, layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
+import { graphFor, layerOf, layerOfEdge, pathOfLayer, sameSelection, selectionOf, viewOf, whereIs } from "../layer.ts";
 import type { Target } from "../layer.ts";
+import type { Selection } from "../store.ts";
 import { useRefuse } from "../notices.ts";
 import { proposals, proposedOf } from "../proposals.ts";
 import { byKeyboard } from "../press.ts";
@@ -224,6 +226,17 @@ export function useCommands() {
       if (field instanceof HTMLElement && field.matches("input, textarea")) field.blur();
     }
 
+    /**
+     * Before going to another place in the layer on screen, makes a step of it in the browser's history, under the same
+     * address. None for where one already is.
+     */
+    function step(to: Selection): void {
+      const { listing, looking } = ui.getState();
+      if (listing === null && looking === null && sameSelection(store.getState().selection, to)) return;
+      // At once, so that the step being left is kept as it is, before anything of the next is selected.
+      flushSync(() => void navigate(pathOfLayer(modelId, here())));
+    }
+
     /** Opens a layer, and selects and reveals the target there. */
     function goTo(to: LayerId, target?: Target): void {
       if (ui.getState().drag) return;
@@ -236,6 +249,7 @@ export function useCommands() {
         memory.ask(to, target);
         void navigate(pathOfLayer(modelId, to));
       } else if (target) {
+        step(selectionOf(target));
         store.getState().select(selectionOf(target));
         const focused = focusDrawn(store.getState().graph, layer, unseen(), target);
         if (!focused) memory.toFocus(target);
@@ -404,6 +418,8 @@ export function useCommands() {
       if (ui.getState().drag) return;
       leave();
       const among = new Set(line.edges.map((edge) => edge.id));
+      // Another connection of the line that is selected is another place too.
+      if (ui.getState().sought?.edge !== id) step({ nodes: new Set(), edges: among });
       select({ nodes: new Set(), edges: among });
       const focus = byKeyboard();
       ui.setState({ sought: { edge: id, among, focus } });

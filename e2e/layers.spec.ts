@@ -461,7 +461,7 @@ test.describe("going in and out", () => {
     await page.goForward();
     await expect(page).toHaveURL(layer(model, ID.rack));
     await expect(cards(page)).toHaveCount(5);
-    await expect(selected(page)).toHaveCount(0);
+    await expect(card(page, "Server, 2 inside")).toHaveClass(/selected/);
   });
 
   test("a stand-in opens its own node, by double-click, Enter or O", async ({ page, seed }) => {

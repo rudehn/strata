@@ -3,7 +3,8 @@ import type { Graph, LayerView, Operation } from "@strata/core";
 import { addEdge, addNode, id } from "@strata/core/testFixtures";
 import { describe, expect, it } from "vitest";
 import { keptEdges, linesOf } from "./canvas/elements.ts";
-import { createMemory, graphFor, leftBehind, pathThrough, viewOf } from "./layer.ts";
+import { createMemory, graphFor, leftBehind, pathThrough, sameSelection, stillThere, targetOf, viewOf } from "./layer.ts";
+import type { Step } from "./layer.ts";
 
 function apply(graph: Graph, ...operations: Operation[]): Graph {
   const result = applyBatch(graph, operations);
@@ -181,5 +182,62 @@ describe("a layer with a proposal open", () => {
     expect(memory.standingLayer(real, id(2), without)).toBe(id(2));
     expect(memory.standingLayer(real, id(4), proposed)).toBe(id(4));
     expect(memory.standingLayer(real, id(4), real)).toBe(id(2));
+  });
+});
+
+describe("a step of the history", () => {
+  // 1 is open and holds 2 and 3; 4 is at the top, reaches 2, and 1 itself.
+  const real = apply(
+    emptyGraph("Depot"),
+    addNode(1),
+    addNode(2, { parentId: id(1) }),
+    addNode(3, { parentId: id(1) }),
+    addNode(4),
+    addEdge(10, 2, 3),
+    addEdge(11, 4, 2),
+    addEdge(12, 4, 1),
+  );
+  const step: Step = {
+    layer: id(1),
+    selection: { nodes: new Set([id(2), id(3)]), edges: new Set([id(10), id(12)]) },
+    looking: id(4),
+    listing: "own",
+    details: false,
+    scroll: 40,
+    viewport: { x: 1, y: 2, zoom: 1 },
+  };
+
+  it("is kept by its key, also for the model opened again", () => {
+    createMemory().keepStep("a step", step);
+
+    expect(createMemory().stepOf("a step")).toBe(step);
+    expect(createMemory().stepOf("another")).toBeUndefined();
+  });
+
+  it("gives all of it while all is there", () => {
+    expect(stillThere(layerView(real, id(1)), step)).toEqual({ selection: step.selection, looking: id(4), listing: "own" });
+  });
+
+  it("leaves out what has been deleted, moved away or lost its card since", () => {
+    const now = apply(
+      real,
+      { op: "removeNode", id: id(3) },
+      { op: "removeEdge", id: id(11) },
+      { op: "removeEdge", id: id(12) },
+    );
+
+    expect(stillThere(layerView(now, id(1)), step)).toEqual({
+      selection: { nodes: new Set([id(2)]), edges: new Set() },
+      looking: null,
+      listing: null,
+    });
+  });
+
+  it("is where one already is only with the same selected, and is brought into view by one of it", () => {
+    expect(sameSelection(step.selection, { nodes: new Set([id(3), id(2)]), edges: new Set([id(12), id(10)]) })).toBe(true);
+    expect(sameSelection(step.selection, { ...step.selection, edges: new Set([id(10)]) })).toBe(false);
+    expect(targetOf(step.selection)).toEqual({ node: id(2), with: [id(3)] });
+    expect(targetOf({ nodes: new Set(), edges: new Set([id(10)]) })).toEqual({ edge: id(10) });
+    expect(targetOf(nothing)).toBeUndefined();
   });
 });

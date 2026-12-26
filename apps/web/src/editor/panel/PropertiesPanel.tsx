@@ -769,11 +769,21 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   }, [open, made, store, ui, layer, types, flow]);
 
   useLayoutEffect(() => {
-    if (!open || shownCard === undefined) return;
+    // Not on coming back to a step, whose own view is kept.
+    if (!open || shownCard === undefined || ui.getState().asLeft) return;
     // Once the canvas has taken its new size.
     const frame = requestAnimationFrame(() => reveal(flow, shownCard));
     return () => cancelAnimationFrame(frame);
-  }, [open, shownCard, flow]);
+  }, [open, shownCard, ui, flow]);
+
+  // After what the panel shows has gone to its top.
+  const scrollTo = useStore(ui, (state) => state.scrollTo);
+  useLayoutEffect(() => {
+    if (!open || scrollTo === null) return;
+    const body = document.querySelector('[data-slot="side-panel-body"]');
+    if (body) body.scrollTop = scrollTo;
+    ui.setState({ scrollTo: null });
+  }, [ui, open, scrollTo]);
 
   /** Leaves the panel for what it is about on the canvas. */
   function back(): void {

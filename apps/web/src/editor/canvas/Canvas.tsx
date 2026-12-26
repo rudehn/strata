@@ -211,6 +211,7 @@ export function Canvas() {
   useLayoutEffect(
     () => () => {
       if (drawn.current) memory.keepViewport(layer, flow.getViewport());
+      memory.draws(undefined);
     },
     [flow, memory, layer],
   );
@@ -218,6 +219,7 @@ export function Canvas() {
   /** Once drawn, shows what the layer was opened for. */
   function onInit() {
     drawn.current = true;
+    memory.draws(layer);
     const target = memory.takeShown();
     if (!target) return;
     requestAnimationFrame(() => show(flow, store.getState().graph, layer, hidden.getState().types, target));
@@ -400,7 +402,7 @@ export function Canvas() {
     const line = holder.matches(".react-flow__edge");
     if (line) ui.setState({ focusedEdge: id });
     // Not for a window come back to, which may have been left with the view somewhere else.
-    if (back || isPlacing() || ui.getState().drag) return;
+    if (back || isPlacing() || ui.getState().drag || ui.getState().asLeft) return;
     if (!line) return reveal(flow, id, true);
     const focused = view.lines.find((each) => each.id === id);
     if (focused) revealEnds(flow, focused);

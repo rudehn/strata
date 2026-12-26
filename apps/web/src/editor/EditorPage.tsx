@@ -1,9 +1,10 @@
 import { Button, useToast } from "@rudehn/ui";
 import { TRASH_DAYS } from "@strata/core";
 import type { LayerId } from "@strata/core";
-import { ReactFlowProvider } from "@xyflow/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
+import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { Link, useLocation, useNavigate, useNavigationType, useParams, NavigationType } from "react-router";
 import { useStore } from "zustand";
 import { api } from "../api/client.ts";
 import { LoadError } from "../lib/LoadError.tsx";
@@ -23,11 +24,12 @@ import { EditorToolbar } from "./EditorToolbar.tsx";
 import { KeysDialog } from "./KeysDialog.tsx";
 import { hiddenTypes } from "./hiddenTypes.ts";
 import { nameOf } from "./actions.ts";
-import { createMemory, graphFor, leftBehind, pathOfLayer, selectionOf } from "./layer.ts";
+import { createMemory, graphFor, leftBehind, pathOfLayer, selectionOf, stillThere, targetOf, viewOf } from "./layer.ts";
 import type { Memory } from "./layer.ts";
 import { isExpected, proposals, proposedOf, useKeptProposal, useProposal } from "./proposals.ts";
 import { LostAlert } from "./LostAlert.tsx";
 import { closeRefusal, losses, reportLoss, say } from "./notices.ts";
+import { focusDrawn } from "./canvas/focus.ts";
 import { PropertiesPanel } from "./panel/PropertiesPanel.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
 import { findEditor, openEditor } from "./editors.ts";
@@ -106,9 +108,63 @@ function Editor({ id, asked, store }: { id: string; asked: LayerId; store: Edito
   return (
     <EditorContext value={{ store, ui, modelId: id, layer, memory, hidden: hiddenTypes(id) }}>
       <ReactFlowProvider>
-        <Workspace store={store} />
+        <KeptSteps>
+          <Workspace store={store} />
+        </KeptSteps>
       </ReactFlowProvider>
     </EditorContext>
+  );
+}
+
+interface KeeperProps {
+  step: string;
+  keep: (step: string) => void;
+  children: ReactNode;
+}
+
+/**
+ * Keeps a step as it is left, so that nothing is written by the clicks made in it. A class, as this alone is called
+ * before the page is changed for the next step, with the old canvas and the panel's scroll still there.
+ */
+class Keeper extends Component<KeeperProps> {
+  override getSnapshotBeforeUpdate(before: KeeperProps) {
+    if (before.step !== this.props.step) before.keep(before.step);
+    return null;
+  }
+  // React asks for it beside the one above.
+  override componentDidUpdate() {}
+  // The model is left.
+  override componentWillUnmount() {
+    this.props.keep(this.props.step);
+  }
+  override render() {
+    return this.props.children;
+  }
+}
+
+function KeptSteps({ children }: { children: ReactNode }) {
+  const { store, ui, layer, memory } = useEditor();
+  const flow = useReactFlow();
+  const { key } = useLocation();
+
+  function keep(step: string): void {
+    const { looking, listing, details, scrollTo } = ui.getState();
+    const panel = document.querySelector('[data-slot="side-panel-body"]');
+    memory.keepStep(step, {
+      layer,
+      selection: store.getState().selection,
+      looking,
+      listing,
+      details,
+      scroll: scrollTo ?? panel?.scrollTop ?? 0,
+      viewport: memory.drawn() === layer ? flow.getViewport() : memory.stepOf(step)?.viewport,
+    });
+  }
+
+  return (
+    <Keeper step={key} keep={keep}>
+      {children}
+    </Keeper>
   );
 }
 
@@ -125,13 +181,14 @@ function useStandingLayer(id: string, asked: LayerId, store: EditorStore, memory
   const gone = useStore(store, (state) => state.gone);
   const navigate = useNavigate();
   const toast = useToast();
-  // Once for each address.
+  const { key } = useLocation();
+  // Once for each step that comes to such an address.
   const told = useRef<string>(undefined);
   const said = useRef<{ close: () => void }>(undefined);
 
   useEffect(() => {
-    if (gone || asked === null || layer === asked || told.current === asked) return;
-    told.current = asked;
+    if (gone || asked === null || layer === asked || told.current === key) return;
+    told.current = key;
     const real = store.getState().graph;
     const graph = graphFor(real, proposedOf(real, proposals.getState()[id.toLowerCase()]), layer);
     const lost = memory.lostName(asked);
@@ -142,7 +199,7 @@ function useStandingLayer(id: string, asked: LayerId, store: EditorStore, memory
       description: `Showing ${layer === null ? "the top of the model" : nameOf(graph.nodes.get(layer))}.`,
     });
     void navigate(pathOfLayer(id, layer), { replace: true });
-  }, [id, asked, layer, gone, store, memory, navigate, toast]);
+  }, [id, asked, layer, gone, key, store, memory, navigate, toast]);
   // Come back to later, the same address is news again.
   useEffect(() => {
     if (layer === asked) told.current = undefined;
@@ -153,27 +210,47 @@ function useStandingLayer(id: string, asked: LayerId, store: EditorStore, memory
 
 /**
  * On coming to another layer, however that happened, nothing is left in hand and nothing selected but what was asked
- * for, or the node that was come up from.
+ * for, or the node that was come up from. Coming back or forward to a step, it is as that step was left.
  */
 function useArrival(): void {
-  const { store, ui, modelId, layer, memory } = useEditor();
-  const before = useRef(layer);
+  const { store, ui, modelId, layer, memory, hidden } = useEditor();
+  const flow = useReactFlow();
+  const { key } = useLocation();
+  const how = useNavigationType();
+  const before = useRef<{ layer: LayerId; key: string }>(undefined);
   useLayoutEffect(() => {
     memory.stand(layer);
     const from = before.current;
+    before.current = { layer, key };
+    const moved = from !== undefined && from.key !== key;
+    const stayed = from !== undefined && from.layer === layer;
+    // Within a layer, only Back and Forward change anything here: what goes elsewhere in it sees to that itself.
+    if (stayed && !(moved && how === NavigationType.Pop)) return;
     const { graph } = store.getState();
+    const step = from === undefined || moved ? memory.stepOf(key) : undefined;
+    // Not one kept of a layer that has gone since.
+    const left = step?.layer === layer ? step : undefined;
     // With nothing inside, there is only what is said of the node to see. A layer that is only proposed has no panel.
     const empty =
       layer !== null && graph.nodes.has(layer) && ![...graph.nodes.values()].some(({ parentId }) => parentId === layer);
     // The first layer to be come to, by its address.
-    if (from === layer) {
+    if (from === undefined && !left) {
       if (empty) ui.setState({ details: true, arrived: true });
       return;
     }
-    before.current = layer;
+    const types = hidden.getState().types;
+    const shown = left && stillThere(viewOf(graph, layer, types), left);
     const proposed = proposedOf(graph, proposals.getState()[modelId.toLowerCase()]);
-    const target = memory.takeAsked(layer) ?? leftBehind(graph, from, layer, proposed);
-    memory.toShow(target);
+    const asked = memory.takeAsked(layer);
+    // What was come up from is selected on the way up, which Back and Forward are not.
+    const come = from && how !== NavigationType.Pop ? leftBehind(graph, from.layer, layer, proposed) : undefined;
+    const target = shown ? targetOf(shown.selection) : (asked ?? come);
+    if (left?.viewport) {
+      memory.keepViewport(layer, left.viewport);
+      if (stayed) void flow.setViewport(left.viewport);
+    }
+    // A step's view is its own, and nothing is brought into it.
+    memory.toShow(left ? undefined : target);
     memory.toFocus(target);
     // At once to the new canvas, until there is a card to take it: whatever had it belongs to the layer that was left.
     // Not from a field, nor when the layer was taken away: what is being typed there must go nowhere.
@@ -183,15 +260,37 @@ function useArrival(): void {
     if (connecting !== null || movingInto !== null || searching !== null) {
       // Something was being chosen, and what is typed on was meant for that.
       document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
-    } else if (!typing && (from === null || graphFor(graph, proposed, from).nodes.has(from))) {
+    } else if (!typing && from && (from.layer === null || graphFor(graph, proposed, from.layer).nodes.has(from.layer))) {
       document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
     }
     // The chat stays with the person from layer to layer.
     const { tab, chatFocus, aboutLeftOut } = ui.getState();
-    const arrived = empty || target !== undefined;
-    ui.setState({ ...resting(), tab, chatFocus, aboutLeftOut, details: empty, arrived });
-    store.getState().select(selectionOf(target));
-  }, [store, ui, modelId, layer, memory]);
+    const details = left ? left.details : empty;
+    const listing = shown?.listing ?? null;
+    const looking = shown?.looking ?? null;
+    const arrived = details || target !== undefined || listing !== null || looking !== null;
+    const scrollTo = left && arrived ? left.scroll : null;
+    ui.setState({
+      ...resting(),
+      ...{ tab, chatFocus, aboutLeftOut },
+      ...{ details, listing, looking, arrived, scrollTo, asLeft: left !== undefined },
+    });
+    store.getState().select(shown ? shown.selection : selectionOf(target));
+    // A card that is already drawn takes the keyboard now, as it will not be drawn again.
+    if (stayed && target && focusDrawn(store.getState().graph, layer, types, target)) memory.toFocus(undefined);
+  }, [store, ui, modelId, layer, memory, hidden, flow, key, how]);
+
+  // Until the person does anything, the view of a step that was come back to stays as it was left.
+  const asLeft = useStore(ui, (state) => state.asLeft);
+  useEffect(() => {
+    if (!asLeft) return;
+    const release = () => ui.setState({ asLeft: false });
+    const events = ["pointerdown", "keydown", "wheel"] as const;
+    for (const event of events) window.addEventListener(event, release, { capture: true, passive: true });
+    return () => {
+      for (const event of events) window.removeEventListener(event, release, { capture: true });
+    };
+  }, [ui, asLeft]);
 }
 
 function Workspace({ store }: { store: EditorStore }) {

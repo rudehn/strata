@@ -39,7 +39,7 @@ test.describe("a message's button, pressed from another layer", () => {
     await expect(card(page, "Lamp")).toHaveClass(/selected/);
   });
 
-  test("Go there, once there, selects it and adds nothing to the history", async ({ page, seed }) => {
+  test("Go there, in the layer on screen, selects it as a step of its own", async ({ page, seed }) => {
     const model = await openRack(page, seed);
     await renameRouter(page);
     await card(page, "Backup").dblclick();
@@ -52,6 +52,9 @@ test.describe("a message's button, pressed from another layer", () => {
 
     await expect(card(page, "Router")).toHaveClass(/selected/);
     await expect(card(page, "Router")).toBeFocused();
+    await page.goBack();
+    await expect(page).toHaveURL(at(model));
+    await expect(card(page, "Router")).not.toHaveClass(/selected/);
     await page.goBack();
     await expect(heading(page)).toHaveText("Backup");
   });

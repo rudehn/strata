@@ -1,6 +1,6 @@
 // Which layer of the model the editor is on, and what it shows.
 import { layerView, pathTo } from "@strata/core";
-import type { Graph, GraphNode, LayerId, LayerView, Point } from "@strata/core";
+import type { Graph, GraphNode, LayerId, LayerView, MoreId, Point } from "@strata/core";
 import type { Viewport } from "@xyflow/react";
 import { nameOf } from "./actions.ts";
 import type { Selection } from "./store.ts";
@@ -27,6 +27,37 @@ export function pathThrough(graph: Graph, proposed: Graph, layer: LayerId): read
   return node ? [...pathThrough(graph, proposed, node.parentId), node] : [];
 }
 
+/** What one step in the browser's history keeps, from when it is left until it is come back to. */
+export interface Step {
+  layer: LayerId;
+  selection: Selection;
+  looking: string | null;
+  listing: MoreId | "own" | null;
+  details: boolean;
+  /** How far the panel was scrolled. */
+  scroll: number;
+  /** Not known of a layer that was left before it was drawn. */
+  viewport: Viewport | undefined;
+}
+
+// By the key that the router gives each step. They last as long as the page, also through leaving a model.
+const steps = new Map<string, Step>();
+
+/** What of a step is still there to be shown: what has been deleted or moved away since is left out. */
+export function stillThere(view: LayerView, { selection, looking, listing }: Step) {
+  const nodes = new Set(view.nodes.map(({ id }) => id));
+  const edges = new Set([...view.lines.flatMap((line) => line.edges), ...view.own].map(({ id }) => id));
+  const listed = listing === "own" ? view.own.length > 0 : view.more.some(({ id }) => id === listing);
+  return {
+    selection: {
+      nodes: new Set([...selection.nodes].filter((id) => nodes.has(id))),
+      edges: new Set([...selection.edges].filter((id) => edges.has(id))),
+    },
+    looking: view.standIns.some(({ id }) => id === looking) ? looking : null,
+    listing: listed ? listing : null,
+  };
+}
+
 /** What the editor remembers of its layers for as long as the page is open. None of it is drawn. */
 export function createMemory() {
   const viewports = new Map<LayerId, Viewport>();
@@ -38,7 +69,17 @@ export function createMemory() {
   // What is to have the keyboard as soon as it is drawn.
   let focus: Target | undefined;
   let standing: LayerId = null;
+  let drawn: LayerId | undefined;
   return {
+    /** The layer whose canvas is drawn, which alone has a view to be kept, or undefined while none is. */
+    draws(layer: LayerId | undefined): void {
+      drawn = layer;
+    },
+    drawn: () => drawn,
+    stepOf: (key: string) => steps.get(key),
+    keepStep(key: string, step: Step): void {
+      steps.set(key, step);
+    },
     /** Where the nodes without a position were put. */
     places: new Map<string, Point>(),
     /**
@@ -105,6 +146,20 @@ export const selectionOf = (target: Target | undefined): Selection => ({
   nodes: new Set(target && "node" in target ? [target.node, ...(target.with ?? [])] : []),
   edges: new Set(target && "edge" in target ? [target.edge] : []),
 });
+
+export const sameSelection = (a: Selection, b: Selection): boolean =>
+  a.nodes.size === b.nodes.size &&
+  a.edges.size === b.edges.size &&
+  [...a.nodes].every((id) => b.nodes.has(id)) &&
+  [...a.edges].every((id) => b.edges.has(id));
+
+/** What of a selection to bring into view and give the keyboard to. */
+export function targetOf({ nodes, edges }: Selection): Target | undefined {
+  const [first, ...others] = nodes;
+  if (first !== undefined) return { node: first, with: others };
+  const [edge] = edges;
+  return edge === undefined ? undefined : { edge };
+}
 
 /**
  * The names of a node and what it is in, from the top down, such as "Rack / Server"; empty for null. Each is worked out
