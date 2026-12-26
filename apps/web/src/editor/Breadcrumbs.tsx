@@ -1,4 +1,4 @@
-import { cn } from "@rudehn/ui";
+import { cn, Menu, MenuLinkItem } from "@rudehn/ui";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link } from "react-router";
 import { useStore } from "zustand";
@@ -14,6 +14,10 @@ const TITLE = "truncate text-base font-semibold tracking-tight";
 const SHOWN = 3;
 // A name this long is kept whole, as cut down it would be no shorter to any purpose.
 const SHORT = 8;
+// Where the menu of the levels left out stands among those named.
+const FOLDED = { id: "folded", name: "…" };
+const LINK =
+  "rounded-sm text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring";
 
 /** Where this is in the model: its name, and the nodes down to the open one. On a phone, the way up and where. */
 export function Breadcrumbs({ commands }: { commands: Commands }) {
@@ -34,17 +38,15 @@ export function Breadcrumbs({ commands }: { commands: Commands }) {
     { id: null, name: model },
     ...path.slice(0, -1).map((node) => ({ id: node.id, name: nameOf(node) })),
   ];
-  // Deep down, those between the model and the two nearest are one link, to the nearest of them.
-  const shown =
-    above.length > SHOWN
-      ? [above[0]!, { ...above.at(-3)!, folded: true }, ...above.slice(-2)]
-      : above;
+  // Deep down, those between the model and the two nearest are in one menu.
+  const between = above.length > SHOWN ? above.slice(1, -2) : [];
+  const shown = between.length > 0 ? [above[0]!, FOLDED, ...above.slice(-2)] : above;
   return (
     <nav aria-label="Breadcrumbs" className="max-w-full min-w-0">
       <ol className="flex min-w-0 items-center gap-1 text-sm">
         {shown.map((crumb, index) => {
           const { id, name } = crumb;
-          const folded = "folded" in crumb;
+          const folded = crumb === FOLDED;
           const up = index === shown.length - 1;
           return (
             <li
@@ -56,27 +58,48 @@ export function Breadcrumbs({ commands }: { commands: Commands }) {
                 up ? "max-sm:min-w-0 max-sm:shrink-0" : "max-sm:hidden",
               )}
             >
-              <Link
-                to={pathOfLayer(modelId, id)}
-                onClick={commands.leave}
-                title={name}
-                aria-label={folded ? name : undefined}
-                className={cn(
-                  "max-w-48 min-w-6 truncate rounded-sm text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring",
-                  folded && "px-1 text-center",
-                  up && "max-sm:flex max-sm:-mt-0.5 max-sm:-mb-2.5 max-sm:pb-2 max-sm:-mr-1 max-sm:-ml-2 max-sm:size-11 max-sm:shrink-0 max-sm:items-center max-sm:justify-center max-sm:text-foreground",
-                )}
-              >
-                {up && <ChevronLeft aria-hidden="true" className="size-5 sm:hidden" />}
-                {folded ? (
-                  "…"
-                ) : (
+              {folded ? (
+                <Menu
+                  trigger={
+                    <button
+                      type="button"
+                      aria-label={`${between.length} more ${between.length === 1 ? "level" : "levels"}`}
+                      title="More levels"
+                      className={cn(LINK, "min-w-6 cursor-pointer px-1 text-center")}
+                    >
+                      {name}
+                    </button>
+                  }
+                >
+                  {between.map((level) => (
+                    <MenuLinkItem
+                      key={level.id}
+                      render={<Link to={pathOfLayer(modelId, level.id)} />}
+                      onClick={commands.leave}
+                      className="py-1.5"
+                    >
+                      <span className="max-w-64 min-w-0 wrap-anywhere">{level.name}</span>
+                    </MenuLinkItem>
+                  ))}
+                </Menu>
+              ) : (
+                <Link
+                  to={pathOfLayer(modelId, id)}
+                  onClick={commands.leave}
+                  title={name}
+                  className={cn(
+                    LINK,
+                    "max-w-48 min-w-6 truncate",
+                    up && "max-sm:flex max-sm:-mt-0.5 max-sm:-mb-2.5 max-sm:pb-2 max-sm:-mr-1 max-sm:-ml-2 max-sm:size-11 max-sm:shrink-0 max-sm:items-center max-sm:justify-center max-sm:text-foreground",
+                  )}
+                >
+                  {up && <ChevronLeft aria-hidden="true" className="size-5 sm:hidden" />}
                   <span className={cn(up && "max-sm:sr-only")}>
                     {up && <span className="sr-only sm:hidden">Up to </span>}
                     {name}
                   </span>
-                )}
-              </Link>
+                </Link>
+              )}
               <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground max-sm:hidden" />
             </li>
           );

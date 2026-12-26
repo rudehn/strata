@@ -26,7 +26,7 @@ import type { Parsed } from "./useDraft.ts";
 import { ChatTab } from "./ChatTab.tsx";
 import { Connections, count, End, FromInside, Heading, More, Own, Selected } from "./ConnectionLists.tsx";
 import { useKeyboardRoom } from "./useKeyboardRoom.ts";
-import { reveal, revealAll, usePanelOpen } from "./usePanelPlacement.ts";
+import { reveal, revealBoth, usePanelOpen } from "./usePanelPlacement.ts";
 
 type Subject =
   | { kind: "node" | "edge"; id: string }
@@ -421,8 +421,8 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
     const frame = requestAnimationFrame(() => {
       const { lines } = viewOf(store.getState().graph, layer, types);
       const line = lines.find(({ edges }) => edges.some((edge) => edge.id === made));
-      // Zoomed out if need be, so that where it went is seen.
-      if (line) revealAll(flow, [line.sourceId, line.targetId]);
+      // So that where it went is seen.
+      if (line) revealBoth(flow, [line.sourceId, line.targetId]);
       ui.setState({ made: null });
     });
     return () => cancelAnimationFrame(frame);

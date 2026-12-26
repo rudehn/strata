@@ -107,6 +107,35 @@ export function revealAll(flow: ReactFlowInstance, ids: readonly string[]): void
 }
 
 /**
+ * Moves the view only as far as brings both ends of a connection into sight, clear of the panel, and not at all where
+ * they are in it. It never zooms in, and zooms out only where the two do not fit.
+ */
+export function revealBoth(flow: ReactFlowInstance, ids: readonly string[]): void {
+  const sight = inSight();
+  const nodes = ids.flatMap((id) => cardOf(id) ?? []);
+  if (!sight || nodes.length === 0) return;
+  const { box, top, bottom } = sight;
+  const bounds = getNodesBounds(nodes);
+  const from = flow.flowToScreenPosition(bounds);
+  const to = flow.flowToScreenPosition({ x: bounds.x + bounds.width, y: bounds.y + bounds.height });
+  const view = flow.getViewport();
+  if (to.x - from.x > box.width - 2 * MARGIN || to.y - from.y > bottom - top - 2 * MARGIN) {
+    if (from.x >= box.left && to.x <= box.right && from.y >= top && to.y <= bottom) return;
+    const fitted = getViewportForBounds(bounds, box.width, bottom - top, MIN_ZOOM, view.zoom, `${MARGIN}px`);
+    void flow.setViewport({ ...fitted, y: fitted.y + top - box.top });
+    return;
+  }
+  /** How far to move along one side: nothing where both ends are in sight along it. */
+  const shift = (start: number, end: number, min: number, max: number) => {
+    if (end > max) return max - MARGIN - end;
+    return start < min ? min + MARGIN - start : 0;
+  };
+  const dx = shift(from.x, to.x, box.left, box.right);
+  const dy = shift(from.y, to.y, top, bottom);
+  if (dx !== 0 || dy !== 0) void flow.setViewport({ x: view.x + dx, y: view.y + dy, zoom: view.zoom });
+}
+
+/**
  * Moves the view just enough to bring the node out from under the panel, keeping the zoom.
  * @param anywhere Also from out of view on the other sides, for a node that was chosen without being pointed at.
  */

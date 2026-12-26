@@ -177,16 +177,17 @@ test.describe("what a layer shows", () => {
     expect(edges.filter(({ sourceId, targetId }) => sourceId === ID.backup && targetId === ID.web)).toHaveLength(1);
   });
 
-  test("two stand-ins cannot be connected, as the connection would not be shown", async ({ page, seed }) => {
-    await openRack(page, seed, ID.server);
+  test("two stand-ins can be connected, which is said as the layer does not show it", async ({ page, seed }) => {
+    const model = await openRack(page, seed, ID.server);
     const backup = card(page, "Backup, outside Server");
     const laptop = card(page, "Laptop, outside Server");
 
     await laptop.hover();
     await drag(page, await middle(laptop.locator('[data-handleid="right"]')), await middle(backup));
 
+    await expect(page.getByRole("button", { name: "Go there" })).toBeVisible();
     await expect(page.locator(".react-flow__edge")).toHaveCount(4);
-    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+    await expect.poll(async () => (await seed.read(model)).edges.length).toBe(6);
   });
 
   test("C offers the stand-ins too", async ({ page, seed }) => {
@@ -553,9 +554,10 @@ for (const width of [1440, 700]) {
 
     await expect(heading(page)).toHaveText(names[4]!);
     await expectCrumbsApart(page);
-    // The model, the two nearest containers, and one link for those between, which leads to the nearest of them.
-    await expect(crumbs(page).getByRole("link")).toHaveCount(4);
-    await crumbs(page).getByRole("link", { name: names[1]! }).click();
+    // The model and the two nearest containers, and a menu of those between.
+    await expect(crumbs(page).getByRole("link")).toHaveCount(3);
+    await crumbs(page).getByRole("button", { name: "2 more levels" }).click();
+    await page.getByRole("menuitem", { name: names[1]! }).click();
     await expect(page).toHaveURL(layer(model, ids[1]));
     await expect(card(page, `${names[2]}, 1 inside`)).toHaveClass(/selected/);
   });

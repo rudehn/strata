@@ -9,9 +9,10 @@ import { isMore } from "@strata/core";
 import type { LayerView, Point } from "@strata/core";
 import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
+import { useRefuse } from "../notices.ts";
 import { ariaShortcuts, shortcut } from "../keys.ts";
 import type { ShortcutId } from "../keys.ts";
-import { bothOutside, graphFor, viewOf, whereIs } from "../layer.ts";
+import { graphFor, viewOf, whereIs } from "../layer.ts";
 import type { Selection } from "../store.ts";
 import { cardsInBox, inModel } from "./box.ts";
 import { useCommands } from "./commands.ts";
@@ -118,6 +119,7 @@ export function Canvas() {
   const selection = useStore(store, (state) => state.selection);
   const moving = useStore(ui, (state) => state.moving);
   const commands = useCommands();
+  const refused = useRefuse();
   const flow = useReactFlow();
   const { optionsStore, selectionStore, viewportStore } = useReactFlowStoreApi();
 
@@ -176,10 +178,18 @@ export function Canvas() {
   useLayoutEffect(() => {
     if (mounted) setSize(roomOnCanvas(room.current!));
   }, [mounted]);
-  // Said on the canvas when it is too far out for names to be read. The button on a card then takes no pointer: the card
-  // is a few pixels of screen, and a click on it is a click on the card.
+  // Said on the canvas when it is too far out for names to be read. The button on a card is then not there: the card is a
+  // few pixels of screen, and a click on it is a click on the card.
   useEffect(() => {
-    const look = () => room.current?.toggleAttribute("data-far", viewportStore.getState().transform[2] < READABLE);
+    const look = () => {
+      const far = viewportStore.getState().transform[2] < READABLE;
+      room.current?.toggleAttribute("data-far", far);
+      // Where the button has the keyboard, its card has it from here.
+      const focused = document.activeElement;
+      if (far && focused && room.current?.contains(focused) && isOpenButton(focused)) {
+        focused.closest<HTMLElement>(".react-flow__node")?.focus({ preventScroll: true });
+      }
+    };
     look();
     return viewportStore.subscribe(look);
   }, [viewportStore]);
@@ -346,7 +356,9 @@ export function Canvas() {
     const to = under.map((element) => element.closest<HTMLElement>(".react-flow__node")).find(Boolean)?.dataset.id;
     // Let go on the dot it started from, the drag was taken back.
     const back = to === from && under.some((element) => element.getAttribute("data-handleid") === state.fromHandle?.id);
-    if (to && !back && !bothOutside(store.getState().graph, layer, hidden.getState().types, from, to)) commands.connect(from, to);
+    if (!to || back) return;
+    if (isMore(to)) return refused("That card stands for several nodes. Press C to find one by name.");
+    commands.connect(from, to);
   }
 
   /**

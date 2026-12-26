@@ -82,7 +82,8 @@ test.describe("\"inside\" on a card", () => {
     await page.locator(".react-flow__pane").hover({ position: { x: 20, y: 200 } });
     for (let turns = 0; turns < 12; turns++) await page.mouse.wheel(0, 400);
     await expect.poll(async () => (await box(card(page, "Rack, 2 inside"))).width).toBeLessThan(40);
-    const { x, y } = await middle(inside(page, "Rack, 2 inside"));
+    // Where the button was, which is no longer there to be found by what it says.
+    const { x, y } = await middle(card(page, "Rack, 2 inside").locator("[data-open-inside]"));
 
     await page.mouse.click(x, y);
 

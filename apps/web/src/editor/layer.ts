@@ -234,9 +234,3 @@ export function viewOf(graph: Graph, layer: LayerId, hidden: ReadonlySet<string>
   }
   return kept.view;
 }
-
-/** Whether neither is of the layer, so that a connection between them would not be shown in it. */
-export function bothOutside(graph: Graph, layer: LayerId, hidden: ReadonlySet<string>, a: string, b: string): boolean {
-  const { nodes } = viewOf(graph, layer, hidden);
-  return !nodes.some(({ id }) => id === a || id === b);
-}
