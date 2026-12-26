@@ -23,6 +23,8 @@ export interface CanvasUi {
   drag: { lead: string; from: ReadonlyMap<string, Point> } | null;
   /** What the panel lists that is not selected: what is behind a "more" card, or what the layer does not draw. */
   listing: MoreId | "own" | null;
+  /** The long list of connections that was asked for in full, named by what it is of. */
+  full: string | null;
   /** The node outside the layer whose card was looked at: the panel shows it, though it is not selected. */
   looking: string | null;
   /**
@@ -74,6 +76,7 @@ export const resting = (): CanvasUi => ({
   moving: new Map(),
   drag: null,
   listing: null,
+  full: null,
   looking: null,
   sought: null,
   details: false,

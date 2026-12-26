@@ -149,13 +149,14 @@ function KeptSteps({ children }: { children: ReactNode }) {
   const { key } = useLocation();
 
   function keep(step: string): void {
-    const { looking, listing, details, scrolled, sought } = ui.getState();
+    const { looking, listing, full, details, scrolled, sought } = ui.getState();
     const { selection } = store.getState();
     memory.keepStep(step, {
       layer,
       selection,
       looking,
       listing,
+      full,
       details,
       sought: sought?.among === selection.edges ? sought.edge : null,
       scrolled,
@@ -284,6 +285,7 @@ function useArrival(): void {
       ...{ details, listing, looking, arrived, asLeft: left !== undefined },
       sought,
       scrolled: left?.scrolled ?? null,
+      full: left?.full ?? null,
       restored: left ?? null,
     });
     store.getState().select(shown ? shown.selection : selectionOf(target));

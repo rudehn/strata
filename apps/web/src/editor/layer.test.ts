@@ -202,6 +202,7 @@ describe("a step of the history", () => {
     selection: { nodes: new Set([id(2), id(3)]), edges: new Set([id(10), id(12)]) },
     looking: id(4),
     listing: "own",
+    full: null,
     details: false,
     sought: id(10),
     scrolled: { about: id(2), top: 40 },

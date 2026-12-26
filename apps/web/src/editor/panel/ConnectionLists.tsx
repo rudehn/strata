@@ -4,7 +4,7 @@ import { connectionsFromInside } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, MoreId } from "@strata/core";
 import { ArrowLeft, ArrowRight, Info, RefreshCw } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { useStore } from "zustand";
@@ -249,14 +249,22 @@ export function Connections({ graph, node }: { graph: Graph; node: GraphNode }) 
 /** How many connections of a long list are shown before all are asked for. */
 const LISTED = 50;
 
+interface LongListProps {
+  /** What the list is of, by which it is noted that all of it was asked for, for Back to bring it so. */
+  of: string;
+  label: string;
+  rows: readonly { key: string; row: ReactNode }[];
+}
+
 /** A list of connections that may be very long, of which the first are shown until all are asked for. */
-function LongList({ label, rows }: { label: string; rows: readonly { key: string; row: ReactNode }[] }) {
-  const [all, setAll] = useState(false);
+function LongList({ of, label, rows }: LongListProps) {
+  const { ui } = useEditor();
+  const all = useStore(ui, (state) => state.full === of);
   const list = useRef<HTMLUListElement>(null);
 
   function showAll(): void {
     // The button goes, so the keyboard goes on to the first of what it brought.
-    flushSync(() => setAll(true));
+    flushSync(() => ui.setState({ full: of }));
     list.current?.children[LISTED]?.querySelector("button")?.focus();
   }
 
@@ -317,7 +325,7 @@ export function FromInside({ store, id }: { store: StoreApi<EditorState>; id: st
   return (
     <section className="mt-2 flex flex-col gap-1">
       <Heading>From inside</Heading>
-      <LongList label="From inside" rows={found.map((listed) => ({ key: listed.edge.id, row: <PairRow listed={listed} /> }))} />
+      <LongList of={id} label="From inside" rows={found.map((listed) => ({ key: listed.edge.id, row: <PairRow listed={listed} /> }))} />
     </section>
   );
 }
@@ -374,7 +382,7 @@ export function More({ store, id }: { store: StoreApi<EditorState>; id: MoreId }
       <p className="text-sm">
         {behind.size} nodes outside this layer, with {count(listed.length, "connection")} to what is in it.
       </p>
-      <LongList label="Connections" rows={listed.map((each) => ({ key: each.edge.id, row: <PairRow listed={each} /> }))} />
+      <LongList of={id} label="Connections" rows={listed.map((each) => ({ key: each.edge.id, row: <PairRow listed={each} /> }))} />
     </>
   );
 }
@@ -406,7 +414,7 @@ export function Own({ store }: { store: StoreApi<EditorState> }) {
   return (
     <>
       <p className="text-sm wrap-anywhere">Connections of {nameOf(open)} itself, which belong to the layer above.</p>
-      <LongList label="Connections" rows={listed.map((each) => ({ key: each.edge.id, row: <PairRow listed={each} /> }))} />
+      <LongList of="own" label="Connections" rows={listed.map((each) => ({ key: each.edge.id, row: <PairRow listed={each} /> }))} />
     </>
   );
 }

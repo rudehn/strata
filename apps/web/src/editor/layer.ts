@@ -39,6 +39,8 @@ export interface Step {
   selection: Selection;
   looking: string | null;
   listing: MoreId | "own" | null;
+  /** The long list that was shown in full. */
+  full: string | null;
   details: boolean;
   /** The connection marked among those of a selected line. */
   sought: string | null;

@@ -135,3 +135,27 @@ test("C is about the outside card looked at, and about a card of the layer that 
 
   await expect(picker).toContainText("Database");
 });
+
+test("a list of over 50 rows opened in full comes back in full, and scrolled as it was", async ({ page, seed }) => {
+  const many = Array.from({ length: 70 }, (_, n) => {
+    const id = randomUUID();
+    return [node(id, `Client ${n + 10}`, (n % 10) * 200, 600 + Math.floor(n / 10) * 100), edge(id, ID.web, "calls")];
+  }).flat();
+  const model = await openRack(page, seed, ID.server, [...RACK, ...many]);
+  await page.locator(".react-flow__node-more").first().click();
+  const rows = panel(page).getByRole("list", { name: "Connections", exact: true }).getByRole("listitem");
+  await expect(rows).toHaveCount(50);
+  await panel(page).getByRole("button", { name: /^Show all/ }).click();
+  const all = await rows.count();
+  expect(all).toBeGreaterThan(50);
+  const last = rows.last().getByRole("button").first();
+  await last.scrollIntoViewIfNeeded();
+  const scroll = await body(page).evaluate((it) => it.scrollTop);
+
+  await last.click();
+  await expect(page).toHaveURL(at(model));
+  await page.goBack();
+
+  await expect(rows).toHaveCount(all);
+  await expect.poll(() => body(page).evaluate((it) => it.scrollTop)).toBe(scroll);
+});
