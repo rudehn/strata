@@ -228,6 +228,7 @@ test.describe("more outside than a side has room for", () => {
     await expect(page.locator(".react-flow__node-standIn")).toHaveCount(11);
     await expectAccessible(page);
 
+    await zoomToFit(page);
     await more(page, 17).click();
 
     await expect(more(page, 17)).toHaveClass(/selected/);
@@ -248,6 +249,7 @@ test.describe("more outside than a side has room for", () => {
     const twice = feeds.slice(0, 40).map((id, n) => typed(id, TAP, "", `second ${n + 1}`));
     await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...fed(40), ...twice]);
 
+    await zoomToFit(page);
     await more(page, 29).click();
     const list = panel(page).getByRole("list", { name: "Connections" });
     await expect(rows(list)).toHaveCount(50);
@@ -277,6 +279,7 @@ test.describe("more outside than a side has room for", () => {
   test("has a menu to list them, and nothing can be connected to or from it", async ({ page, seed }) => {
     await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...fed(13)]);
 
+    await zoomToFit(page);
     await more(page, 2).click({ button: "right" });
     await expect(page.getByRole("menuitem")).toHaveCount(1);
     await expect(page.getByRole("menuitem")).toHaveAccessibleName("List connections");
@@ -429,6 +432,7 @@ test.describe("more outside than a side has room for", () => {
     const last = [node(feeds[11]!, feed(11), 800, 1100), node(feeds[12]!, feed(12), 800, 1200), typed(feeds[12]!, SINK, "")];
     await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...shown.flat(), ...busy, ...last, ...deep]);
 
+    await zoomToFit(page);
     await more(page, 2).click();
 
     const found = rows(panel(page).getByRole("list", { name: "Connections" }));
@@ -448,6 +452,7 @@ test.describe("more outside than a side has room for", () => {
 
   test("its list does not come back with another card for the rest", async ({ page, seed }) => {
     const model = await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...fed(13)]);
+    await zoomToFit(page);
     await more(page, 2).click();
     await expect(panel(page)).toBeVisible();
     await seed.change(model, [{ op: "removeNode", id: feeds[0]! }]);
@@ -498,6 +503,7 @@ test.describe("more outside than a side has room for", () => {
 
   test("when another tab takes the 13th away, the card goes and all are shown", async ({ page, seed }) => {
     const model = await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...fed(13)]);
+    await zoomToFit(page);
     await more(page, 2).click();
     await expect(panel(page)).toBeVisible();
 

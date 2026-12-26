@@ -1,7 +1,7 @@
 // Back and forward through the browser's history: each step keeps what was selected or looked at, the panel and the view.
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures.ts";
+import { expect, test, zoomToFit } from "./fixtures.ts";
 import { card, combined, edge, ID, node, openRack, RACK } from "./rack.ts";
 
 const panel = (page: Page) => page.getByRole("complementary");
@@ -215,6 +215,7 @@ test("a looked at card and a list come back, and not once there is no card for t
 
 test("a list that was open comes back", async ({ page, seed }) => {
   const model = await openRack(page, seed, ID.server, BUSY);
+  await zoomToFit(page);
   await page.locator(".react-flow__node-more").first().click();
   const list = panel(page).getByRole("list", { name: "Connections" });
   await expect(list).toBeVisible();
@@ -327,6 +328,7 @@ test("a name half typed for a looked at card is saved when Back is pressed", asy
 
 test("a row of a list that stays in the layer is a step, and Back gives the list", async ({ page, seed }) => {
   const model = await openRack(page, seed, ID.server, BUSY);
+  await zoomToFit(page);
   await page.locator(".react-flow__node-more").first().click();
   const list = panel(page).getByRole("list", { name: "Connections" });
   await list.getByRole("button", { name: /^Show the connection/ }).first().click();

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
 import { finger } from "./finger.ts";
-import { atRest, expect, expectAccessible, test } from "./fixtures.ts";
+import { atRest, expect, expectAccessible, test, zoomToFit } from "./fixtures.ts";
 import { card, combined, connection, edge, ID, node, openRack } from "./rack.ts";
 
 const panel = (page: Page) => page.getByRole("complementary");
@@ -109,6 +109,7 @@ test.describe("a row", () => {
 
   test("of an N more card goes to the node behind it", async ({ page, seed }) => {
     const model = await openRack(page, seed, TRAY, FED);
+    await zoomToFit(page);
     await more(page).click();
     const found = list(page, "Connections");
 
@@ -241,6 +242,7 @@ test.describe("a row", () => {
 
   test("has the same arrow in the list of an N more card as in that of its line", async ({ page, seed }) => {
     await openRack(page, seed, TRAY, FED);
+    await zoomToFit(page);
     await more(page).click();
     await expect.poll(() => arrows(list(page, "Connections"))).toEqual(["left", "left"]);
 

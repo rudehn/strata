@@ -1,7 +1,7 @@
 // Where going back and forward meets the lists, the menu of a line, and the cards for what is outside.
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures.ts";
+import { expect, test, zoomToFit } from "./fixtures.ts";
 import { card, connection, edge, ID, node, openRack, RACK } from "./rack.ts";
 
 const panel = (page: Page) => page.getByRole("complementary");
@@ -29,6 +29,7 @@ for (const [what, name] of [
 ] as const) {
   test(`Back after ${what} of a list gives the list as it was`, async ({ page, seed }) => {
     const model = await openRack(page, seed, ID.server, BUSY);
+    await zoomToFit(page);
     await page.locator(".react-flow__node-more").first().click();
     const list = panel(page).getByRole("list", { name: "Connections", exact: true });
     const row = list.getByRole("button", { name }).last();
@@ -142,6 +143,7 @@ test("a list of over 50 rows opened in full comes back in full, and scrolled as 
     return [node(id, `Client ${n + 10}`, (n % 10) * 200, 600 + Math.floor(n / 10) * 100), edge(id, ID.web, "calls")];
   }).flat();
   const model = await openRack(page, seed, ID.server, [...RACK, ...many]);
+  await zoomToFit(page);
   await page.locator(".react-flow__node-more").first().click();
   const rows = panel(page).getByRole("list", { name: "Connections", exact: true }).getByRole("listitem");
   await expect(rows).toHaveCount(50);
