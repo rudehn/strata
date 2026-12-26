@@ -87,7 +87,9 @@ export const test = base.extend<{ problems: Problems; seed: Seed; language: Lang
 
 /**
  * Brings all of a layer into view, which one too large to read at once does not open with, and waits for the view to
- * come to rest, the fit being animated.
+ * come to rest, the fit being animated. It is also the way to a card that the layer opens with out of the window, as
+ * the one for "N more" may: a click from here would have Playwright scroll the canvas to it, which nobody can do and
+ * React Flow undoes, before the click or after it.
  */
 export async function zoomToFit(page: Page): Promise<void> {
   await expect(page.getByRole("button", { name: "Add node" })).toBeVisible();

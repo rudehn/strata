@@ -18,7 +18,7 @@ export const SHORTCUTS = [
   { id: "delete", keys: MAC ? ["Backspace", "Delete"] : ["Delete", "Backspace"], says: "Delete the selection" },
   { id: "details", keys: ["E"], says: "Edit the details of the selection, or of the open node or the model" },
   { id: "ask", keys: ["A"], says: "Open the chat and ask" },
-  { id: "enter", keys: ["Enter"], says: "Name the selected node or connection, or open a stand-in" },
+  { id: "enter", keys: ["Enter"], says: "Name the selected node or connection, or open a card for outside the layer" },
   { id: "select", keys: ["Space"], says: "Select the node or connection that has the focus" },
   { id: "focus", keys: ["Tab", "Shift+Tab"], says: "Move the focus between nodes and connections" },
   { id: "nudge", keys: ["Arrows", "Shift+Arrows"], says: "Move the selected nodes, and with Shift further" },

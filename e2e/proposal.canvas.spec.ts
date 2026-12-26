@@ -56,6 +56,8 @@ async function open(page: Page, seed: Seeding, layer = "", more: Operation[] = [
   await seed.change(id, [...MODEL, ...more]);
   await page.goto(`/models/${id}${layer}`);
   await expect(page.locator(".react-flow__node").first()).toBeVisible();
+  // Until the page has heard that there is a chat, A does nothing.
+  await expect(chatButton(page)).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   return id;
 }
@@ -438,6 +440,7 @@ for (const scheme of ["light", "dark"] as const) {
     await seed.change(id, operations);
     await page.goto(`/models/${id}`);
     await expect(page.locator(".react-flow__node").first()).toBeVisible();
+    await expect(chatButton(page)).toBeVisible();
     await propose(page, language, changes);
     await closePanel(page);
     await zoomToFit(page);

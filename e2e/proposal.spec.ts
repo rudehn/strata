@@ -274,8 +274,9 @@ test("can be finished after a reload in the middle of accepting it", async ({ pa
   await expect(panel(page)).toContainText("Saving what you accepted...");
   await expect.poll(async () => (await seed.read(id)).nodes.length).toBe(4);
 
-  await page.unroute("**/changes");
+  // Held to the end: let go while the page is there, the answer may reach it, and then nothing is left unfinished.
   await page.reload();
+  await page.unroute("**/changes");
   await chatButton(page).click();
 
   await expect(proposalCard(page)).toContainText("The model already has all of this, so there is nothing left to do.");
@@ -417,6 +418,8 @@ test("is accepted by the keyboard alone", async ({ page, seed, language }) => {
  */
 function walksTheStates(scheme: "light" | "dark", prefix: string): void {
   test(`shows each state accessibly in the ${scheme} theme`, async ({ page, seed, language, context, problems }) => {
+  // Many states, each checked and pictured: half the usual time alone, and more than all of it on a busy machine.
+  test.slow();
   problems.allow(/Failed to load resource|ERR_INTERNET_DISCONNECTED/);
   await page.emulateMedia({ colorScheme: scheme });
   const id = await open(page, seed);
@@ -505,8 +508,9 @@ function walksTheStates(scheme: "light" | "dark", prefix: string): void {
   await button(page, "Accept").click();
   await shot("saving", "Saving what you accepted...");
   await expect.poll(async () => (await seed.read(id)).nodes.length).toBeGreaterThan(before);
-  await page.unroute("**/changes");
+  // As above: held until the page is gone.
   await page.reload();
+  await page.unroute("**/changes");
   await chatButton(page).click();
   await shot("made", /already has all of this/);
   // The question before a new conversation does not say that nothing of it is in the model.

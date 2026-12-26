@@ -5,13 +5,15 @@ import { DEFAULT_NODE_SIZE, freeSpot, isMore, layerView, snap } from "@strata/co
 import type { LayerId, MoreId, Point, Rect } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
 import { addNode, connect, deletionOf, duplicate, moveInto, moveNodes, nameOf, swapEnds } from "../actions.ts";
 import type { Deletion } from "../actions.ts";
 import { chatSettings } from "../chatSettings.ts";
 import { changeElsewhere } from "../elsewhere.ts";
-import { graphFor, layerOf, layerOfEdge, pathOfLayer, selectionOf, viewOf, whereIs } from "../layer.ts";
+import { graphFor, layerOf, layerOfEdge, pathOfLayer, sameSelection, selectionOf, viewOf, whereIs } from "../layer.ts";
 import type { Target } from "../layer.ts";
+import type { Selection } from "../store.ts";
 import { useRefuse } from "../notices.ts";
 import { proposals, proposedOf } from "../proposals.ts";
 import { byKeyboard } from "../press.ts";
@@ -31,6 +33,8 @@ const BLOCKED = {
 // The last thing said of a change taken back or made again. A phone shows one at a time, as two cover most of what is
 // left of the canvas above its sheet.
 let reversal: { close: () => void } | undefined;
+// The last message about a key pressed on a node outside: one at a time, from whatever layer.
+let outside: { close: () => void } | undefined;
 
 export function useCommands() {
   const { store, ui, modelId, layer, memory, hidden } = useEditor();
@@ -178,6 +182,8 @@ export function useCommands() {
     function inPanel(): ReadonlySet<string> {
       const { nodes, edges } = store.getState().selection;
       const about = new Set([...nodes, ...edges]);
+      const { looking } = ui.getState();
+      if (about.size === 0 && looking !== null) about.add(looking);
       const open = here();
       if (about.size === 0 && open !== null && ui.getState().details) about.add(open);
       return about;
@@ -220,6 +226,18 @@ export function useCommands() {
       if (field instanceof HTMLElement && field.matches("input, textarea")) field.blur();
     }
 
+    /**
+     * Before going to another place in the layer on screen, makes a step of it in the browser's history, under the same
+     * address. None for where one already is.
+     * @param another Another place although the same is selected: another connection of a line.
+     */
+    function step(to: Selection, another = false): void {
+      const { listing, looking } = ui.getState();
+      if (!another && listing === null && looking === null && sameSelection(store.getState().selection, to)) return;
+      // At once, so that the step being left is kept as it is, before anything of the next is selected.
+      flushSync(() => void navigate(pathOfLayer(modelId, here())));
+    }
+
     /** Opens a layer, and selects and reveals the target there. */
     function goTo(to: LayerId, target?: Target): void {
       if (ui.getState().drag) return;
@@ -232,6 +250,7 @@ export function useCommands() {
         memory.ask(to, target);
         void navigate(pathOfLayer(modelId, to));
       } else if (target) {
+        step(selectionOf(target));
         store.getState().select(selectionOf(target));
         const focused = focusDrawn(store.getState().graph, layer, unseen(), target);
         if (!focused) memory.toFocus(target);
@@ -328,7 +347,40 @@ export function useCommands() {
       if (ui.getState().drag) return;
       leave();
       store.getState().select({ nodes: new Set(), edges: new Set() });
-      ui.setState({ listing: what, details: false, tab: "details" });
+      ui.setState({ listing: what, looking: null, details: false, tab: "details" });
+    }
+
+    /** Has the panel show a node outside the layer, which cannot be selected. */
+    function look(id: string): void {
+      if (ui.getState().drag) return;
+      leave();
+      store.getState().select({ nodes: new Set(), edges: new Set() });
+      ui.setState({ looking: id, listing: null, details: false });
+    }
+
+    /** Goes to the layer that holds a node, with it selected. */
+    function showWhere(id: string): void {
+      const { graph } = store.getState();
+      if (!graph.nodes.has(id)) return gone();
+      goTo(layerOf(graph, id), { node: id });
+    }
+
+    /** Says why a key did nothing to a node that is outside the layer, and offers to go where it can be done. */
+    function sayOutside(id: string): void {
+      const node = store.getState().graph.nodes.get(id);
+      if (!node) return;
+      outside?.close();
+      const said = toast.show({
+        title: `${nameOf(node)} is outside this layer`,
+        action: {
+          label: "Show where it is",
+          onClick: () => {
+            said.close();
+            showWhere(id);
+          },
+        },
+      });
+      outside = said;
     }
 
     /** Goes to a node or a connection that only the proposal has, and brings it into view. */
@@ -367,6 +419,9 @@ export function useCommands() {
       if (ui.getState().drag) return;
       leave();
       const among = new Set(line.edges.map((edge) => edge.id));
+      // The same place only if that one is still marked in what is selected.
+      const { sought } = ui.getState();
+      step({ nodes: new Set(), edges: among }, !(sought?.among === store.getState().selection.edges && sought.edge === id));
       select({ nodes: new Set(), edges: among });
       const focus = byKeyboard();
       ui.setState({ sought: { edge: id, among, focus } });
@@ -401,14 +456,11 @@ export function useCommands() {
       return true;
     }
 
-    /** Opens a node of this layer. A stand-in opens where its node is, with it selected. */
+    /** Opens a node's own inside, wherever the node is. */
     function openNode(id: string): void {
       // What stands for several cannot be opened.
       if (isMore(id)) return list(id);
-      const { graph } = store.getState();
-      const at = layerOf(graph, id);
-      if (at === here()) goTo(id);
-      else goTo(at, { node: id });
+      goTo(id);
     }
 
     /** Goes into the panel to name a connection, which has no field of its own on the canvas. */
@@ -442,8 +494,9 @@ export function useCommands() {
       leave,
       goTo,
       openNode,
-      /** Selects a node, in the layer it is in. */
-      showNode: (id: string) => goTo(layerOf(store.getState().graph, id), { node: id }),
+      showWhere,
+      look,
+      sayOutside,
       showEdge,
       /** Goes to a node or a connection that a link names. */
       goToThing: (kind: "node" | "connection", id: string) => {
@@ -552,7 +605,8 @@ export function useCommands() {
         if (onlyProposed() && store.getState().selection.nodes.size === 0) return;
         settle();
         const { nodes, edges } = store.getState().selection;
-        ui.setState({ entering: true, listing: null, tab: "details", ...(nodes.size + edges.size === 0 && { details: true }) });
+        const nothing = nodes.size + edges.size === 0 && ui.getState().looking === null;
+        ui.setState({ entering: true, listing: null, tab: "details", ...(nothing && { details: true }) });
       },
       undo,
       redo: () => reverse("redo"),

@@ -3,7 +3,7 @@ import type { LayerId, MoreId, Point } from "@strata/core";
 import { createContext, useContext } from "react";
 import { createStore } from "zustand/vanilla";
 import type { hiddenTypes } from "../hiddenTypes.ts";
-import type { Memory } from "../layer.ts";
+import type { Memory, Scrolled, Step } from "../layer.ts";
 import type { EditorStore, Selection } from "../store.ts";
 
 export interface CanvasUi {
@@ -23,6 +23,10 @@ export interface CanvasUi {
   drag: { lead: string; from: ReadonlyMap<string, Point> } | null;
   /** What the panel lists that is not selected: what is behind a "more" card, or what the layer does not draw. */
   listing: MoreId | "own" | null;
+  /** The long list of connections that was asked for in full, named by what it is of. */
+  full: string | null;
+  /** The node outside the layer whose card was looked at: the panel shows it, though it is not selected. */
+  looking: string | null;
   /**
    * The connection that was gone to and is one of those of a line, now selected. It is marked in the panel's list for
    * as long as `among` is what is selected, and takes the keyboard if the keyboard led there.
@@ -34,6 +38,12 @@ export interface CanvasUi {
   entering: boolean;
   /** Set on coming to a layer with something selected, for the panel to open before the layer is fitted to its room. */
   arrived: boolean;
+  /** Set on coming back to a step, whose view nothing is to move until the person does something. */
+  asLeft: boolean;
+  /** How far the panel is scrolled. Noted as it goes, as under the chat there is nothing to ask. */
+  scrolled: Scrolled | null;
+  /** The step last come back to, whose scroll the panel is to take. */
+  restored: Step | null;
   /** A connection just made, both ends of which are to be brought into view once the panel has taken its room. */
   made: string | null;
   /** Whether the list of shortcuts is open. */
@@ -50,6 +60,12 @@ export interface CanvasUi {
   aboutLeftOut: Selection | null;
 }
 
+/**
+ * The marks whose row has been brought into view, or was come back to with the panel scrolled as it was left. A row
+ * drawn again, as from under the chat, does not move the panel.
+ */
+export const broughtIntoView = new WeakSet<NonNullable<CanvasUi["sought"]>>();
+
 /** With nothing in hand. */
 export const resting = (): CanvasUi => ({
   naming: null,
@@ -60,10 +76,15 @@ export const resting = (): CanvasUi => ({
   moving: new Map(),
   drag: null,
   listing: null,
+  full: null,
+  looking: null,
   sought: null,
   details: false,
   entering: false,
   arrived: false,
+  asLeft: false,
+  scrolled: null,
+  restored: null,
   made: null,
   showingKeys: false,
   focusedEdge: null,

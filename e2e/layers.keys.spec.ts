@@ -133,7 +133,8 @@ test.describe("a stand-in with the keyboard", () => {
     await card(page, "Laptop, outside Rack").click();
 
     await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
-    await expect(page.getByRole("complementary")).toHaveCount(0);
+    // What the panel shows now is what was clicked.
+    await expect(page.getByRole("complementary").getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Laptop");
   });
 
   test("Delete, the arrows and E do nothing while it has the focus", async ({ page, seed }) => {

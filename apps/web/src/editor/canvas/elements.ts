@@ -26,6 +26,10 @@ export type CardNode = Node<
     count?: number;
     mark?: Mark;
     out?: boolean;
+    /** It is a card for outside whose details the panel shows. */
+    looked?: boolean;
+    /** Its ends are round, for its lines to meet. Kept by what stands in for it once it is out of view. */
+    round?: boolean;
     ghost?: ProposedCard & { added: boolean };
   },
   "card" | "standIn" | "more" | "away" | "ghost"
@@ -97,11 +101,12 @@ interface Drawn {
   mark?: Mark;
   /** It would move out of the layer. */
   out?: boolean;
+  looked?: boolean;
 }
 
 /** The same object for a card that is drawn as before, so that React Flow leaves it alone. */
 function card(of: GraphNode | MoreCard, drawn: Drawn): CardNode {
-  const { type, label, size, position, selected, held, draggable, inside, proposedInside, count, mark, out } = drawn;
+  const { type, label, size, position, selected, held, draggable, inside, proposedInside, count, mark, out, looked } = drawn;
   const last = cards.get(of);
   if (
     last &&
@@ -115,6 +120,7 @@ function card(of: GraphNode | MoreCard, drawn: Drawn): CardNode {
     last.data.count === count &&
     last.data.mark === mark &&
     last.data.out === out &&
+    last.data.looked === looked &&
     last.position.x === position.x &&
     last.position.y === position.y
   ) {
@@ -124,7 +130,7 @@ function card(of: GraphNode | MoreCard, drawn: Drawn): CardNode {
   const next: CardNode = {
     id: of.id,
     type,
-    data: { inside, proposedInside, count, mark, out },
+    data: { inside, proposedInside, count, mark, out, looked, round: type !== "card" },
     position,
     selected,
     dragging: held,
@@ -141,6 +147,18 @@ function card(of: GraphNode | MoreCard, drawn: Drawn): CardNode {
   return next;
 }
 
+/** How many nodes are directly inside each of these that has any, leaving out the one that is open. */
+export function insideEach(nodes: Graph["nodes"], of: readonly GraphNode[], open: string | null): Map<string, number> {
+  const asked = new Set(of.map(({ id }) => id));
+  if (open !== null) asked.delete(open);
+  const counts = new Map<string, number>();
+  if (asked.size === 0) return counts;
+  for (const { parentId } of nodes.values()) {
+    if (parentId !== null && asked.has(parentId)) counts.set(parentId, (counts.get(parentId) ?? 0) + 1);
+  }
+  return counts;
+}
+
 /** What a card is called: its name, its type when it has one, and then what else is to be said. */
 const labelOf = (node: GraphNode, more: string | undefined) =>
   [nameOf(node), node.type, more].filter(Boolean).join(", ");
@@ -150,6 +168,10 @@ export interface CardState {
   places: ReadonlyMap<string, Point>;
   /** What the panel lists, if that is what is behind a "more" card. */
   listing: MoreId | "own" | null;
+  /** The node outside whose details the panel shows. */
+  looking: string | null;
+  /** How many nodes are directly inside each node outside that has any. */
+  outsideInside: ReadonlyMap<string, number>;
   /** Where the stand-ins and "more" cards are. */
   standIns: ReadonlyMap<string, Point>;
   /** The open node, which stand-ins are outside. */
@@ -175,7 +197,8 @@ export const inReadingOrder = (a: { position: Point; id: string }, b: { position
 
 /** In reading order, which is the order Tab goes in: down, then across, by where each card is when nothing moves. */
 export function cardsOf(view: LayerView, state: CardState): CardNode[] {
-  const { selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, proposed } = state;
+  const { selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, looking, proposed } = state;
+  const { outsideInside } = state;
   const markOf = (id: string) => {
     const mark = proposed?.marks.get(id);
     return { mark, said: marked(mark, proposed?.copied.has(id) ?? false) };
@@ -195,8 +218,11 @@ export function cardsOf(view: LayerView, state: CardState): CardNode[] {
         const { mark } = markOf(item.id);
         // Not in this layer, so it cannot move out of it.
         const said = marked(mark, true);
-        const label = labelOf(item.standIn, [item.id === open?.id ? "the open node" : outside, said].filter(Boolean).join(", "));
-        return card(item.standIn, { ...still, type: "standIn", selected: false, label, position, mark });
+        const inside = outsideInside.get(item.id);
+        const where = item.id === open?.id ? "the open node" : outside;
+        const label = labelOf(item.standIn, [inside && `${inside} inside`, where, said].filter(Boolean).join(", "));
+        const looked = looking === item.id;
+        return card(item.standIn, { ...still, type: "standIn", selected: false, label, position, mark, inside, looked });
       }
       if ("more" in item) {
         const count = item.more.nodes.length;
@@ -461,7 +487,7 @@ export function ghostCards(
     const next: CardNode = {
       id,
       type: "ghost",
-      data: { ghost: { ...drawn, added: isNew } },
+      data: { ghost: { ...drawn, added: isNew }, round: kind === "outside" },
       position: { x: box.x, y: box.y },
       ...size,
       measured: size,

@@ -3,7 +3,7 @@ import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import type { ConnectionLineComponentProps } from "@xyflow/react";
 import { useLayoutEffect } from "react";
 import { useStore } from "zustand";
-import { bothOutside, viewOf } from "../layer.ts";
+import { viewOf } from "../layer.ts";
 import { rectOf } from "./EdgeLine.tsx";
 import { edgePath, fanOut } from "./edgePaths.ts";
 import type { CardNode } from "./elements.ts";
@@ -36,7 +36,7 @@ export function ConnectionPreview({ fromNode, fromHandle, toX, toY, pointer }: C
     fromHandle !== null &&
     Math.hypot(toX - (fromHandle.x + fromNode.internals.positionAbsolute.x), toY - (fromHandle.y + fromNode.internals.positionAbsolute.y)) <= 16;
   // Nothing is connected to what stands for several.
-  const refused = under && (isMore(under.id) || bothOutside(graph, layer, unseen, fromNode.id, under.id));
+  const refused = under && isMore(under.id);
   const target = covered || back || refused ? undefined : onto;
 
   useLayoutEffect(() => {

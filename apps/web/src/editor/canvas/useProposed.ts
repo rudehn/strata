@@ -15,7 +15,7 @@ export function useProposed(graph: Graph, view: LayerView, layer: LayerId, place
     [overlay, view, boxes, hidden],
   );
   const allBoxes = useMemo(
-    () => (drawn ? new Map([...boxes, ...drawn.cards.map(({ id, box }) => [id, box] as const)]) : boxes),
+    () => (drawn ? new Map([...boxes, ...drawn.cards.map(({ id, box, kind }) => [id, kind === "outside" ? { ...box, round: true } : box] as const)]) : boxes),
     [boxes, drawn],
   );
   return { proposed, overlay, drawn, allBoxes };

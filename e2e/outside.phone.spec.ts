@@ -25,7 +25,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await openRack(page, seed, TRAY, OUTSIDE);
     const note = page.getByRole("button", { name: "1 connection of Tray itself is not shown here" });
     const panel = page.getByRole("complementary");
-    const listed = panel.getByRole("list", { name: "Connections" }).getByRole("button");
+    const listed = panel.getByRole("list", { name: "Connections" }).getByRole("button", { name: /^(From|To)/ });
 
     expect((await note.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expectAccessible(page);

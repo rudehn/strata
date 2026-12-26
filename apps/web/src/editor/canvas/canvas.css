@@ -57,6 +57,12 @@
   .strata-edge-name > * {
     pointer-events: none;
   }
+  /* A press that began on a line is over it when it lifts too, though the name has opened under the pointer since:
+     lifted on the name, it would be a click on neither.
+     `:active` holds for what contains the pressed line too. Not `:has()`, which makes every change of a large layer slow. */
+  .react-flow__edges:active ~ .react-flow__edgelabel-renderer .strata-edge-name {
+    pointer-events: none;
+  }
   .strata-edge-main,
   .strata-edge-ends > span {
     overflow: hidden;
@@ -132,17 +138,16 @@
     outline-offset: 2px;
   }
 
-  /* Faded, but its outline still has to be seen for what it is, and no line is to run through its name. */
+  /* Filled and without an outline, unlike the layer's own cards. No line is to run through its name. */
   .strata-stand-in {
-    border-color: var(--gray-8);
-    background: var(--background);
+    border-color: transparent;
+    background: var(--gray-5);
   }
 
-  /* What is outside cannot be moved, and a "more" card is picked. */
-  .react-flow__node-standIn {
-    cursor: default;
-  }
+  /* What is outside cannot be moved, and is clicked. The focus ring follows the round shape. */
+  .react-flow__node-standIn,
   .react-flow__node-more {
+    border-radius: 999px;
     cursor: pointer;
   }
 

@@ -64,6 +64,15 @@ function severalOf(edges: readonly GraphEdge[]): Pick<LineWords, "main" | "named
   return { main: each.slice(0, TYPES).join(", ") + others, named: true, whole: each.join(", "), typed: true };
 }
 
+/**
+ * The nodes a line can be followed to: the two ends of its one connection, however deep, or else its two cards. A "more"
+ * card stands for several and is no one place.
+ */
+export function lineEnds(graph: Graph, { sourceId, targetId, edges }: LayerLine): GraphNode[] {
+  const [first, second] = edges.length === 1 ? [edges[0]!.sourceId, edges[0]!.targetId] : [sourceId, targetId];
+  return [...new Set([first, second])].flatMap((id) => graph.nodes.get(id) ?? []);
+}
+
 const NOWHERE = { name: "", path: "" };
 
 // Worked out once for each, as many lines can end at one.
