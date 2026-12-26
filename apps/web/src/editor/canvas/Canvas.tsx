@@ -53,6 +53,8 @@ const NODE_TYPES = { card: NodeCard, standIn: StandIn, more: MoreCard, away: Awa
 const EDGE_TYPES = { line: EdgeLine };
 const MULTI_SELECT = ["Shift", "Meta", "Control"];
 const GRID: [number, number] = [SNAP, SNAP];
+// How far a mouse may move between press and lift for it still to be a click.
+const CLICK_SLOP = 5;
 
 /** What a menu was opened on. */
 type Target = { node: string } | { edge: string } | { at: Point };
@@ -72,6 +74,15 @@ function Item({ keyed, children, ...props }: ComponentProps<typeof MenuItem> & {
 
 /** Whether it is the button on a card that says what is inside, which opens the node. */
 const isOpenButton = (target: EventTarget) => (target as Element).closest("[data-open-inside]") !== null;
+
+/**
+ * Whether it is on a card for outside, and not on a dot that a connection is drawn from. A drag that starts there moves
+ * nothing, neither the card nor the view, which React Flow would pan: the press is kept from it. Of fingers only the
+ * first is, as two zoom from anywhere, and the zoom takes in both when the second comes down.
+ */
+const onOutside = (target: EventTarget) =>
+  (target as Element).closest(".react-flow__node-standIn, .react-flow__node-more") !== null &&
+  (target as Element).closest(".react-flow__handle") === null;
 
 /** `set` with every change of a changeset's to what is selected. */
 function reselect(set: ReadonlySet<string>, changes: NodeChangeset | EdgeChangeset): ReadonlySet<string> | undefined {
@@ -129,7 +140,7 @@ export function Canvas() {
   const standIns = useMemo(() => placeStandIns(view, settled), [view, settled]);
   // The stand-ins' too, which connections and their names run to.
   const boxes = useMemo(
-    () => new Map([...settled, ...[...standIns].map(([id, at]) => [id, { ...at, ...STAND_IN }] as const)]),
+    () => new Map([...settled, ...[...standIns].map(([id, at]) => [id, { ...at, ...STAND_IN, round: true }] as const)]),
     [settled, standIns],
   );
   // An open proposal is drawn over all of this, and moves none of it.
@@ -174,6 +185,10 @@ export function Canvas() {
   const attach = useCallback((element: HTMLDivElement | null) => {
     room.current = element;
     setMounted(element !== null);
+    // Said to be taken, a finger's moves on a card for outside, which nothing else does once the zoom is not told of
+    // it: or the browser counts them a scroll of its own, and will not give up a pinch that follows. Listened for here,
+    // as React's own listener cannot say so.
+    element?.addEventListener("touchmove", (event) => onOutside(event.target!) && event.preventDefault(), { passive: false });
   }, []);
   const [size, setSize] = useState<Size | null>(null);
   const [opening, setOpening] = useState({ viewport: { x: 0, y: 0, zoom: 1 }, size: { width: 0, height: 0 } });
@@ -320,15 +335,8 @@ export function Canvas() {
     select({ ...selection, edges: new Set(within.flatMap(({ edges }) => edges.map(({ id }) => id))) });
   }
 
-  /**
-   * A drag that starts on a card for outside moves nothing, neither it nor the view, which React Flow would pan. A mouse
-   * is kept from it at the press. A finger is not, as two of them zoom from anywhere: only its moves alone are kept.
-   * @returns whether it is on such a card, and not on a dot that a connection is drawn from.
-   */
-  const onOutside = (target: EventTarget) =>
-    (target as Element).closest(".react-flow__node-standIn, .react-flow__node-more") !== null &&
-    (target as Element).closest(".react-flow__handle") === null;
-  const fingerOnOutside = useRef(false);
+  // Where the mouse was pressed.
+  const pressedAt = useRef({ x: 0, y: 0 });
 
   /** A click on nothing lets everything go, also what React Flow does not know to be selected. */
   function onPaneClick() {
@@ -340,6 +348,9 @@ export function Canvas() {
    * A node outside cannot be selected, so a click on its card looks at it. A "more" card has what it stands for listed.
    */
   function onNodeClick(event: MouseEvent, node: CardNode) {
+    // A press on a card for outside that went somewhere was a drag. No pan is there to keep the click of it back.
+    const { x, y } = pressedAt.current;
+    if (onOutside(event.target) && Math.hypot(event.clientX - x, event.clientY - y) > CLICK_SLOP) return;
     if (node.type === "ghost") {
       // Its button is all of it that takes a click.
       if (event.detail <= 1) commands.openProposed(node.data.ghost!.node.id);
@@ -531,19 +542,17 @@ export function Canvas() {
           aim(event);
         }}
         onTouchStartCapture={(event) => {
-          if (event.touches.length === 1) fingerOnOutside.current = onOutside(event.target);
           gestures.onTouchStartCapture(event);
           aim(event);
+          if (event.touches.length === 1 && onOutside(event.target)) event.stopPropagation();
         }}
-        onTouchMoveCapture={(event) => {
-          gestures.onTouchMoveCapture(event);
-          if (fingerOnOutside.current && event.touches.length === 1) event.stopPropagation();
-        }}
+        onTouchMoveCapture={gestures.onTouchMoveCapture}
         onTouchEndCapture={gestures.onTouchEndCapture}
         onTouchCancelCapture={gestures.cancel}
         onDoubleClick={onDoubleClick}
         onMouseDownCapture={(event) => {
           if (event.detail === 1) clickedHere.current = true;
+          pressedAt.current = { x: event.clientX, y: event.clientY };
           // A second click would select whatever words are nearest.
           if (event.detail > 1 && !(event.target as Element).closest("input")) event.preventDefault();
           if (onOutside(event.target)) event.stopPropagation();

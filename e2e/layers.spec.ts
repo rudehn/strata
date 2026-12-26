@@ -112,10 +112,15 @@ test.describe("what a layer shows", () => {
         const points = Array.from({ length: 501 }, (_, n) =>
           path.getPointAtLength((path.getTotalLength() * n) / 500).matrixTransform(path.getScreenCTM()!),
         );
-        // A line starts on the border of its own card, so what counts is being inside one by more than a pixel.
-        return standIns.filter((card) =>
-          points.some((p) => p.x > card.left + 1 && p.x < card.right - 1 && p.y > card.top + 1 && p.y < card.bottom - 1),
-        );
+        // A line starts on the border of its own card, which has round ends, so what counts is being inside that
+        // shape by more than a pixel: nearer than its radius less one to the straight line along its middle.
+        return standIns.filter((card) => {
+          const radius = card.height / 2;
+          return points.some((p) => {
+            const along = Math.min(Math.max(p.x, card.left + radius), card.right - radius);
+            return Math.hypot(p.x - along, p.y - (card.top + radius)) < radius - 1;
+          });
+        });
       }).length;
     });
     expect(crossed).toBe(0);

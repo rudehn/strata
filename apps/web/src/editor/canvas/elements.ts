@@ -28,6 +28,8 @@ export type CardNode = Node<
     out?: boolean;
     /** It is a card for outside whose details the panel shows. */
     looked?: boolean;
+    /** Its ends are round, for its lines to meet. Kept by what stands in for it once it is out of view. */
+    round?: boolean;
     ghost?: ProposedCard & { added: boolean };
   },
   "card" | "standIn" | "more" | "away" | "ghost"
@@ -128,7 +130,7 @@ function card(of: GraphNode | MoreCard, drawn: Drawn): CardNode {
   const next: CardNode = {
     id: of.id,
     type,
-    data: { inside, proposedInside, count, mark, out, looked },
+    data: { inside, proposedInside, count, mark, out, looked, round: type !== "card" },
     position,
     selected,
     dragging: held,
@@ -485,7 +487,7 @@ export function ghostCards(
     const next: CardNode = {
       id,
       type: "ghost",
-      data: { ghost: { ...drawn, added: isNew } },
+      data: { ghost: { ...drawn, added: isNew }, round: kind === "outside" },
       position: { x: box.x, y: box.y },
       ...size,
       measured: size,

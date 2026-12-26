@@ -21,10 +21,11 @@ const ARROW = "strata-arrow";
 // As wide as a name shown whole gets before it wraps.
 const WHOLE = 256;
 
-export const rectOf = ({ internals, measured }: InternalNode) => ({
+export const rectOf = ({ internals, measured, data }: InternalNode) => ({
   ...internals.positionAbsolute,
   width: measured.width ?? 0,
   height: measured.height ?? 0,
+  round: data.round === true,
 });
 
 /** Where the line really ends, each of two cut on its own where there is not room for both. */

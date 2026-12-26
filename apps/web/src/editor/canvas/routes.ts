@@ -3,6 +3,7 @@
 import { Grid, overlaps } from "@strata/core";
 import type { Point, Rect } from "@strata/core";
 import { curveOf, edgePath, FAN, loopBox } from "./edgePaths.ts";
+import type { Box } from "./edgePaths.ts";
 import type { Span } from "./edgePaths.ts";
 
 export interface LineEnds {
@@ -409,7 +410,7 @@ export class Router {
     for (const [id, box] of cards) {
       const last = this.#boxes.get(id);
       const was = last?.box;
-      if (was === box || (was && was.x === box.x && was.y === box.y && was.width === box.width && was.height === box.height)) continue;
+      if (was === box || (was && was.x === box.x && was.y === box.y && was.width === box.width && was.height === box.height && (was as Box).round === (box as Box).round)) continue;
       if (last) drop(last);
       const card = { id, box, seen: 0 };
       this.#boxes.set(id, card);

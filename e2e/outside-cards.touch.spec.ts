@@ -85,3 +85,42 @@ test("two fingers still zoom when the first comes down on an outside card", asyn
 
   await expect.poll(async () => (await card(page, BACKUP).boundingBox())!.width).toBeLessThan(width * 0.9);
 });
+
+/** Two fingers at once, which `finger` has no way to put down. */
+async function fingers(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  return (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: { x: number; y: number; id: number }[]) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+}
+
+test("a second finger after a drag from an outside card moves nothing until it moves, and one left pans", async ({ page, seed }) => {
+  await openFitted(page, seed);
+  const send = await fingers(page);
+  const from = await middle(page, BACKUP);
+  const first = { x: from.x - 90, y: from.y + 40, id: 1 };
+  const second = { x: 80, y: 640, id: 2 };
+  const seen = await view(page);
+
+  await send("touchStart", [{ ...from, id: 1 }]);
+  for (let step = 1; step <= 6; step++) {
+    await send("touchMove", [{ x: from.x - step * 15, y: from.y + (step * 20) / 3, id: 1 }]);
+  }
+  expect(await view(page)).toBe(seen);
+  await send("touchStart", [first, second]);
+  const before = (await card(page, BACKUP).boundingBox())!;
+  await send("touchMove", [{ ...first, x: first.x + 1 }, second]);
+  await page.waitForTimeout(100);
+
+  // By no more than the px that the finger moved.
+  const after = (await card(page, BACKUP).boundingBox())!;
+  expect(Math.abs(after.x - before.x)).toBeLessThan(2);
+  expect(Math.abs(after.y - before.y)).toBeLessThan(2);
+  expect(Math.abs(after.width - before.width)).toBeLessThan(1);
+
+  // The second lifts, and the first pans as a finger does anywhere after a pinch.
+  await send("touchEnd", [second]);
+  const left = await view(page);
+  for (let step = 1; step <= 6; step++) await send("touchMove", [{ ...first, x: first.x + step * 10 }]);
+  await expect.poll(() => view(page)).not.toBe(left);
+  await send("touchEnd", []);
+});

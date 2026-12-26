@@ -9,6 +9,7 @@ import { memo } from "react";
 import { nameOf } from "../actions.ts";
 import { SIDES } from "./elements.ts";
 import type { CardNode } from "./elements.ts";
+import { InsideButton } from "./InsideButton.tsx";
 import { OutsideBody } from "./OutsideBody.tsx";
 import type { Mark } from "./proposed.ts";
 
@@ -52,23 +53,11 @@ export function CardSign({ sign, className }: { sign: Sign; className?: string }
  */
 export const ProposedCard = memo(function ProposedCard({ data }: NodeProps<CardNode>) {
   const { node, kind, inside, added } = data.ghost!;
-  const count = inside && (
-    // As on a card: larger to hit than it looks.
-    <button
-      type="button"
-      data-open-inside
-      aria-label={`Open ${nameOf(node)}, ${inside} inside`}
-      title="Open"
-      className="pointer-events-auto relative -my-px -mr-1.5 ml-auto shrink-0 cursor-pointer rounded-sm border border-border px-1.5 leading-4 after:absolute after:top-1/2 after:left-1/2 after:h-8 after:w-full after:min-w-8 after:-translate-x-1/2 after:-translate-y-1/2 hover:bg-secondary-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:after:h-15 pointer-coarse:after:min-w-15 in-data-far:pointer-events-none"
-    >
-      {inside} inside
-    </button>
-  );
   return (
     <>
-      {/* One that stands for what is outside looks as any card for outside does. */}
+      {/* One that stands for what is outside looks as any card for outside does. It is never said what is in it. */}
       {kind === "outside" ? (
-        <OutsideBody node={node} inside={count} title={undefined} />
+        <OutsideBody node={node} title={undefined} />
       ) : (
         <div className="strata-card flex size-full flex-col justify-center overflow-hidden rounded-lg border-[1.5px] border-dashed border-primary-text bg-card px-3 text-card-foreground">
           <span
@@ -82,7 +71,9 @@ export const ProposedCard = memo(function ProposedCard({ data }: NodeProps<CardN
           {(node.type || inside) && (
             <span className="flex gap-2 text-xs leading-4 text-muted-foreground">
               {node.type && <span className="truncate">{node.type}</span>}
-              {count}
+              {inside && (
+                <InsideButton count={inside} aria-label={`Open ${nameOf(node)}, ${inside} inside`} className="pointer-events-auto" />
+              )}
             </span>
           )}
         </div>

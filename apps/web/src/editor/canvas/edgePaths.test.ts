@@ -234,3 +234,35 @@ describe("a line left out in places", () => {
     expect(worst).toBeLessThan(2);
   });
 });
+
+describe("a line to a card with round ends", () => {
+  const round = (x: number, y: number) => ({ ...rect(x, y), round: true });
+  /** How far a point is from the card's middle stretch, which is half its height all the way round it. */
+  const from = (card: Rect, x: number, y: number) => {
+    const half = card.height / 2;
+    const along = Math.max(card.x + half, Math.min(card.x + card.width - half, x));
+    return Math.hypot(x - along, y - card.y - half);
+  };
+
+  it("starts and ends on the round, where a square corner would be", () => {
+    // Steep enough to leave by a corner of the box, on either side.
+    for (const [a, b] of [
+      [round(0, 0), round(300, 120)],
+      [round(300, 120), round(0, 0)],
+      [round(0, 120), round(300, 0)],
+    ] as const) {
+      const [startX, startY, endX, endY] = numbers(edgePath(a, b, 0).path) as [number, number, number, number];
+
+      expect(from(a, startX, startY)).toBeCloseTo(32, 1);
+      // Short of it by the gap an arrowhead is left, which the slant makes a little less across the round.
+      expect(from(b, endX, endY)).toBeGreaterThan(32.5);
+      expect(from(b, endX, endY)).toBeLessThanOrEqual(34.01);
+    }
+  });
+
+  it("meets the flat of the top and bottom where a square card would", () => {
+    const [rounded, square] = [edgePath(round(0, 0), round(40, 300), 0), edgePath(rect(0, 0), rect(40, 300), 0)];
+
+    expect(rounded.path).toBe(square.path);
+  });
+});

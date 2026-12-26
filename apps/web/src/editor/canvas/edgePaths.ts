@@ -26,6 +26,9 @@ export interface EdgePath {
   drawn: (gaps: readonly Span[], dashes?: readonly number[]) => string;
 }
 
+/** A card's box. One with round ends has lines meet the round, not the corners it does not have. */
+export type Box = Rect & { round?: boolean };
+
 /** A stretch of a line, from 0 at its start to 1 at its end. */
 export type Span = readonly [number, number];
 
@@ -41,14 +44,31 @@ const LOOP_STEP = 24;
 
 const centre = ({ x, y, width, height }: Rect): Point => ({ x: x + width / 2, y: y + height / 2 });
 
+/**
+ * How much of the way (dx, dy) from the middle of a box with round ends is inside it, as a part of that way. Its ends
+ * are half circles as wide as it is high.
+ */
+function roundScale({ width, height }: Rect, dx: number, dy: number): number {
+  const radius = height / 2;
+  // From the middle to the middle of either half circle.
+  const flat = width / 2 - radius;
+  const across = radius / Math.abs(dy || 1e-9);
+  if (Math.abs(dx) * across <= flat) return across;
+  const [along, squared] = [Math.abs(dx) * flat, dx * dx + dy * dy];
+  return (along + Math.sqrt(along * along - squared * (flat * flat - radius * radius))) / squared;
+}
+
 /** Where the line from the middle of a box to a point leaves it, and `gap` further on. */
-function border(box: Rect, towards: Point, gap: number): Point {
+function border(box: Box, towards: Point, gap: number): Point {
   const from = centre(box);
   const dx = towards.x - from.x;
   const dy = towards.y - from.y;
   const length = Math.hypot(dx, dy);
   if (length === 0) return from;
-  const scale = Math.min(box.width / 2 / Math.abs(dx || 1e-9), box.height / 2 / Math.abs(dy || 1e-9)) + gap / length;
+  const inside = box.round
+    ? roundScale(box, dx, dy)
+    : Math.min(box.width / 2 / Math.abs(dx || 1e-9), box.height / 2 / Math.abs(dy || 1e-9));
+  const scale = inside + gap / length;
   return { x: from.x + dx * scale, y: from.y + dy * scale };
 }
 
@@ -62,7 +82,7 @@ const FINE = 100_000;
  * The quadratic curve of a line between two boxes, its middle pushed this far to one side. A line not pushed is
  * straight, its control point half way.
  */
-export function curveOf(source: Rect, target: Rect, push: number): { start: Point; control: Point; end: Point } {
+export function curveOf(source: Box, target: Box, push: number): { start: Point; control: Point; end: Point } {
   const from = centre(source);
   const to = centre(target);
   const length = Math.hypot(to.x - from.x, to.y - from.y);
@@ -271,7 +291,7 @@ function loop(box: Rect, index: number): EdgePath {
  * self-edge, its number among those of its node.
  * @param bend How much further its middle is pushed aside, to keep clear of cards.
  */
-export function edgePath(source: Rect, target: Rect, offset: number, self = false, bend = 0): EdgePath {
+export function edgePath(source: Box, target: Box, offset: number, self = false, bend = 0): EdgePath {
   if (self) return loop(source, offset);
   const push = offset * FAN + bend;
   const { start, control, end } = curveOf(source, target, push);

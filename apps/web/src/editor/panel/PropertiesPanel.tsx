@@ -728,12 +728,12 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   // Asked for with nothing selected, neither the model's own details nor a list or a look comes back after something
   // else has been, and what has gone does not come back with it.
   useEffect(() => {
-    if ((details || listing || looking) && selection.nodes.size + selection.edges.size > 0) {
-      ui.setState({ details: false, listing: null, looking: null });
-    } else {
-      if (behind === undefined) ui.setState({ listing: null });
-      if (looked !== looking) ui.setState({ looking: null });
-    }
+    const covered = selection.nodes.size + selection.edges.size > 0;
+    // Only what was seen here is cleared: what has been put there since, as on coming to a layer, is not it.
+    const now = ui.getState();
+    if (covered && details) ui.setState({ details: false });
+    if (listing && (covered || behind === undefined) && now.listing === listing) ui.setState({ listing: null });
+    if (looking && (covered || looked !== looking) && now.looking === looking) ui.setState({ looking: null });
   }, [ui, details, listing, behind, looking, looked, selection]);
 
   useEffect(() => {

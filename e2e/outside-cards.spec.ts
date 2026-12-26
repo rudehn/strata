@@ -141,6 +141,35 @@ test("a name half typed is saved when another outside card is clicked", async ({
   await expect.poll(() => nameOfBackup(seed, model)).toBe("Vault");
 });
 
+test("a name half typed is saved when a card of the layer is clicked", async ({ page, seed }) => {
+  const model = await open(page, seed);
+  await card(page, BACKUP).click();
+  await panel(page).getByRole("textbox", { name: "Name", exact: true }).fill("Vault");
+
+  await card(page, "Web app").click();
+
+  await expect(panel(page).getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Web app");
+  await expect.poll(() => nameOfBackup(seed, model)).toBe("Vault");
+});
+
+for (const [how, operations, told] of [
+  ["deleted", [{ op: "removeNode", id: ID.backup }], true],
+  ["moved into this layer", [{ op: "updateNode", id: ID.backup, set: { parentId: ID.server, x: 320, y: 0 } }], false],
+] as const) {
+  test(`a name half typed when the node is ${how} elsewhere is ${told ? "said to be lost" : "saved"}`, async ({ page, seed }) => {
+    const model = await open(page, seed);
+    await card(page, BACKUP).click();
+    await panel(page).getByRole("textbox", { name: "Name", exact: true }).fill("Vault");
+
+    await seed.change(model, [...operations]);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+    await expect(card(page, BACKUP)).toHaveCount(0);
+    if (told) await expect(page.getByText("It has been deleted.")).toBeVisible();
+    else await expect.poll(() => nameOfBackup(seed, model)).toBe("Vault");
+  });
+}
+
 for (const [how, end] of [
   ["a click on nothing", (page: Page) => page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } })],
   ["Escape", (page: Page) => page.keyboard.press("Escape")],
@@ -219,20 +248,50 @@ for (const key of ["Delete", "Backspace", "m", "ControlOrMeta+d"]) {
   }
 }
 
-for (const [what, id, name] of [
-  ["an outside card", ID.server, BACKUP],
-] as const) {
-  test(`a drag that starts on ${what} moves neither card nor view`, async ({ page, seed }) => {
-    const model = await openRack(page, seed, id, OPERATIONS);
-    const outside = card(page, name);
-    await expect(outside).toHaveCSS("cursor", "pointer");
-    const [before, seen] = [await outside.boundingBox(), await view(page)];
+test("a drag that starts on an outside card moves neither card nor view", async ({ page, seed }) => {
+  const model = await open(page, seed);
+  const outside = card(page, BACKUP);
+  await expect(outside).toHaveCSS("cursor", "pointer");
+  const [before, seen] = [await outside.boundingBox(), await view(page)];
 
-    await drag(page, await middle(outside));
+  await drag(page, await middle(outside));
 
+  expect(await view(page)).toBe(seen);
+  expect(await outside.boundingBox()).toEqual(before);
+  expect((await seed.read(model)).revision).toBe(1);
+});
+
+/** A drag of 60 px that begins and ends on the same card. */
+async function shortDrag(page: Page, on: Locator): Promise<void> {
+  const { x, y } = await middle(on);
+  await page.mouse.move(x - 30, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 30, y, { steps: 5 });
+  await page.mouse.up();
+}
+
+for (const from of ["its middle", "N inside"]) {
+  test(`a drag from ${from} let go on the same card is not a click`, async ({ page, seed }) => {
+    // Narrow enough for the panel to move the view if it opened.
+    await page.setViewportSize({ width: 1000, height: 800 });
+    const model = await open(page, seed);
+    const outside = card(page, BACKUP);
+    const seen = await view(page);
+
+    if (from === "its middle") await shortDrag(page, outside);
+    else {
+      const { x, y } = await middle(outside.getByRole("button", { name: "1 inside" }));
+      await page.mouse.move(x - 20, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 15, y, { steps: 5 });
+      await page.mouse.up();
+    }
+
+    // As long as the panel waits for a second click, and more.
+    await page.waitForTimeout(800);
+    await expect(panel(page)).toHaveCount(0);
     expect(await view(page)).toBe(seen);
-    expect(await outside.boundingBox()).toEqual(before);
-    expect((await seed.read(model)).revision).toBe(1);
+    await expect(page).toHaveURL(layer(model, ID.server));
   });
 }
 
@@ -254,6 +313,9 @@ test("a drag that starts on N more moves nothing, and the wheel still zooms over
   const seen = await view(page);
 
   await drag(page, await middle(more));
+  await shortDrag(page, more);
+  await page.waitForTimeout(800);
+  await expect(panel(page)).toHaveCount(0);
   expect(await view(page)).toBe(seen);
 
   const at = await middle(more);

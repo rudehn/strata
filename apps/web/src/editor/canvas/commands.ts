@@ -31,6 +31,8 @@ const BLOCKED = {
 // The last thing said of a change taken back or made again. A phone shows one at a time, as two cover most of what is
 // left of the canvas above its sheet.
 let reversal: { close: () => void } | undefined;
+// The last message about a key pressed on a node outside: one at a time, from whatever layer.
+let outside: { close: () => void } | undefined;
 
 export function useCommands() {
   const { store, ui, modelId, layer, memory, hidden } = useEditor();
@@ -347,9 +349,6 @@ export function useCommands() {
       if (!graph.nodes.has(id)) return gone();
       goTo(layerOf(graph, id), { node: id });
     }
-
-    // One such message at a time, however often the key is pressed.
-    let outside: { close: () => void } | undefined;
 
     /** Says why a key did nothing to a node that is outside the layer, and offers to go where it can be done. */
     function sayOutside(id: string): void {
