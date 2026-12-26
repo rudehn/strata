@@ -58,8 +58,9 @@
     pointer-events: none;
   }
   /* A press that began on a line is over it when it lifts too, though the name has opened under the pointer since:
-     lifted on the name, it would be a click on neither. */
-  .react-flow:has(.react-flow__edge-interaction:active) .strata-edge-name {
+     lifted on the name, it would be a click on neither.
+     `:active` holds for what contains the pressed line too. Not `:has()`, which makes every change of a large layer slow. */
+  .react-flow__edges:active ~ .react-flow__edgelabel-renderer .strata-edge-name {
     pointer-events: none;
   }
   .strata-edge-main,
