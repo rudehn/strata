@@ -503,3 +503,63 @@ test("what has been moved to another layer since is left out", async ({ page, se
   await expect(panel(page)).toHaveCount(0);
   await expect(selected(page)).toHaveCount(0);
 });
+
+test("a connection selected on its own comes back on its own, though its line stands for several", async ({ page, seed }) => {
+  await openRack(page, seed);
+  await card(page, "Laptop").click();
+  await title(page, "Laptop");
+  await page.keyboard.press("c");
+  await page.keyboard.type("Switch");
+  await page.keyboard.press("Enter");
+  const heading = panel(page).getByRole("heading", { name: "Connection", exact: true });
+  await expect(heading).toBeAttached();
+  await expect(combined(page, 3, "Laptop to Rack")).toBeVisible();
+  await find(page, "Router");
+  await title(page, "Router");
+
+  await page.goBack();
+
+  await expect(heading).toBeAttached();
+  await expect(panel(page).getByRole("list", { name: "Selected connections" })).toHaveCount(0);
+});
+
+test("a marked connection searched for again, after its line was selected by hand, is a step", async ({ page, seed }) => {
+  await openRack(page, seed, ID.server, NAMED);
+  await find(page, "zulu");
+  await expect(marked(page)).toBeFocused();
+  await card(page, "Database").click();
+  await title(page, "Database");
+  const line = page.getByRole("group", { name: /^10 connections from 10 more to Web app/ });
+  await line.focus();
+  await page.keyboard.press("Enter");
+  const rows = panel(page).getByRole("list", { name: "Selected connections" });
+  await expect(rows).toBeVisible();
+  await expect(marked(page)).toHaveCount(0);
+
+  await find(page, "zulu");
+  await expect(marked(page)).toContainText("Client 29");
+  await page.goBack();
+
+  await expect(rows).toBeVisible();
+  await expect(marked(page)).toHaveCount(0);
+});
+
+test("the panel's scroll is not moved to the marked row on coming back from the chat", async ({ page, seed }) => {
+  await openRack(page, seed, ID.server, NAMED);
+  await find(page, "zulu");
+  await expect(marked(page)).toBeFocused();
+  await find(page, "Router");
+  await title(page, "Router");
+  await page.goBack();
+  await expect(marked(page)).toContainText("Client 29");
+  // Away from the marked row, which is at the bottom.
+  await body(page).evaluate((it) => (it.scrollTop = 0));
+  const tab = (name: string) => panel(page).getByRole("tab", { name }).click();
+
+  await tab("Chat");
+  await tab("Details");
+  await expect(marked(page)).toContainText("Client 29");
+  await page.waitForTimeout(300);
+
+  expect(await scrolled(page)).toBe(0);
+});

@@ -419,7 +419,9 @@ export function useCommands() {
       if (ui.getState().drag) return;
       leave();
       const among = new Set(line.edges.map((edge) => edge.id));
-      step({ nodes: new Set(), edges: among }, ui.getState().sought?.edge !== id);
+      // The same place only if that one is still marked in what is selected.
+      const { sought } = ui.getState();
+      step({ nodes: new Set(), edges: among }, !(sought?.among === store.getState().selection.edges && sought.edge === id));
       select({ nodes: new Set(), edges: among });
       const focus = byKeyboard();
       ui.setState({ sought: { edge: id, among, focus } });

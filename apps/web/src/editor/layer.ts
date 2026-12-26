@@ -53,10 +53,14 @@ const steps = new Map<string, Step>();
 /** What of a step is still there to be shown: what has been deleted or moved away since is left out. */
 export function stillThere(view: LayerView, { selection, looking, listing, sought }: Step) {
   const nodes = new Set(view.nodes.map(({ id }) => id));
-  // A line that was selected is selected whole, with what it has gained: a part of it would be deleted unseen.
-  const lines = view.lines.filter((line) => line.edges.some(({ id }) => selection.edges.has(id)));
-  const own = view.own.filter(({ id }) => selection.edges.has(id));
-  const edges = new Set([...lines.flatMap((line) => line.edges), ...own].map(({ id }) => id));
+  // As keptEdges has it of a layer that stays open: a line that was selected is selected whole, with what it has
+  // gained, as a part of it would be deleted unseen. A connection that is all that was selected stays on its own, as
+  // the panel shows that very one.
+  const alone = selection.edges.size === 1 && selection.nodes.size === 0;
+  const picked = ({ id }: { id: string }) => selection.edges.has(id);
+  const lines = view.lines.filter((line) => line.edges.some(picked));
+  const drawn = lines.flatMap((line) => (alone ? line.edges.filter(picked) : line.edges));
+  const edges = new Set([...drawn, ...view.own.filter(picked)].map(({ id }) => id));
   const listed = listing === "own" ? view.own.length > 0 : view.more.some(({ id }) => id === listing);
   return {
     selection: {

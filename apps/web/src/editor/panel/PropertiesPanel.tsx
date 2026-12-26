@@ -16,7 +16,7 @@ import { useCommands } from "../canvas/commands.ts";
 import { useChatSettings } from "../chatSettings.ts";
 import { connectionCalled, lineWords } from "../canvas/lineWords.ts";
 import { focusNode, useKeptKeys, useKeptRow } from "../canvas/focus.ts";
-import { useEditor } from "../canvas/ui.ts";
+import { broughtIntoView, useEditor } from "../canvas/ui.ts";
 import { viewOf, wayTo, whereIs } from "../layer.ts";
 import type { EditorState, Selection } from "../store.ts";
 import { DescriptionField, NameField, TypeField } from "./fields.tsx";
@@ -586,13 +586,13 @@ function Selected({ store }: { store: StoreApi<EditorState> }) {
     frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         const row = list.current?.querySelector<HTMLElement>("[aria-current]");
-        // The panel of a step come back to is scrolled as it was left.
-        if (!ui.getState().asLeft) row?.scrollIntoView({ block: "nearest" });
+        if (!broughtIntoView.has(sought)) row?.scrollIntoView({ block: "nearest" });
+        if (row) broughtIntoView.add(sought);
         if (sought.focus) row?.focus({ preventScroll: true });
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [sought, ui]);
+  }, [sought]);
 
   return (
     <ul ref={list} aria-label="Selected connections">

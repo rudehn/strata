@@ -19,7 +19,7 @@ import { DeleteDialog } from "./canvas/DeleteDialog.tsx";
 import { LayerNotes } from "./canvas/LayerNotes.tsx";
 import { MoveDialog } from "./canvas/MoveDialog.tsx";
 import { loadLabelFont } from "./canvas/labels.ts";
-import { createUi, EditorContext, resting, useEditor } from "./canvas/ui.ts";
+import { broughtIntoView, createUi, EditorContext, resting, useEditor } from "./canvas/ui.ts";
 import { EditorToolbar } from "./EditorToolbar.tsx";
 import { KeysDialog } from "./KeysDialog.tsx";
 import { hiddenTypes } from "./hiddenTypes.ts";
@@ -274,11 +274,14 @@ function useArrival(): void {
     const listing = shown?.listing ?? null;
     const looking = shown?.looking ?? null;
     const arrived = details || target !== undefined || listing !== null || looking !== null;
+    const sought = shown?.sought ? { edge: shown.sought, among: shown.selection.edges, focus: false } : null;
+    // The panel of a step come back to is scrolled as it was left, not to the row.
+    if (sought) broughtIntoView.add(sought);
     ui.setState({
       ...resting(),
       ...{ tab, chatFocus, aboutLeftOut },
       ...{ details, listing, looking, arrived, asLeft: left !== undefined },
-      sought: shown?.sought ? { edge: shown.sought, among: shown.selection.edges, focus: false } : null,
+      sought,
       scrolled: left?.scrolled ?? null,
       restored: left ?? null,
     });

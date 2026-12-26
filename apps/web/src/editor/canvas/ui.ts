@@ -58,6 +58,12 @@ export interface CanvasUi {
   aboutLeftOut: Selection | null;
 }
 
+/**
+ * The marks whose row has been brought into view, or was come back to with the panel scrolled as it was left. A row
+ * drawn again, as from under the chat, does not move the panel.
+ */
+export const broughtIntoView = new WeakSet<NonNullable<CanvasUi["sought"]>>();
+
 /** With nothing in hand. */
 export const resting = (): CanvasUi => ({
   naming: null,

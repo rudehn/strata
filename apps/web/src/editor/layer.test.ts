@@ -255,6 +255,19 @@ describe("a step of the history", () => {
     expect(stillThere(layerView(now, id(1)), kept).selection.edges).toEqual(new Set([id(20), id(21), id(22)]));
   });
 
+  it("leaves alone a connection that is all that was selected, whose line stands for more", () => {
+    const two = apply(
+      real,
+      addNode(5, { parentId: id(2) }),
+      addNode(6, { parentId: id(2) }),
+      addEdge(20, 4, 5),
+      addEdge(21, 4, 6),
+    );
+    const kept = { ...step, selection: { nodes: new Set<string>(), edges: new Set([id(20)]) } };
+
+    expect(stillThere(layerView(two, id(1)), kept).selection.edges).toEqual(new Set([id(20)]));
+  });
+
   it("is where one already is only with the same selected, and is brought into view by one of it", () => {
     expect(sameSelection(step.selection, { nodes: new Set([id(3), id(2)]), edges: new Set([id(12), id(10)]) })).toBe(true);
     expect(sameSelection(step.selection, { ...step.selection, edges: new Set([id(10)]) })).toBe(false);
