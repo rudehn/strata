@@ -219,8 +219,12 @@ export function Canvas() {
   }
   // How the layer is left, for coming back to. Until it has been drawn there is nothing to keep.
   const drawn = useRef(false);
+  // The frame in which it shows what it was opened for.
+  const showing = useRef<number>(undefined);
   useLayoutEffect(
     () => () => {
+      // A layer that has been left shows nothing: the view is the next layer's.
+      if (showing.current !== undefined) cancelAnimationFrame(showing.current);
       if (drawn.current) memory.keepViewport(layer, flow.getViewport());
       memory.draws(undefined);
     },
@@ -233,7 +237,7 @@ export function Canvas() {
     memory.draws(layer);
     const target = memory.takeShown();
     if (!target) return;
-    requestAnimationFrame(() => show(flow, store.getState().graph, layer, hidden.getState().types, target));
+    showing.current = requestAnimationFrame(() => show(flow, store.getState().graph, layer, hidden.getState().types, target));
   }
   const routes = useRoutes(ends, allBoxes, moving, opening);
   const labels = useLabels(lines, allBoxes, moving, opening, routes);

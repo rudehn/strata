@@ -312,6 +312,31 @@ test("the steps last while the page is open, through leaving the model", async (
   expect(await settledView(page)).toBe(left);
 });
 
+test("Back pressed before a layer has shown what was gone to leaves the view as it was", async ({ page, seed }) => {
+  const model = await openRack(page, seed, ID.server);
+  await card(page, "Database").click();
+  await title(page, "Database");
+  // With the Laptop's card out of sight, so that showing it here would move the view.
+  const left = await pan(page, -600, 0);
+  // Frames come late from here on, as on a busy machine.
+  await page.evaluate(() => {
+    window.requestAnimationFrame = (then) => window.setTimeout(() => then(performance.now()), 1000);
+    window.cancelAnimationFrame = (frame) => window.clearTimeout(frame);
+  });
+
+  await panel(page).getByRole("button", { name: /^From Laptop/ }).click();
+  await expect(page).toHaveURL(at(model));
+  // The top is drawn, and has yet to show the Laptop.
+  await expect(card(page, "Laptop")).toBeVisible();
+  await page.goBack();
+
+  await expect(page).toHaveURL(at(model, ID.server));
+  await title(page, "Database");
+  // Past when the late frame came.
+  await page.waitForTimeout(1500);
+  expect(await view(page)).toBe(left);
+});
+
 test("a name half typed for a looked at card is saved when Back is pressed", async ({ page, seed }) => {
   const model = await openRack(page, seed, ID.server);
   await find(page, "Database");
