@@ -226,6 +226,9 @@ test.describe("a connection dragged", () => {
   test("onto the card for the rest says why not, and offers to connect by name", async ({ page, seed }) => {
     const model = await openRack(page, seed, TRAY, FED);
     await refuse(page);
+    // A message with something to do goes after ten seconds, which what follows can take on a busy machine. It stays
+    // while the pointer is on it, as it does for a person who is reading it.
+    await refusal(page).hover();
     await expectAccessible(page);
     expect((await seed.read(model)).revision).toBe(1);
 
