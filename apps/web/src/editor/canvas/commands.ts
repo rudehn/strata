@@ -495,8 +495,6 @@ export function useCommands() {
       goTo,
       openNode,
       showWhere,
-      /** As showWhere, for the rows of the lists. */
-      showNode: showWhere,
       look,
       sayOutside,
       showEdge,

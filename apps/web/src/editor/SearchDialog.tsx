@@ -195,7 +195,7 @@ export function SearchDialog({ commands }: { commands: Commands }) {
   function choose(found: Found): void {
     chosen.current = true;
     close();
-    if (found.kind === "node") commands.showNode(found.id);
+    if (found.kind === "node") commands.showWhere(found.id);
     else commands.showEdge(found.id);
   }
 

@@ -3,8 +3,7 @@
 import { Grid, overlaps } from "@strata/core";
 import type { Point, Rect } from "@strata/core";
 import { curveOf, edgePath, FAN, loopBox } from "./edgePaths.ts";
-import type { Box } from "./edgePaths.ts";
-import type { Span } from "./edgePaths.ts";
+import type { Box, Span } from "./edgePaths.ts";
 
 export interface LineEnds {
   id: string;
@@ -301,7 +300,7 @@ const keyOf = ({ sourceId, targetId }: LineEnds) =>
 /** A card, with when it was last looked at, so that one in several squares is looked at once. */
 interface Placed {
   id: string;
-  box: Rect;
+  box: Box;
   seen: number;
 }
 
@@ -340,7 +339,7 @@ export class Router {
    */
   update(
     lines: readonly LineEnds[],
-    cards: ReadonlyMap<string, Rect>,
+    cards: ReadonlyMap<string, Box>,
     view: Rect,
     held: ReadonlySet<string> = new Set(),
     only?: ReadonlySet<string>,
@@ -400,7 +399,7 @@ export class Router {
   }
 
   /** @returns the cards that have come, gone or changed, each with every box it had or has. */
-  #takeCards(cards: ReadonlyMap<string, Rect>): { id: string; box: Rect }[] {
+  #takeCards(cards: ReadonlyMap<string, Box>): { id: string; box: Rect }[] {
     const moved: { id: string; box: Rect }[] = [];
     const drop = (card: Placed) => {
       this.#cards.remove(this.#cards.cells(card.box), card);
@@ -410,7 +409,7 @@ export class Router {
     for (const [id, box] of cards) {
       const last = this.#boxes.get(id);
       const was = last?.box;
-      if (was === box || (was && was.x === box.x && was.y === box.y && was.width === box.width && was.height === box.height && (was as Box).round === (box as Box).round)) continue;
+      if (was === box || (was && was.x === box.x && was.y === box.y && was.width === box.width && was.height === box.height && was.round === box.round)) continue;
       if (last) drop(last);
       const card = { id, box, seen: 0 };
       this.#boxes.set(id, card);
@@ -627,7 +626,7 @@ const EVERYWHERE: Rect = { x: -1e12, y: -1e12, width: 2e12, height: 2e12 };
 /** For each line, by id. Cards are looked up in a grid, so that only those near a line are tried. */
 export function routeLines(
   lines: readonly LineEnds[],
-  cards: ReadonlyMap<string, Rect>,
+  cards: ReadonlyMap<string, Box>,
   only?: ReadonlySet<string>,
 ): Map<string, Route> {
   const routes = new Router().update(lines, cards, EVERYWHERE, new Set(), only);

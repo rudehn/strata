@@ -76,7 +76,7 @@ export function End({ node, label, icon, before }: EndProps) {
       icon={icon}
       // The label is "To: Switch", and where it is follows.
       label={elsewhere ? `${label}, ${elsewhere}` : label}
-      onClick={() => commands.showNode(node.id)}
+      onClick={() => commands.showWhere(node.id)}
       className="-mx-2 w-[calc(100%+1rem)]"
     >
       {/* The spaces keep the words apart for whoever reads the text rather than sees it. */}
@@ -144,7 +144,7 @@ function ConnectionRow({ listed, label, current, on, children }: RowProps) {
         current={current}
         onClick={() => {
           hidden.getState().show(edge.type);
-          commands.showNode(to.id);
+          commands.showWhere(to.id);
         }}
         className="min-w-0 flex-1"
       >

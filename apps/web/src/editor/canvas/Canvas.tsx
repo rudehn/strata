@@ -501,7 +501,7 @@ export function Canvas() {
         const alike = reached.some((other) => other !== end && nameOf(other) === nameOf(end));
         const text = `Go to ${nameOf(end)}${alike ? `, ${whereIs(graph, end)}` : ""}`;
         return (
-          <MenuItem key={end.id} icon={LocateFixed} className="py-1.5" onClick={() => commands.showNode(end.id)}>
+          <MenuItem key={end.id} icon={LocateFixed} className="py-1.5" onClick={() => commands.showWhere(end.id)}>
             {/* Over more lines rather than cut short, as two long names may differ only at their ends. */}
             <span className="max-w-64 min-w-0 wrap-anywhere">{text}</span>
           </MenuItem>
