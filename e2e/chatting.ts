@@ -27,8 +27,11 @@ const MODEL: Operation[] = [
 export async function open(page: Page, seed: Seeding): Promise<string> {
   const { id } = await seed.model("Workshop");
   await seed.change(id, MODEL);
+  const settings = page.waitForResponse("**/api/settings");
   await page.goto(`/models/${id}`);
   await expect(card(page, ROUTER)).toBeVisible();
+  // Until the page has heard that there is a chat, A does nothing.
+  if (((await (await settings).json()) as { chat: unknown }).chat) await expect(chatButton(page)).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   return id;
 }

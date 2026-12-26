@@ -329,7 +329,7 @@ test("a row of a list that stays in the layer is a step, and Back gives the list
   const model = await openRack(page, seed, ID.server, BUSY);
   await page.locator(".react-flow__node-more").first().click();
   const list = panel(page).getByRole("list", { name: "Connections" });
-  await list.getByRole("button").first().click();
+  await list.getByRole("button", { name: /^Show the connection/ }).first().click();
   const marked = panel(page).getByRole("list", { name: "Selected connections" });
   await expect(marked).toBeVisible();
 
@@ -441,7 +441,7 @@ test("a combined line that has gained a connection comes back whole", async ({ p
   await combined(page, 2, "Laptop to Rack").focus();
   await page.keyboard.press("Enter");
   const list = panel(page).getByRole("list", { name: "Selected connections" });
-  await expect(list.getByRole("button")).toHaveCount(2);
+  await expect(list.getByRole("button", { name: /^Show the connection/ })).toHaveCount(2);
   await find(page, "Web app");
   await title(page, "Web app");
   await seed.change(model, [edge(ID.laptop, ID.switch, "locks")]);
@@ -452,7 +452,7 @@ test("a combined line that has gained a connection comes back whole", async ({ p
 
   await page.goBack();
 
-  await expect(list.getByRole("button")).toHaveCount(3);
+  await expect(list.getByRole("button", { name: /^Show the connection/ })).toHaveCount(3);
   await expect(combined(page, 3, "Laptop to Rack")).toHaveClass(/selected/);
 });
 
@@ -511,7 +511,7 @@ test("a connection selected on its own comes back on its own, though its line st
   await page.keyboard.press("c");
   await page.keyboard.type("Switch");
   await page.keyboard.press("Enter");
-  const heading = panel(page).getByRole("heading", { name: "Connection", exact: true });
+  const heading = panel(page).getByRole("heading", { name: "Laptop to Switch", exact: true });
   await expect(heading).toBeAttached();
   await expect(combined(page, 3, "Laptop to Rack")).toBeVisible();
   await find(page, "Router");

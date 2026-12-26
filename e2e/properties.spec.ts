@@ -334,14 +334,14 @@ test("a connection is read whole, and choosing an end brings it into view", asyn
   ]);
   await node(page, "Web").click();
 
-  await panel(page).getByRole("button", { name: `To API: ${long}` }).click();
+  await panel(page).getByRole("button", { name: `To API, at the top: ${long}`, exact: true }).click();
 
   await expect(field(page, "Name")).toHaveValue("API");
   await expect(node(page, "API")).toBeFocused();
   await expect(node(page, "API")).toBeInViewport({ ratio: 1 });
 
   await page.getByRole("group", { name: `Connection from Web to API: ${long}` }).press("Enter");
-  await expect(panel(page)).toHaveAccessibleName("Connection");
+  await expect(panel(page)).toHaveAccessibleName("Web to API");
   await expect(field(page, "Name")).toHaveValue(long);
   const name = await field(page, "Name").evaluate((element) => [element.scrollHeight, element.clientHeight]);
   expect(name[0]).toBeLessThanOrEqual(name[1]! + 1);
@@ -660,8 +660,15 @@ for (const [width, height, hasTouch] of [
       expect([await above("Properties"), await above("Connections")]).toEqual([24, 24]);
       await page.getByRole("group", { name: "Connection from Web to API: calls" }).focus();
       await page.keyboard.press("Enter");
-      await expect(panel(page)).toHaveAccessibleName("Connection");
-      expect([await above("Ends"), await above("Properties")]).toEqual([24, 24]);
+      await expect(panel(page)).toHaveAccessibleName("Web to API");
+      // The ends stand first, above the name, as far from it as one field is from the next.
+      const below = await panel(page)
+        .getByRole("heading", { name: "Ends" })
+        .evaluate((heading) => {
+          const section = heading.closest("section")!;
+          return section.nextElementSibling!.getBoundingClientRect().top - section.getBoundingClientRect().bottom;
+        });
+      expect([below, await above("Properties")]).toEqual([16, 24]);
     });
   });
 }

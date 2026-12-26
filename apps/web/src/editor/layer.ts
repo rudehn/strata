@@ -197,10 +197,22 @@ export function wayTo(graph: Pick<Graph, "nodes">, below: LayerId = null): (id: 
   };
 }
 
-/** Where a node is, to be said after its name. */
-export function whereIs(graph: Graph, node: GraphNode): string {
-  const containers = wayTo(graph)(node.parentId);
-  return containers ? `in ${containers}` : "at the top";
+/** Where each node is, to be said after its name. One for a whole list, so that each way up is walked once. */
+export function whereAbouts(graph: Pick<Graph, "nodes">): (node: GraphNode) => string {
+  const way = wayTo(graph);
+  return (node) => {
+    const containers = way(node.parentId);
+    return containers ? `in ${containers}` : "at the top";
+  };
+}
+
+export const whereIs = (graph: Graph, node: GraphNode): string => whereAbouts(graph)(node);
+
+/** Whether a node is somewhere inside the layer. */
+export function within(graph: Pick<Graph, "nodes">, layer: LayerId, node: GraphNode): boolean {
+  if (layer === null) return true;
+  for (let at = node.parentId; at !== null; at = graph.nodes.get(at)!.parentId) if (at === layer) return true;
+  return false;
 }
 
 /** What to select on coming up from `from`: the node of this layer that was, or held, the one left. */
@@ -291,10 +303,4 @@ export function viewOf(graph: Graph, layer: LayerId, hidden: ReadonlySet<string>
     kept = { ...kept!, nodes: graph.nodes, view: unchanged ? view : { ...view, nodes, standIns, more } };
   }
   return kept.view;
-}
-
-/** Whether neither is of the layer, so that a connection between them would not be shown in it. */
-export function bothOutside(graph: Graph, layer: LayerId, hidden: ReadonlySet<string>, a: string, b: string): boolean {
-  const { nodes } = viewOf(graph, layer, hidden);
-  return !nodes.some(({ id }) => id === a || id === b);
 }

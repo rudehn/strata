@@ -274,12 +274,12 @@ test.describe("when a row of the panel goes while it has the keyboard", () => {
   test("from inside, taken by another tab, the next row has the keyboard", async ({ page, seed }) => {
     const model = await openRack(page, seed);
     await card(page, "Rack, 2 inside").click();
-    await row(page, "From Router to Switch: uplink").focus();
+    await row(page, "From Router, at the top, to Switch: uplink").focus();
 
     await disconnect(page, seed, model, "uplink");
 
-    await expect(row(page, "From Router to Switch: uplink")).toHaveCount(0);
-    await expect(row(page, "From Laptop to Web app, in Server: browses")).toBeFocused();
+    await expect(row(page, "From Router, at the top, to Switch: uplink")).toHaveCount(0);
+    await expect(row(page, "From Laptop, at the top, to Web app, in Server: browses")).toBeFocused();
     await expectKeptFromCanvas(page, "Rack, 2 inside");
   });
 
@@ -290,11 +290,11 @@ test.describe("when a row of the panel goes while it has the keyboard", () => {
     await page.getByRole("option", { name: "Backup" }).click();
     // What was made is what is selected: back to the Router, whose connections are to be listed.
     await card(page, "Router").click();
-    await row(page, "To Backup").focus();
+    await row(page, "To Backup, at the top").focus();
 
     await page.keyboard.press("ControlOrMeta+z");
 
-    await expect(row(page, "To Backup")).toHaveCount(0);
+    await expect(row(page, "To Backup, at the top")).toHaveCount(0);
     await expect(row(page, "To Switch, in Rack: uplink")).toBeFocused();
     await expectKeptFromCanvas(page, "Router");
   });
@@ -321,7 +321,7 @@ test.describe("when a row of the panel goes while it has the keyboard", () => {
     await disconnect(page, seed, model, "stream 1");
 
     await expect(row(page, "Show all 51")).toHaveCount(0);
-    await expect(row(page, "From Web app, in Server, to Backup: stream 50")).toBeFocused();
+    await expect(row(page, "From Web app, in Server, to Backup, at the top: stream 50")).toBeFocused();
     await expectKeptFromCanvas(page, "Rack, 2 inside");
   });
 });

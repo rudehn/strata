@@ -68,8 +68,9 @@ export function useKeptRow(ref: RefObject<HTMLElement | null>): void {
       held = null;
       // Not if it has been put somewhere since.
       if (document.activeElement !== document.body) return;
-      const near =
-        around.slice(at + 1).find((row) => row.isConnected) ?? around.slice(0, at).findLast((row) => row.isConnected);
+      // Not to what stands beside a row, which is for what the row itself names.
+      const left = (row: HTMLElement) => row.isConnected && row.dataset.row !== "beside";
+      const near = around.slice(at + 1).find(left) ?? around.slice(0, at).findLast(left);
       // Pressing this does the least of anything in the panel.
       const close = content.closest("[data-no-letters]")?.querySelector<HTMLElement>('button[aria-label="Close"]');
       (near ?? close)?.focus();

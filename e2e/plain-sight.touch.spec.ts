@@ -86,7 +86,7 @@ test("a connection made by touch is selected without the keyboard coming up", as
   const dialog = page.getByRole("dialog", { name: "Connect to…" });
   await dialog.getByRole("option", { name: /^Backup/ }).tap();
 
-  await expect(panel(page).getByRole("heading", { name: "Connection" })).toBeVisible();
+  await expect(panel(page).getByRole("heading", { name: "Router to Backup" })).toBeVisible();
   await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
   await expect(panel(page).getByRole("textbox", { name: "Name" })).not.toBeFocused();
   expect(await page.evaluate(() => document.activeElement?.matches("input, textarea"))).toBe(false);

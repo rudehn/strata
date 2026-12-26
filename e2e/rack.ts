@@ -70,9 +70,9 @@ export function deep(): { ids: string[]; names: string[]; operations: Operation[
   return { ids, names, operations };
 }
 
-/** That what is in the breadcrumbs, links, separators and name, neither overlaps nor is squashed to nothing. */
+/** That what is in the breadcrumbs, links, button, separators and name, neither overlaps nor is squashed to nothing. */
 export async function expectCrumbsApart(page: Page): Promise<void> {
-  const parts = page.getByRole("navigation", { name: "Breadcrumbs" }).locator("a, h1, li > svg");
+  const parts = page.getByRole("navigation", { name: "Breadcrumbs" }).locator("a, button, h1, li > svg");
   const boxes = (await Promise.all((await parts.all()).map((part) => part.boundingBox()))).filter((box) => box !== null);
   for (const [index, box] of boxes.entries()) {
     expect(box.width).toBeGreaterThan(10);

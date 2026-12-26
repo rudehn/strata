@@ -28,7 +28,7 @@ import { createMemory, graphFor, leftBehind, pathOfLayer, selectionOf, stillTher
 import type { Memory } from "./layer.ts";
 import { isExpected, proposals, proposedOf, useKeptProposal, useProposal } from "./proposals.ts";
 import { LostAlert } from "./LostAlert.tsx";
-import { closeRefusal, losses, reportLoss, say } from "./notices.ts";
+import { closeOffer, closeRefusal, losses, reportLoss, say } from "./notices.ts";
 import { focusDrawn } from "./canvas/focus.ts";
 import { PropertiesPanel } from "./panel/PropertiesPanel.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
@@ -102,6 +102,7 @@ function Editor({ id, asked, store }: { id: string; asked: LayerId; store: Edito
   useTitle(gone ? undefined : name);
   useEffect(() => store.watch(), [store]);
   useEffect(() => store.onTry(closeRefusal), [store]);
+  useEffect(() => closeOffer, [store]);
 
   if (gone) return <NoModel id={id} notice={lost?.messages.join(" ")} />;
 

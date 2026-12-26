@@ -417,6 +417,8 @@ test("is accepted by the keyboard alone", async ({ page, seed, language }) => {
  */
 function walksTheStates(scheme: "light" | "dark", prefix: string): void {
   test(`shows each state accessibly in the ${scheme} theme`, async ({ page, seed, language, context, problems }) => {
+  // Many states, each checked and pictured: half the usual time alone, and more than all of it on a busy machine.
+  test.slow();
   problems.allow(/Failed to load resource|ERR_INTERNET_DISCONNECTED/);
   await page.emulateMedia({ colorScheme: scheme });
   const id = await open(page, seed);

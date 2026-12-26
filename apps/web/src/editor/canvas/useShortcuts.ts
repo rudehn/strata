@@ -89,7 +89,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       return nodes.size + edges.size === 0 ? (ui.getState().looking ?? undefined) : undefined;
     }
 
-    /** The node outside that has the keyboard or is looked at, or else the one selected: what a letter is about. */
+    /** The node outside that has the keyboard or is looked at, or else the one selected or focused: what a letter is about. */
     function chosen(target: Element): string | undefined {
       const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
       // There is no one node to do anything with there.
@@ -97,6 +97,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       const outside = outsideOf(target);
       if (outside) return outside;
       const { nodes } = store.getState().selection;
+      // With nothing selected, as after a drag from a card's dot, it is the card with the ring round it.
+      if (nodes.size === 0) return focused;
       return nodes.size === 1 ? [...nodes][0] : undefined;
     }
 

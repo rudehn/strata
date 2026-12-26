@@ -82,7 +82,8 @@ test.describe("\"inside\" on a card", () => {
     await page.locator(".react-flow__pane").hover({ position: { x: 20, y: 200 } });
     for (let turns = 0; turns < 12; turns++) await page.mouse.wheel(0, 400);
     await expect.poll(async () => (await box(card(page, "Rack, 2 inside"))).width).toBeLessThan(40);
-    const { x, y } = await middle(inside(page, "Rack, 2 inside"));
+    // Where the button was, which is no longer there to be found by what it says.
+    const { x, y } = await middle(card(page, "Rack, 2 inside").locator("[data-open-inside]"));
 
     await page.mouse.click(x, y);
 
@@ -209,7 +210,7 @@ test.describe("a connection just made", () => {
 
     await connect(page, "Router", "Backup");
 
-    await expect(panel(page).getByRole("heading", { name: "Connection" })).toBeVisible();
+    await expect(panel(page).getByRole("heading", { name: "Router to Backup" })).toBeVisible();
     await expect(nameField(page)).toBeFocused();
     await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
     await page.keyboard.type("mirror");
@@ -227,12 +228,20 @@ test.describe("a connection just made", () => {
     await page.mouse.move(to.x, to.y, { steps: 10 });
     await page.mouse.up();
 
-    await expect(panel(page).getByRole("heading", { name: "Connection" })).toBeVisible();
+    await expect(panel(page).getByRole("heading", { name: "Router to Backup" })).toBeVisible();
     await expect(nameField(page)).toBeFocused();
     await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
-    // The panel has taken its room: both ends are still in sight.
-    await expect(card(page, "Backup")).toBeInViewport({ ratio: 1 });
-    await expect(card(page, "Router")).toBeInViewport({ ratio: 1 });
+    // The panel has taken its room: both ends are still in sight, on what is left of the canvas. Measured, as a whole
+    // card is not always reported as wholly in the window at a zoom that is not round.
+    const canvas = (await page.locator("[data-canvas]").boundingBox())!;
+    for (const end of ["Backup", "Router"]) {
+      await expect
+        .poll(async () => {
+          const { x, y, width, height } = (await card(page, end).boundingBox())!;
+          return x >= canvas.x && y >= canvas.y && x + width <= canvas.x + canvas.width && y + height <= canvas.y + canvas.height;
+        })
+        .toBe(true);
+    }
   });
 
   test("of a type that is hidden, has that type shown", async ({ page, seed }) => {
@@ -314,7 +323,7 @@ test.describe("a connection just made", () => {
     await connect(page, "Hub", "Zulu");
 
     const current = panel(page).locator("[aria-current]");
-    await expect(current).toHaveAccessibleName("From Hub to Zulu");
+    await expect(current).toHaveAccessibleName("From Hub to Zulu, at the top");
     await expect(current).toBeFocused();
     await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
     await expect(page.locator(".react-flow__node-more")).toBeInViewport({ ratio: 1 });
