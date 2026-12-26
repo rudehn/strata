@@ -302,6 +302,10 @@ test.describe("a connection dragged by finger", () => {
 
     await hand.down(from);
     await hand.move(from, to);
+    // The finger comes to rest on the card before it lifts. Lifted while still moving, it has flung the page as far as
+    // the browser is concerned, and some take the next tap to be the one that stops it.
+    await page.waitForTimeout(250);
+    await hand.move(to, to);
     await hand.up();
     await expect(page.getByText("That card stands for several nodes.", { exact: true })).toBeVisible();
     await hand.tap(await middle(page.locator("[data-toast]").getByRole("button", { name: "Connect to…" })));
