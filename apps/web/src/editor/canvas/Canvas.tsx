@@ -335,8 +335,19 @@ export function Canvas() {
     select({ ...selection, edges: new Set(within.flatMap(({ edges }) => edges.map(({ id }) => id))) });
   }
 
-  // Where the mouse was pressed.
-  const pressedAt = useRef({ x: 0, y: 0 });
+  // Where the mouse was pressed, and whether on a card for outside.
+  const pressed = useRef({ x: 0, y: 0, outside: false });
+
+  /**
+   * A press on a card for outside that went somewhere was a drag, wherever it was let go. No pan is there to keep the
+   * click of it back. A click made by a key has had no press.
+   */
+  function onClickCapture(event: MouseEvent) {
+    const { x, y, outside } = pressed.current;
+    if (event.detail > 0 && outside && Math.hypot(event.clientX - x, event.clientY - y) > CLICK_SLOP) {
+      event.stopPropagation();
+    }
+  }
 
   /** A click on nothing lets everything go, also what React Flow does not know to be selected. */
   function onPaneClick() {
@@ -348,9 +359,6 @@ export function Canvas() {
    * A node outside cannot be selected, so a click on its card looks at it. A "more" card has what it stands for listed.
    */
   function onNodeClick(event: MouseEvent, node: CardNode) {
-    // A press on a card for outside that went somewhere was a drag. No pan is there to keep the click of it back.
-    const { x, y } = pressedAt.current;
-    if (onOutside(event.target) && Math.hypot(event.clientX - x, event.clientY - y) > CLICK_SLOP) return;
     if (node.type === "ghost") {
       // Its button is all of it that takes a click.
       if (event.detail <= 1) commands.openProposed(node.data.ghost!.node.id);
@@ -552,11 +560,12 @@ export function Canvas() {
         onDoubleClick={onDoubleClick}
         onMouseDownCapture={(event) => {
           if (event.detail === 1) clickedHere.current = true;
-          pressedAt.current = { x: event.clientX, y: event.clientY };
+          pressed.current = { x: event.clientX, y: event.clientY, outside: onOutside(event.target) };
           // A second click would select whatever words are nearest.
           if (event.detail > 1 && !(event.target as Element).closest("input")) event.preventDefault();
           if (onOutside(event.target)) event.stopPropagation();
         }}
+        onClickCapture={onClickCapture}
         onFocus={onFocus}
         onBlur={onBlur}
       >

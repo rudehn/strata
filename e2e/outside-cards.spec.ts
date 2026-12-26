@@ -295,6 +295,38 @@ for (const from of ["its middle", "N inside"]) {
   });
 }
 
+for (const key of ["Enter", "Space"]) {
+  test(`${key} on N inside opens the node after the mouse was pressed elsewhere`, async ({ page, seed }) => {
+    const model = await open(page, seed);
+    const { x, y } = (await page.locator(".react-flow").boundingBox())!;
+    await page.mouse.click(x + 60, y + 60);
+
+    await card(page, BACKUP).getByRole("button", { name: "1 inside" }).focus();
+    await page.keyboard.press(key);
+
+    await expect(page).toHaveURL(layer(model, ID.backup));
+  });
+}
+
+test("a drag from an outside card let go on empty canvas changes nothing", async ({ page, seed }) => {
+  await open(page, seed);
+  await card(page, BACKUP).click();
+  await expect(panel(page)).toBeVisible();
+  // Once the panel has made its room.
+  await page.waitForTimeout(800);
+  const seen = await view(page);
+  const { x, y } = (await page.locator(".react-flow").boundingBox())!;
+
+  await page.mouse.move(...(Object.values(await middle(card(page, BACKUP))) as [number, number]));
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 60, { steps: 5 });
+  await page.mouse.up();
+
+  await page.waitForTimeout(500);
+  await expect(panel(page)).toBeVisible();
+  expect(await view(page)).toBe(seen);
+});
+
 test("a drag that starts on N more moves nothing, and the wheel still zooms over it", async ({ page, seed }) => {
   const tray = randomUUID();
   const sink = randomUUID();
