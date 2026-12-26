@@ -161,9 +161,16 @@ function useArrival(): void {
   useLayoutEffect(() => {
     memory.stand(layer);
     const from = before.current;
-    if (from === layer) return;
-    before.current = layer;
     const { graph } = store.getState();
+    // With nothing inside, there is only what is said of the node to see. A layer that is only proposed has no panel.
+    const empty =
+      layer !== null && graph.nodes.has(layer) && ![...graph.nodes.values()].some(({ parentId }) => parentId === layer);
+    // The first layer to be come to, by its address.
+    if (from === layer) {
+      if (empty) ui.setState({ details: true, arrived: true });
+      return;
+    }
+    before.current = layer;
     const proposed = proposedOf(graph, proposals.getState()[modelId.toLowerCase()]);
     const target = memory.takeAsked(layer) ?? leftBehind(graph, from, layer, proposed);
     memory.toShow(target);
@@ -181,7 +188,8 @@ function useArrival(): void {
     }
     // The chat stays with the person from layer to layer.
     const { tab, chatFocus, aboutLeftOut } = ui.getState();
-    ui.setState({ ...resting(), tab, chatFocus, aboutLeftOut, arrived: target !== undefined });
+    const arrived = empty || target !== undefined;
+    ui.setState({ ...resting(), tab, chatFocus, aboutLeftOut, details: empty, arrived });
     store.getState().select(selectionOf(target));
   }, [store, ui, modelId, layer, memory]);
 }

@@ -309,11 +309,11 @@ test.describe("more outside than a side has room for", () => {
   test("stand-ins have no grabbing hand, and the card for the rest is one to press", async ({ page, seed }) => {
     await openRack(page, seed, TRAY, [...TRAY_AND_SHED, ...fed(13)]);
 
-    // It alone has a sign of the list it opens.
-    await expect(more(page, 2).locator("svg")).toBeVisible();
-    await expect(card(page, `${feed(0)}, outside Tray`).locator("svg")).toHaveCount(0);
+    // It has the sign of the list it opens, where the others have the arrow to elsewhere.
+    await expect(more(page, 2).locator("svg.lucide-list")).toBeVisible();
+    await expect(card(page, `${feed(0)}, outside Tray`).locator("svg.lucide-arrow-up-right")).toBeVisible();
 
-    await expect(card(page, `${feed(0)}, outside Tray`)).toHaveCSS("cursor", "default");
+    await expect(card(page, `${feed(0)}, outside Tray`)).toHaveCSS("cursor", "pointer");
     await expect(more(page, 2)).toHaveCSS("cursor", "pointer");
     await expect(card(page, "Sink")).toHaveCSS("cursor", "grab");
   });

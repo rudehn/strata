@@ -3,15 +3,16 @@ import { Handle } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
 import { memo, useRef } from "react";
 import { useStore } from "zustand";
-import { nameOf } from "../actions.ts";
 import { SIDES } from "./elements.ts";
 import type { CardNode } from "./elements.ts";
 import { useArrivalFocus } from "./focus.ts";
+import { InsideButton } from "./InsideButton.tsx";
+import { OutsideBody } from "./OutsideBody.tsx";
 import { CardSign } from "./ProposedCard.tsx";
 import { useEditor } from "./ui.ts";
 
-/** A node outside the layer that something in it is connected to: faded, and not to be changed from here. */
-export const StandIn = memo(function StandIn({ id, data: { mark } }: NodeProps<CardNode>) {
+/** A node outside the layer that something in it is connected to: it is looked at or opened, and not moved. */
+export const StandIn = memo(function StandIn({ id, data: { mark, inside, looked } }: NodeProps<CardNode>) {
   const { store, ui } = useEditor();
   const node = useStore(store, (state) => state.graph.nodes.get(id));
   const target = useStore(ui, (state) => state.target === id);
@@ -20,26 +21,19 @@ export const StandIn = memo(function StandIn({ id, data: { mark } }: NodeProps<C
   if (!node) return null;
   return (
     <>
-      <div
+      <OutsideBody
         ref={card}
-        title={node.name}
+        node={node}
+        struck={mark === "removed"}
+        // Clear of the arrow, and with a border that shows on the fill.
+        inside={inside && <InsideButton count={inside} className="mr-0 border-input" />}
         className={cn(
-          "strata-card strata-stand-in flex size-full flex-col justify-center overflow-hidden rounded-lg border border-dashed px-3 text-muted-foreground",
+          looked && "border-ring ring-2 ring-ring/35",
           target && "strata-target border-ring ring-2 ring-ring",
         )}
-      >
-        <span
-          className={cn(
-            "line-clamp-2 text-sm leading-[1.125rem] wrap-anywhere",
-            !node.name.trim() && "italic",
-            mark === "removed" && "line-through",
-          )}
-        >
-          {node.name.trim() ? node.name : nameOf(node)}
-        </span>
-        {node.type && <span className="truncate text-xs leading-4">{node.type}</span>}
-      </div>
-      {mark && <CardSign sign={mark} />}
+      />
+      {/* In from the corner, to sit on the round end. */}
+      {mark && <CardSign sign={mark} className="-top-1.5 right-2" />}
       {SIDES.map((side) => (
         <Handle key={side} id={side} type="source" position={side} />
       ))}

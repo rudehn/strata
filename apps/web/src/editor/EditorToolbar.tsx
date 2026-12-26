@@ -47,7 +47,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
   /** Goes to the chat, or closes it if it shows, and the panel with it. */
   function toggleChat() {
     if (ui.getState().tab !== "chat") return void commands.ask();
-    ui.setState({ tab: "details", details: false, listing: null });
+    ui.setState({ tab: "details", details: false, listing: null, looking: null });
     store.getState().select({ nodes: new Set(), edges: new Set() });
   }
 

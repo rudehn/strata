@@ -3,7 +3,7 @@ import { Button, cn, SidePanel, Tab, Tabs, TabsList, TabsPanel } from "@rudehn/u
 import { connectionsFromInside, modelSchema, operationSchema } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, MoreId, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
-import { ArrowLeft, ArrowLeftRight, ArrowRight, Copy, CornerLeftUp, FolderInput, RefreshCw, Spline, SquareArrowOutDownRight, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, ArrowRight, Copy, CornerLeftUp, FolderInput, Locate, RefreshCw, Spline, SquareArrowOutDownRight, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
@@ -39,15 +39,22 @@ type Subject =
 const TITLES = { node: "Node", edge: "Connection", several: "Selection", model: "Model", own: "Not shown here" };
 
 /**
- * With nothing selected: what was asked to be listed, or else, if details were asked for, those of the open node, or of
- * the model at the top.
+ * With nothing selected: what was asked to be listed, or the node outside that was looked at, or else, if details were
+ * asked for, those of the open node, or of the model at the top.
  */
-function subjectOf({ nodes, edges }: Selection, listing: MoreId | "own" | null, details: boolean, layer: LayerId): Subject | null {
+function subjectOf(
+  { nodes, edges }: Selection,
+  listing: MoreId | "own" | null,
+  looking: string | null,
+  details: boolean,
+  layer: LayerId,
+): Subject | null {
   const total = nodes.size + edges.size;
   if (total > 1) return { kind: "several" };
   for (const id of nodes) return { kind: "node", id };
   for (const id of edges) return { kind: "edge", id };
   if (listing) return listing === "own" ? { kind: "own", id: listing } : { kind: "more", id: listing };
+  if (looking !== null) return { kind: "node", id: looking };
   if (!details) return null;
   return layer === null ? { kind: "model" } : { kind: "node", id: layer };
 }
@@ -432,8 +439,10 @@ function NodeActions() {
 
 function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }) {
   const { thing, graph, change, field } = useThing(store, "node", id);
-  const { layer } = useEditor();
+  const { layer, ui } = useEditor();
   const commands = useCommands();
+  // The open node's own card, which is for outside like the rest.
+  const lookedAt = useStore(ui, (state) => state.looking === id);
   const node = thing as GraphNode | undefined;
   if (!node) return null;
   const name = nameOf(node);
@@ -460,18 +469,31 @@ function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
         change={(summary, properties, visit) => change(summary, { properties }, visit)}
       />
       {/* Below the fields, so that going into the panel still starts at the name. */}
-      {id !== layer && (
+      {(id !== layer || lookedAt) && (
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => commands.openNode(id)}>
-            <SquareArrowOutDownRight aria-hidden="true" />
-            {inside > 0 ? `Open · ${inside} inside` : "Open"}
-          </Button>
+          {id !== layer && (
+            <Button variant="outline" onClick={() => commands.openNode(id)}>
+              <SquareArrowOutDownRight aria-hidden="true" />
+              {inside > 0 ? `Open · ${inside} inside` : "Open"}
+            </Button>
+          )}
+          {(node.parentId !== layer || lookedAt) && (
+            <Button variant="outline" onClick={() => commands.showWhere(id)}>
+              <Locate aria-hidden="true" />
+              Show where it is
+            </Button>
+          )}
           <Button variant="outline" onClick={() => commands.startConnecting(id)}>
             <Spline aria-hidden="true" />
             Connect to…
           </Button>
-          <NodeActions />
-          <DeleteButton />
+          {/* What is outside is not moved, copied or deleted from here. */}
+          {node.parentId === layer && id !== layer && (
+            <>
+              <NodeActions />
+              <DeleteButton />
+            </>
+          )}
         </div>
       )}
       <Connections graph={graph} node={node} />
@@ -674,7 +696,13 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
     if (listing === "own") return view.own.length || undefined;
     return view.more.find(({ id }) => id === listing)?.nodes.length;
   });
-  const subject = subjectOf(selection, behind === undefined ? null : listing, details, layer);
+  // What was looked at, for as long as it has a card for outside.
+  const looking = useStore(ui, (state) => state.looking);
+  const looked = useStore(store, (state) =>
+    looking !== null && viewOf(state.graph, layer, types).standIns.some(({ id }) => id === looking) ? looking : null,
+  );
+  const lost = behind === undefined || looked !== looking;
+  const subject = subjectOf(selection, behind === undefined ? null : listing, looked, details, layer);
   const nothingSelected = selection.nodes.size + selection.edges.size === 0;
   const entering = useStore(ui, (state) => state.entering);
   const arrived = useStore(ui, (state) => state.arrived);
@@ -690,18 +718,23 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   // The card on the canvas that the panel is about.
   const shownCard = subject?.kind === "more" ? subject.id : node;
 
-  // What was listed takes the panel with it, and what had the keyboard there or led there, such as the note.
+  // What was listed or looked at takes the panel with it, and what had the keyboard there or led there, such as the
+  // note.
   useLayoutEffect(() => {
-    if (behind !== undefined || document.activeElement !== document.body) return;
+    if (!lost || document.activeElement !== document.body) return;
     document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
-  }, [behind]);
+  }, [lost]);
 
-  // Asked for with nothing selected, neither the model's own details nor a list comes back after something else has
-  // been, and a list of what has gone does not come back with more of it.
+  // Asked for with nothing selected, neither the model's own details nor a list or a look comes back after something
+  // else has been, and what has gone does not come back with it.
   useEffect(() => {
-    if ((details || listing) && selection.nodes.size + selection.edges.size > 0) ui.setState({ details: false, listing: null });
-    else if (behind === undefined) ui.setState({ listing: null });
-  }, [ui, details, listing, behind, selection]);
+    if ((details || listing || looking) && selection.nodes.size + selection.edges.size > 0) {
+      ui.setState({ details: false, listing: null, looking: null });
+    } else {
+      if (behind === undefined) ui.setState({ listing: null });
+      if (looked !== looking) ui.setState({ looking: null });
+    }
+  }, [ui, details, listing, behind, looking, looked, selection]);
 
   useEffect(() => {
     if (!open || !entering) return;
@@ -757,7 +790,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   function close(): void {
     back();
     if (chatting) ui.setState({ tab: "details" });
-    if (nothingSelected) ui.setState({ details: false, listing: null });
+    if (nothingSelected) ui.setState({ details: false, listing: null, looking: null });
     else store.getState().select({ nodes: new Set(), edges: new Set() });
   }
 
@@ -776,7 +809,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   /** The other side of the panel. With nothing selected, the details are the model's or the open node's. */
   function pick(value: string): void {
     if (value === "chat") ui.setState({ tab: "chat" });
-    else ui.setState({ tab: "details", ...(nothingSelected && { details: true }) });
+    else ui.setState({ tab: "details", ...(nothingSelected && looking === null && { details: true }) });
   }
 
   const title = !subject ? "" : subject.kind === "more" ? `${behind} more` : TITLES[subject.kind];

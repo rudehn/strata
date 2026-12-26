@@ -68,7 +68,7 @@ test.describe("what a layer shows", () => {
     await expect(page.locator(".react-flow__edge")).toHaveCount(3);
   });
 
-  test("an address shows one layer, with faded stand-ins for the outside on either side", async ({ page, seed }) => {
+  test("an address shows one layer, with rounded stand-ins for the outside on either side", async ({ page, seed }) => {
     await openRack(page, seed, ID.server);
     const laptop = card(page, "Laptop, outside Server");
     const backup = card(page, "Backup, outside Server");
@@ -76,7 +76,8 @@ test.describe("what a layer shows", () => {
     await expect(cards(page)).toHaveCount(4);
     await expect(card(page, "Web app")).toBeVisible();
     await expect(laptop).toBeVisible();
-    await expect(laptop.locator(".strata-card")).toHaveCSS("border-style", "dashed");
+    await expect(laptop).toHaveCSS("border-radius", "999px");
+    await expect(laptop.locator(".strata-card")).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
     await expect(connection(page, "Laptop to Web app: browses")).toBeVisible();
     await expect(connection(page, "Web app to Database: reads")).toBeAttached();
     await expect(connection(page, "Database to Backup: dumps")).toBeAttached();
@@ -132,10 +133,16 @@ test.describe("what a layer shows", () => {
 
     await laptop.click();
     await expect(selected(page)).toHaveCount(0);
-    await expect(page.getByRole("complementary")).toHaveCount(0);
+    const details = page.getByRole("complementary");
+    await expect(details.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Laptop");
+    await expect(details.getByRole("button", { name: "Delete" })).toHaveCount(0);
+    await details.getByRole("button", { name: "Close" }).click();
+    await expect(details).toHaveCount(0);
     const at = await middle(laptop);
-    // The drag pans the view, as one on empty canvas does.
+    const shown = await box(laptop);
+    // A drag that starts on it moves neither it nor the view.
     await drag(page, at, { x: at.x + 100, y: at.y + 60 });
+    expect(await box(laptop)).toEqual(shown);
     expect(await from()).toEqual(before);
 
     await page.keyboard.press("ControlOrMeta+a");
@@ -221,7 +228,7 @@ test.describe("what a layer shows", () => {
   test("an empty layer says how to start it", async ({ page, seed }) => {
     await openRack(page, seed, ID.switch, RACK.slice(0, 8));
 
-    await expect(page.getByText(/to add a node inside Switch/)).toBeVisible();
+    await expect(page.getByText(/Nothing is inside Switch yet\..*to add a node/)).toBeVisible();
   });
 });
 
@@ -452,23 +459,19 @@ test.describe("going in and out", () => {
     await expect(selected(page)).toHaveCount(0);
   });
 
-  test("a stand-in opens where its node is, with it selected, by double-click, Enter or O", async ({ page, seed }) => {
-
+  test("a stand-in opens its own node, by double-click, Enter or O", async ({ page, seed }) => {
     const model = await openRack(page, seed, ID.server);
 
     await card(page, "Backup, outside Server").dblclick();
-    await expect(page).toHaveURL(layer(model));
-    await expect(card(page, "Backup")).toHaveClass(/selected/);
-    // The keyboard follows a few frames after the layer is drawn.
-    await expect(card(page, "Backup")).toBeFocused();
+    await expect(page).toHaveURL(layer(model, ID.backup));
+    await expect(heading(page)).toHaveText("Backup");
 
     for (const key of ["Enter", "o"]) {
       await page.goBack();
       await card(page, "Laptop, outside Server").focus();
       await page.keyboard.press(key);
-      await expect(page).toHaveURL(layer(model));
-      await expect(card(page, "Laptop")).toHaveClass(/selected/);
-      await expect(card(page, "Laptop")).toBeFocused();
+      await expect(page).toHaveURL(layer(model, ID.laptop));
+      await expect(heading(page)).toHaveText("Laptop");
     }
   });
 

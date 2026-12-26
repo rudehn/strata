@@ -9,6 +9,7 @@ import { nameOf, renameNode } from "../actions.ts";
 import { useDraft } from "../panel/useDraft.ts";
 import { SIDES } from "./elements.ts";
 import { useArrivalFocus, useKeptKeys } from "./focus.ts";
+import { InsideButton } from "./InsideButton.tsx";
 import { CardSign } from "./ProposedCard.tsx";
 import type { CardNode } from "./elements.ts";
 import { useEditor } from "./ui.ts";
@@ -124,19 +125,7 @@ export const NodeCard = memo(function NodeCard({ id, data, selected }: NodeProps
         {(node.type || data.inside || data.proposedInside) && (
           <span className="flex gap-2 text-xs leading-4 text-muted-foreground">
             {node.type && <span className="truncate">{node.type}</span>}
-            {data.inside && (
-              // A click on it is heard by the canvas, which is one listener rather than one for every card. To hit, it is
-              // larger than it looks, enough also where a large layer opens at three quarters, and too far out to be read
-              // it is not there to be hit at all.
-              <button
-                type="button"
-                data-open-inside
-                title="Open"
-                className="relative -my-px -mr-1.5 ml-auto shrink-0 cursor-pointer rounded-sm border border-border px-1.5 leading-4 after:absolute after:top-1/2 after:left-1/2 after:h-8 after:w-full after:min-w-8 after:-translate-x-1/2 after:-translate-y-1/2 hover:bg-secondary-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:after:h-15 pointer-coarse:after:min-w-15 in-data-far:pointer-events-none"
-              >
-                {data.inside} inside
-              </button>
-            )}
+            {data.inside && <InsideButton count={data.inside} />}
             {/* As that one, dashed as all that is only proposed is, and with its plus. */}
             {data.proposedInside && (
               <button

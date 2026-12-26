@@ -2,7 +2,7 @@ import { placesOf, SNAP } from "@strata/core";
 import { ContextMenu, MenuItem, MenuSeparator } from "@rudehn/ui";
 import { Background, BackgroundVariant, ConnectionMode, ReactFlow, useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import type { EdgeChangeset, FinalConnectionState, NodeChangeset } from "@xyflow/react";
-import { Copy, CornerLeftUp, FolderInput, List, Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
+import { Copy, CornerLeftUp, FolderInput, List, Locate, Maximize, Pencil, Plus, Spline, SquareArrowOutDownRight, SquareDashed, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, FocusEvent, MouseEvent, TouchEvent } from "react";
 import { isMore } from "@strata/core";
@@ -17,7 +17,7 @@ import { cardsInBox, inModel } from "./box.ts";
 import { useCommands } from "./commands.ts";
 import { ConnectionPreview } from "./ConnectionPreview.tsx";
 import { ArrowHeads, EdgeLine } from "./EdgeLine.tsx";
-import { boxesOf, cardsOf, ghostCards, inReadingOrder, isSelected, keptEdges, linesOf, MIN_ZOOM, place } from "./elements.ts";
+import { boxesOf, cardsOf, ghostCards, inReadingOrder, insideEach, isSelected, keptEdges, linesOf, MIN_ZOOM, place } from "./elements.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 import { NodeCard } from "./NodeCard.tsx";
 import { onCanvas } from "./onCanvas.ts";
@@ -139,14 +139,20 @@ export function Canvas() {
   const naming = useStore(ui, (state) => state.naming);
   const onlySelectedDrag = useCoarsePointer();
   const listing = useStore(ui, (state) => state.listing);
+  const looking = useStore(ui, (state) => state.looking);
+  // The open node's own card says nothing of what is in it, which is what is on screen.
+  const outsideInside = useMemo(() => insideEach(graph.nodes, view.standIns, layer), [graph.nodes, view, layer]);
   const said = useMemo(() => {
     if (!drawnProposal) return undefined;
     const copied = new Set(drawnProposal.cards.flatMap(({ kind, node }) => (kind === "moved" ? [node.id] : [])));
     return { marks: overlay.marks, copied, inside: overlay.inside };
   }, [overlay, drawnProposal]);
   const cards = useMemo(
-    () => cardsOf(view, { selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, proposed: said }),
-    [view, selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, said],
+    () =>
+      cardsOf(view, {
+        selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, looking, outsideInside, proposed: said,
+      }),
+    [view, selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, looking, outsideInside, said],
   );
   const copies = useMemo(
     () => drawnProposal && ghostCards(drawnProposal.cards, (node) => !graph.nodes.has(node.id), open),
@@ -314,15 +320,24 @@ export function Canvas() {
     select({ ...selection, edges: new Set(within.flatMap(({ edges }) => edges.map(({ id }) => id))) });
   }
 
+  /**
+   * A drag that starts on a card for outside moves nothing, neither it nor the view, which React Flow would pan. A mouse
+   * is kept from it at the press. A finger is not, as two of them zoom from anywhere: only its moves alone are kept.
+   * @returns whether it is on such a card, and not on a dot that a connection is drawn from.
+   */
+  const onOutside = (target: EventTarget) =>
+    (target as Element).closest(".react-flow__node-standIn, .react-flow__node-more") !== null &&
+    (target as Element).closest(".react-flow__handle") === null;
+  const fingerOnOutside = useRef(false);
+
   /** A click on nothing lets everything go, also what React Flow does not know to be selected. */
   function onPaneClick() {
-    ui.setState({ listing: null });
+    ui.setState({ listing: null, looking: null });
     store.getState().select({ nodes: new Set(), edges: new Set() });
   }
 
   /**
-   * A stand-in cannot be selected, so a click on one is a click away from what is. A "more" card has what it stands for
-   * listed.
+   * A node outside cannot be selected, so a click on its card looks at it. A "more" card has what it stands for listed.
    */
   function onNodeClick(event: MouseEvent, node: CardNode) {
     if (node.type === "ghost") {
@@ -332,7 +347,7 @@ export function Canvas() {
       // Not the second click of two, which lands on whatever the first one brought there. With a key held that adds to
       // the selection, the click is for that.
       if (event.detail <= 1 && !event.shiftKey && !event.metaKey && !event.ctrlKey) commands.openNode(node.id);
-    } else if (node.type === "standIn") onPaneClick();
+    } else if (node.type === "standIn") commands.look(node.id);
     else if (isMore(node.id)) commands.list(node.id);
   }
 
@@ -451,10 +466,16 @@ export function Canvas() {
       </>
     ) : (
       <>
-        {"node" in target && (!several || isStandIn(target.node)) && (
+        {/* The open node's own card stands for what is on screen already. */}
+        {"node" in target && (!several || isStandIn(target.node)) && target.node !== layer && (
           <Item keyed="open" icon={SquareArrowOutDownRight} onClick={() => commands.openNode(target.node)}>
             Open
           </Item>
+        )}
+        {"node" in target && isStandIn(target.node) && (
+          <MenuItem icon={Locate} onClick={() => commands.showWhere(target.node)}>
+            Show where it is
+          </MenuItem>
         )}
         {"node" in target && !several && !isStandIn(target.node) && (
           <>
@@ -510,19 +531,22 @@ export function Canvas() {
           aim(event);
         }}
         onTouchStartCapture={(event) => {
+          if (event.touches.length === 1) fingerOnOutside.current = onOutside(event.target);
           gestures.onTouchStartCapture(event);
           aim(event);
         }}
-        onTouchMoveCapture={gestures.onTouchMoveCapture}
+        onTouchMoveCapture={(event) => {
+          gestures.onTouchMoveCapture(event);
+          if (fingerOnOutside.current && event.touches.length === 1) event.stopPropagation();
+        }}
         onTouchEndCapture={gestures.onTouchEndCapture}
         onTouchCancelCapture={gestures.cancel}
         onDoubleClick={onDoubleClick}
         onMouseDownCapture={(event) => {
           if (event.detail === 1) clickedHere.current = true;
-        }}
-        // A second click would select whatever words are nearest.
-        onMouseDown={(event) => {
+          // A second click would select whatever words are nearest.
           if (event.detail > 1 && !(event.target as Element).closest("input")) event.preventDefault();
+          if (onOutside(event.target)) event.stopPropagation();
         }}
         onFocus={onFocus}
         onBlur={onBlur}
@@ -572,11 +596,13 @@ export function Canvas() {
           </ReactFlow>}
         </div>
         {view.nodes.length === 0 && !onlyProposed && !drawnProposal?.cards.length && (
-          <p className="pointer-events-none absolute inset-x-6 top-1/2 -translate-y-1/2 text-center text-sm text-muted-foreground">
+          // Higher on a phone, where the panel lies over the bottom half.
+          <p className="pointer-events-none absolute inset-x-6 top-1/2 -translate-y-1/2 text-center text-sm wrap-anywhere text-muted-foreground max-sm:top-1/5">
+            {open && `Nothing is inside ${nameOf(open)} yet. `}
             <span className="pointer-coarse:hidden">
-              Double-click anywhere, or press <kbd className="rounded-sm border border-border bg-card px-1.5 font-sans">N</kbd>, to add {open ? `a node inside ${nameOf(open)}` : "the first node"}.
+              Double-click anywhere, or press <kbd className="rounded-sm border border-border bg-card px-1.5 font-sans">N</kbd>, to add {open ? "a node" : "the first node"}.
             </span>
-            <span className="hidden pointer-coarse:inline">Tap Add node to {open ? `add one inside ${nameOf(open)}` : "start the model"}.</span>
+            <span className="hidden pointer-coarse:inline">Tap Add node to {open ? "add one" : "start the model"}.</span>
           </p>
         )}
       </div>

@@ -82,3 +82,39 @@ test("one too large even for that opens at a readable size on the card nearest t
   expect((await view(page)).zoom).toBeCloseTo(0.75, 3);
   expect(await off(page, "Shelf 3")).toBeLessThan(2);
 });
+
+const empty = () => {
+  const [bin, lid] = [randomUUID(), randomUUID()];
+  return { bin, operations: [node(bin, "Bin", 0, 0), node(lid, "Lid", 400, 0), edge(lid, bin, "covers")] };
+};
+const details = (page: Page) => page.getByRole("complementary", { name: "Node" });
+
+for (const how of ["O", "its address"]) {
+  test(`a node with nothing inside, opened by ${how}, shows its details and connections`, async ({ page, seed }) => {
+    const { bin, operations } = empty();
+    if (how === "O") {
+      await openRack(page, seed, undefined, operations);
+      await card(page, "Bin").click();
+      await page.keyboard.press("o");
+    } else await openRack(page, seed, bin, operations);
+
+    await expect(details(page).getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Bin");
+    await expect(details(page).getByRole("button", { name: "From Lid, at the top: covers" })).toBeVisible();
+    await expect(page.getByText("Nothing is inside Bin yet.")).toContainText("press N, to add a node");
+    // The keyboard is the canvas's, and on a page just loaded it is nowhere, which the canvas takes for its own.
+    await expect(page.locator(how === "O" ? "[data-canvas]" : "body")).toBeFocused();
+
+    await details(page).getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("complementary")).toHaveCount(0);
+    await page.keyboard.press("n");
+    await expect(card(page, "New node")).toBeVisible();
+  });
+}
+
+test("a node with something inside opens with no panel", async ({ page, seed }) => {
+  const { id, operations } = room([[0, 0]]);
+  await openRack(page, seed, id, operations);
+
+  await expect(card(page, "Shelf 1")).toBeVisible();
+  await expect(page.getByRole("complementary")).toHaveCount(0);
+});

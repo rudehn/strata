@@ -186,9 +186,8 @@ test("a stand-in hides the lines behind it", async ({ page, seed }) => {
   const background = await card(page, "Laptop, outside Server")
     .locator(".strata-card")
     .evaluate((it) => getComputedStyle(it).backgroundColor);
-  const canvas = await page.locator(".react-flow").evaluate((it) => getComputedStyle(it).backgroundColor);
-  expect(background).toBe(canvas);
-  expect(background).not.toBe("rgba(0, 0, 0, 0)");
+  // Filled, and solid: a color with any of the ground showing through would be said with its alpha.
+  expect(background).toMatch(/^rgb\(/);
 });
 
 test("the menu of a stand-in offers Open when several are selected", async ({ page, seed }) => {

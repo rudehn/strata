@@ -23,6 +23,8 @@ export interface CanvasUi {
   drag: { lead: string; from: ReadonlyMap<string, Point> } | null;
   /** What the panel lists that is not selected: what is behind a "more" card, or what the layer does not draw. */
   listing: MoreId | "own" | null;
+  /** The node outside the layer whose card was looked at: the panel shows it, though it is not selected. */
+  looking: string | null;
   /**
    * The connection that was gone to and is one of those of a line, now selected. It is marked in the panel's list for
    * as long as `among` is what is selected, and takes the keyboard if the keyboard led there.
@@ -60,6 +62,7 @@ export const resting = (): CanvasUi => ({
   moving: new Map(),
   drag: null,
   listing: null,
+  looking: null,
   sought: null,
   details: false,
   entering: false,

@@ -81,12 +81,21 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
     /** Whether the card is for what is outside the layer, a "more" card included. */
     const isStandIn = (id: string) => isMore(id) || layerOf(store.getState().graph, id) !== layer;
 
-    /** The stand-in with the keyboard's focus, or else the one node selected: what a letter is about. */
+    /** The node outside the layer that a key is about: the card with the keyboard, or else the one looked at. */
+    function outsideOf(target: Element): string | undefined {
+      const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+      if (focused) return !isMore(focused) && isStandIn(focused) ? focused : undefined;
+      const { nodes, edges } = store.getState().selection;
+      return nodes.size + edges.size === 0 ? (ui.getState().looking ?? undefined) : undefined;
+    }
+
+    /** The node outside that has the keyboard or is looked at, or else the one selected: what a letter is about. */
     function chosen(target: Element): string | undefined {
       const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
       // There is no one node to do anything with there.
       if (focused && isMore(focused)) return undefined;
-      if (focused && isStandIn(focused)) return focused;
+      const outside = outsideOf(target);
+      if (outside) return outside;
       const { nodes } = store.getState().selection;
       return nodes.size === 1 ? [...nodes][0] : undefined;
     }
@@ -101,10 +110,10 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         if (ui.getState().listing !== node) commands.list(node);
         else if (key === "Enter") ui.setState({ entering: true });
       }
-      // A stand-in cannot be selected: Enter goes to where its node is.
+      // A node outside cannot be selected: Enter opens it, and Space looks at it, as a click does.
       else if (node && isStandIn(node)) {
-        if (key !== "Enter") return false;
-        commands.openNode(node);
+        if (key === "Enter") commands.openNode(node);
+        else commands.look(node);
       } else if (node && !selection.nodes.has(node)) select({ nodes: new Set([node]), edges: new Set() });
       else if (edge) commands.enterLine(edge, key === "Enter");
       else if (key === "Enter" && selection.nodes.size === 1) commands.rename([...selection.nodes][0]!);
@@ -145,7 +154,11 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
           return;
         }
         event.preventDefault();
-        if (event.repeat || isCovered() || isTyped(event, target) || onProposed || (focused && isStandIn(focused))) return;
+        if (event.repeat || isCovered() || isTyped(event, target) || onProposed) return;
+        const outside = outsideOf(target);
+        if (outside) return commands.sayOutside(outside);
+        // A "more" card has the keyboard, which is not what is selected.
+        if (focused && isStandIn(focused)) return;
         stop();
         commands.duplicate();
         return;
@@ -170,8 +183,12 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       const asking = key === "?" && !command && !target.closest("[data-key-sink]");
       // In the panel, or where a field was taken away, letters mean nothing: only undo and redo are asked for.
       if (!undoing && !asking && target.closest("[data-no-letters]")) return;
-      // These are about the selection, which is not what has the keyboard when a stand-in does.
+      // These are about the selection, which is not what has the keyboard when a card for outside does.
       const aboutSelection = ["delete", "backspace", "e", "m"].includes(key.toLowerCase()) || key in ARROWS;
+      const outside = outsideOf(target);
+      const removes = key === "m" || key === "M" || (onCanvas && (key === "Delete" || key === "Backspace"));
+      // Its details can be edited, so E goes into them once it is looked at.
+      const editsLooked = key.toLowerCase() === "e" && outside !== undefined && outside === ui.getState().looking;
       let done = true;
 
       if (undoing) {
@@ -180,7 +197,9 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       } else if (asking) ui.setState({ showingKeys: true });
       else if (command && !event.altKey && key.toLowerCase() === "a") commands.selectAll();
       else if (command || event.altKey) return;
-      else if (aboutSelection && (onProposed || (focused && isStandIn(focused)))) done = true;
+      else if (removes && outside && !onProposed) {
+        if (!event.repeat) commands.sayOutside(outside);
+      } else if (aboutSelection && !editsLooked && (onProposed || outside || (focused && isStandIn(focused)))) done = true;
       else if (event.shiftKey && event.code === "Digit1") commands.fit();
       else if (key.toLowerCase() === "n" && !event.repeat) commands.addAtCentre();
       else if (key.toLowerCase() === "a" && !event.repeat) done = commands.ask();
@@ -195,7 +214,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       else if (onCanvas && (key === "Delete" || key === "Backspace")) commands.deleteSelected();
       else if (key === "Escape" && ui.getState().drag) ui.setState({ drag: null, moving: new Map() });
       else if (key === "Escape") {
-        ui.setState({ details: false, listing: null });
+        ui.setState({ details: false, listing: null, looking: null });
         store.getState().select({ nodes: new Set(), edges: new Set() });
       }
       else if (onCanvas && ARROWS[key]) done = nudge(ARROWS[key], event.shiftKey ? BIG_STEP : STEP);

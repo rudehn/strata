@@ -178,6 +178,8 @@ export function useCommands() {
     function inPanel(): ReadonlySet<string> {
       const { nodes, edges } = store.getState().selection;
       const about = new Set([...nodes, ...edges]);
+      const { looking } = ui.getState();
+      if (about.size === 0 && looking !== null) about.add(looking);
       const open = here();
       if (about.size === 0 && open !== null && ui.getState().details) about.add(open);
       return about;
@@ -328,7 +330,43 @@ export function useCommands() {
       if (ui.getState().drag) return;
       leave();
       store.getState().select({ nodes: new Set(), edges: new Set() });
-      ui.setState({ listing: what, details: false, tab: "details" });
+      ui.setState({ listing: what, looking: null, details: false, tab: "details" });
+    }
+
+    /** Has the panel show a node outside the layer, which cannot be selected. */
+    function look(id: string): void {
+      if (ui.getState().drag) return;
+      leave();
+      store.getState().select({ nodes: new Set(), edges: new Set() });
+      ui.setState({ looking: id, listing: null, details: false });
+    }
+
+    /** Goes to the layer that holds a node, with it selected. */
+    function showWhere(id: string): void {
+      const { graph } = store.getState();
+      if (!graph.nodes.has(id)) return gone();
+      goTo(layerOf(graph, id), { node: id });
+    }
+
+    // One such message at a time, however often the key is pressed.
+    let outside: { close: () => void } | undefined;
+
+    /** Says why a key did nothing to a node that is outside the layer, and offers to go where it can be done. */
+    function sayOutside(id: string): void {
+      const node = store.getState().graph.nodes.get(id);
+      if (!node) return;
+      outside?.close();
+      const said = toast.show({
+        title: `${nameOf(node)} is outside this layer`,
+        action: {
+          label: "Show where it is",
+          onClick: () => {
+            said.close();
+            showWhere(id);
+          },
+        },
+      });
+      outside = said;
     }
 
     /** Goes to a node or a connection that only the proposal has, and brings it into view. */
@@ -401,14 +439,11 @@ export function useCommands() {
       return true;
     }
 
-    /** Opens a node of this layer. A stand-in opens where its node is, with it selected. */
+    /** Opens a node's own inside, wherever the node is. */
     function openNode(id: string): void {
       // What stands for several cannot be opened.
       if (isMore(id)) return list(id);
-      const { graph } = store.getState();
-      const at = layerOf(graph, id);
-      if (at === here()) goTo(id);
-      else goTo(at, { node: id });
+      goTo(id);
     }
 
     /** Goes into the panel to name a connection, which has no field of its own on the canvas. */
@@ -442,8 +477,11 @@ export function useCommands() {
       leave,
       goTo,
       openNode,
-      /** Selects a node, in the layer it is in. */
-      showNode: (id: string) => goTo(layerOf(store.getState().graph, id), { node: id }),
+      showWhere,
+      /** As showWhere, for the rows of the lists. */
+      showNode: showWhere,
+      look,
+      sayOutside,
       showEdge,
       /** Goes to a node or a connection that a link names. */
       goToThing: (kind: "node" | "connection", id: string) => {
@@ -552,7 +590,8 @@ export function useCommands() {
         if (onlyProposed() && store.getState().selection.nodes.size === 0) return;
         settle();
         const { nodes, edges } = store.getState().selection;
-        ui.setState({ entering: true, listing: null, tab: "details", ...(nodes.size + edges.size === 0 && { details: true }) });
+        const nothing = nodes.size + edges.size === 0 && ui.getState().looking === null;
+        ui.setState({ entering: true, listing: null, tab: "details", ...(nothing && { details: true }) });
       },
       undo,
       redo: () => reverse("redo"),
