@@ -272,6 +272,8 @@ export function Canvas() {
   const gestures = useTouchGestures(commands.openTarget);
   const drag = useDrag(commands);
   const [target, setTarget] = useState<Target>({ at: { x: 0, y: 0 } });
+  // The same, to be had at once: a menu opened by the keyboard is said to be open before the canvas is drawn again.
+  const aimed = useRef(target);
 
   const onNodesChange = useCallback(
     (changes: NodeChangeset<CardNode>) => {
@@ -438,14 +440,19 @@ export function Canvas() {
       element.closest<HTMLElement>(".react-flow__edge")?.dataset.id ??
       element.closest<HTMLElement>("[data-edge]")?.dataset.edge;
     const point = "touches" in event ? event.touches[0] : event;
-    if (node) setTarget({ node });
-    else if (edge) setTarget({ edge });
-    else if (point) setTarget({ at: flow.screenToFlowPosition({ x: point.clientX, y: point.clientY }, { snapToGrid: false }) });
+    let next: Target;
+    if (node) next = { node };
+    else if (edge) next = { edge };
+    else if (point) next = { at: flow.screenToFlowPosition({ x: point.clientX, y: point.clientY }, { snapToGrid: false }) };
+    else return;
+    aimed.current = next;
+    setTarget(next);
   }
 
   /** A menu opened on something that is not selected is about that alone. */
   function onMenu(open: boolean) {
     const { selection, select } = store.getState();
+    const target = aimed.current;
     if (!open) return;
     if ("node" in target && !selection.nodes.has(target.node) && !isStandIn(target.node)) {
       select({ nodes: new Set([target.node]), edges: new Set() });

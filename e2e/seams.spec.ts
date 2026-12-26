@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { card, edge, ID, node, openRack, RACK } from "./rack.ts";
+import { card, connection, edge, ID, node, openRack, RACK } from "./rack.ts";
 
 const panel = (page: Page) => page.getByRole("complementary");
 const body = (page: Page) => page.locator('[data-slot="side-panel-body"]');
@@ -48,6 +48,32 @@ for (const [what, name] of [
     await expect(page.locator(".react-flow__node-more.selected")).toHaveCount(1);
   });
 }
+
+test("Back after Go to in the menu of a line gives the layer with the line selected", async ({ page, seed }) => {
+  const model = await openRack(page, seed, ID.server);
+  const line = connection(page, "Laptop to Web app: browses");
+  await line.focus();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Go to Laptop" }).click();
+  await expect(page).toHaveURL(at(model));
+  await expect(nameField(page)).toHaveValue("Laptop");
+
+  await page.goBack();
+
+  await expect(page).toHaveURL(at(model, ID.server));
+  await expect(line).toHaveClass(/selected/);
+  await expect(nameField(page)).toHaveValue("browses");
+});
+
+test("Delete in the menu of a line that the keyboard opened deletes it", async ({ page, seed }) => {
+  const model = await openRack(page, seed, ID.server);
+  await connection(page, "Laptop to Web app: browses").focus();
+  await page.keyboard.press("Shift+F10");
+
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+
+  await expect.poll(async () => (await seed.read(model)).edges.length).toBe(4);
+});
 
 for (const looked of [false, true]) {
   test(`a connection is dragged between two outside cards at their round ends${looked ? ", one looked at" : ""}`, async ({ page, seed }) => {
