@@ -26,7 +26,7 @@ import type { Parsed } from "./useDraft.ts";
 import { ChatTab } from "./ChatTab.tsx";
 import { Connections, count, End, FromInside, Heading, More, Own, Selected } from "./ConnectionLists.tsx";
 import { useKeyboardRoom } from "./useKeyboardRoom.ts";
-import { reveal, revealBoth, usePanelOpen } from "./usePanelPlacement.ts";
+import { reveal, revealBoth, revealLine, usePanelOpen } from "./usePanelPlacement.ts";
 
 type Subject =
   | { kind: "node" | "edge"; id: string }
@@ -474,6 +474,20 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
     const frame = requestAnimationFrame(() => reveal(flow, shownCard));
     return () => cancelAnimationFrame(frame);
   }, [open, shownCard, ui, flow]);
+
+  // A line that was picked, on its own.
+  const picked = selection.nodes.size === 0 ? selection.edges : undefined;
+  useLayoutEffect(() => {
+    // Not on coming back to a step, nor for a connection just made, which is seen to above.
+    if (!open || !picked?.size || ui.getState().asLeft || ui.getState().made !== null) return;
+    // Once the canvas has taken its new size.
+    const frame = requestAnimationFrame(() => {
+      const { lines } = viewOf(store.getState().graph, layer, types);
+      const found = lines.filter(({ edges }) => edges.some((edge) => picked.has(edge.id)));
+      if (found.length === 1) revealLine(flow, found[0]!.id);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, picked, store, ui, layer, types, flow]);
 
   // Once the panel is put away, what it showed starts from the top again.
   const about = subject ? (id ?? subject.kind) : undefined;

@@ -173,3 +173,19 @@ export function reveal(flow: ReactFlowInstance, id: string, anywhere = false): v
   const view = flow.getViewport();
   void flow.setViewport({ x: view.x + dx, y: view.y + dy, zoom: view.zoom });
 }
+
+/**
+ * Moves the view up, just enough to bring a line out from under the panel where that lies over the canvas, as on a
+ * phone. Not the two cards it joins, which are often further apart than a phone is wide.
+ */
+export function revealLine(flow: ReactFlowInstance, id: string): void {
+  // All of the line: what is drawn of it is left out where it passes under cards.
+  const line = document.querySelector(`.react-flow__edge[data-id="${id}"] .react-flow__edge-interaction`)?.getBoundingClientRect();
+  const sight = inSight();
+  if (!line || !sight || sight.bottom >= sight.box.bottom) return;
+  // Never pushing its top out of sight to bring its bottom in.
+  const dy = Math.min(0, Math.max(sight.bottom - MARGIN - line.bottom, sight.top + MARGIN - line.top));
+  if (dy === 0) return;
+  const view = flow.getViewport();
+  void flow.setViewport({ ...view, y: view.y + dy });
+}

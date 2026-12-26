@@ -405,6 +405,42 @@ test.describe("the panel of a line", () => {
     expect(end!.y + end!.height).toBeLessThanOrEqual(said!.y);
   });
 
+  for (const where of ["under where the panel comes to lie", "clear of it"] as const) {
+    test(`of a line tapped on a phone, ${where}, leaves the line in sight`, async ({ browser, stack, seed }) => {
+      const context = await browser.newContext({ baseURL: stack.url, hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+      const page = await context.newPage();
+      const [high, middle, low] = [randomUUID(), randomUUID(), randomUUID()];
+      await openRack(page, seed, undefined, [
+        node(high, "High", 0, 0),
+        node(middle, "Middle", 0, 160),
+        node(low, "Low", 0, 440),
+        edge(high, middle, "upper"),
+        edge(middle, low, "lower"),
+      ]);
+      const line = where === "clear of it" ? connection(page, "High to Middle: upper") : connection(page, "Middle to Low: lower");
+      const at = await pointOn(line);
+      const view = () => page.locator(".react-flow__viewport").evaluate((it) => new DOMMatrix((it as HTMLElement).style.transform));
+      const left = await view();
+
+      await page.touchscreen.tap(at.x, at.y);
+      await expect(panel(page)).toHaveAccessibleName(where === "clear of it" ? "High to Middle" : "Middle to Low");
+      await atRest(page);
+
+      const top = (await page.locator('[data-slot="side-panel"]').boundingBox())!.y;
+      const drawn = (await line.locator(".react-flow__edge-path").boundingBox())!;
+      expect(drawn.y + drawn.height).toBeLessThanOrEqual(top);
+      const now = await view();
+      // Only up, and only as far as it takes.
+      expect([now.a, now.e]).toEqual([left.a, left.e]);
+      if (where === "clear of it") expect(now.f).toBe(left.f);
+      else {
+        expect(now.f).toBeLessThan(left.f);
+        expect(top - (drawn.y + drawn.height)).toBeLessThan(24);
+      }
+      await context.close();
+    });
+  }
+
   for (const colorScheme of ["light", "dark"] as const) {
     test(`has its ends in view on a phone, and buttons big enough for a finger, ${colorScheme}`, async ({ browser, stack, seed }) => {
       const context = await browser.newContext({ baseURL: stack.url, colorScheme, hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });

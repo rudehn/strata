@@ -86,5 +86,6 @@ Where this design differs from `2026-12-22-layers-design.md` or `2026-12-23-clea
 ## The rest of the canvas
 
 - Making a connection moves the view only as far as is needed for both ends to be clear of the panel, and not at all if they are. It never zooms in, and zooms out only if both do not fit.
+- A line picked on a phone that the panel would hide moves the view up, just enough to bring the line clear of it. It does not move sideways or zoom, and not at all where the line is clear already, or on coming back to a step.
 - The "…" in the breadcrumbs opens a menu of all the levels left out, from the top down.
 - "N inside" is not shown at the zoom where it cannot be pressed.
