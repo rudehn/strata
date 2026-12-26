@@ -47,6 +47,8 @@ const WAYS = [
 
 for (const { way, grab, two, by } of WAYS) {
   test(`two cards dragged far ${way} go by one shift`, async ({ page, seed }) => {
+    // Seconds alone; on a busy Linux machine the large layer has taken up to 50s of it.
+    test.slow();
     const id = await open(page, seed);
     await card(page, `Card ${two[0]}`).click();
     await card(page, `Card ${two[1]}`).click({ modifiers: ["Shift"] });
@@ -58,6 +60,8 @@ for (const { way, grab, two, by } of WAYS) {
   });
 
   test(`all cards dragged far ${way} go by one shift`, async ({ page, seed }) => {
+    // Seconds alone; on a busy Linux machine the large layer has taken up to 50s of it.
+    test.slow();
     const id = await open(page, seed);
     await page.keyboard.press("ControlOrMeta+a");
     const before = await placed(seed, id);

@@ -56,6 +56,8 @@ for (const all of [false, true]) {
   for (const off of [false, true]) {
     const what = `${all ? "all cards" : "a card"} dragged by a finger ${off ? "off the canvas and back" : "far"}`;
     test(`${what} ${all ? "go" : "goes"} by one shift, as in a small layer`, async ({ page, seed }) => {
+      // Two large layers are made, opened and worked on: about 15s alone, and up to 55s on a busy Linux machine.
+      test.slow();
       await page.clock.install();
 
       const small = await dragged(page, seed, SMALL, { all, off });
