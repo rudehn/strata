@@ -24,7 +24,7 @@ export const reportLoss = (modelId: string, name: string, message: string) =>
 export const dismissLosses = (modelId: string) => losses.setState({ [modelId]: undefined });
 
 // The refusal on screen, of which there is one at most.
-let refusal: { close: () => void } | undefined;
+let refusal: { close: () => void; offers: boolean } | undefined;
 
 /** The next thing asked for makes the last refusal old news. */
 export function closeRefusal(): void {
@@ -32,13 +32,19 @@ export function closeRefusal(): void {
   refusal = undefined;
 }
 
-/** Says why what was just asked for was not done. */
+/** Takes back a refusal that offers to do something, as what it would do is no longer on screen. */
+export function closeOffer(): void {
+  if (refusal?.offers) closeRefusal();
+}
+
+/** Says why what was just asked for was not done, and may offer a way to it. */
 export function useRefuse() {
   const toast = useToast();
   return useCallback(
-    (title: string, description?: string) => {
+    (title: string, description?: string, action?: { label: string; onClick: () => void }) => {
       closeRefusal();
-      refusal = toast.show({ title, description, variant: "destructive" });
+      const shown = toast.show({ title, description, action, variant: "destructive" });
+      refusal = { close: () => shown.close(), offers: action !== undefined };
     },
     [toast],
   );

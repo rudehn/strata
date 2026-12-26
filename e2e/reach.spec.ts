@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
+import { finger } from "./finger.ts";
 import { expect, expectAccessible, test, zoomToFit } from "./fixtures.ts";
 import { card, connection, deep, edge, ID, node, openRack } from "./rack.ts";
 
@@ -101,6 +102,82 @@ test.describe("making a connection", () => {
     const rack = await box(card(page, "Rack"));
     expect(rack.y + rack.height).toBeCloseTo(canvas.y + canvas.height - 16, 0);
   });
+
+  test("zooming out for one side does not centre the other", async ({ page, seed }) => {
+    await openRack(page, seed, undefined, two(0, 900));
+    await zoomToFit(page);
+    // Back to full size, with only the Router in sight.
+    await page.setViewportSize({ width: 1280, height: 500 });
+    const before = { view: scaleOf(await view(page)), router: await middle(card(page, "Router")) };
+
+    await card(page, "Router").click();
+    await settled(page);
+    await page.keyboard.press("c");
+    await page.getByRole("option", { name: "Backup" }).click();
+    await expect(panel(page)).toHaveAccessibleName("Router to Backup");
+    await settled(page);
+
+    const k = scaleOf(await view(page)) / before.view;
+    expect(k).toBeLessThan(1);
+    const canvas = await box(page.locator("[data-canvas]"));
+    const centre = canvas.x + canvas.width / 2;
+    expect((await middle(card(page, "Router"))).x).toBeCloseTo(centre + (before.router.x - centre) * k, 0);
+  });
+
+  test("does not zoom out for two that only just fit", async ({ page, seed }) => {
+    await openRack(page, seed, undefined, two(0, 400));
+    const [router, backup] = [await box(card(page, "Router")), await box(card(page, "Backup"))];
+    const tall = backup.y + backup.height - router.y;
+    const canvas = await box(page.locator("[data-canvas]"));
+    // A window in which the two leave less than the usual margin above and below.
+    await page.setViewportSize({ width: 1280, height: Math.round(720 - canvas.height + tall + 20) });
+    await expect(card(page, "Backup")).not.toBeInViewport({ ratio: 0.99 });
+    const before = scaleOf(await view(page));
+
+    await card(page, "Router").click();
+    await settled(page);
+    await page.keyboard.press("c");
+    await page.getByRole("option", { name: "Backup" }).click();
+    await expect(panel(page)).toHaveAccessibleName("Router to Backup");
+    await settled(page);
+
+    expect(scaleOf(await view(page))).toBe(before);
+    await expect(card(page, "Router")).toBeInViewport({ ratio: 1 });
+    await expect(card(page, "Backup")).toBeInViewport({ ratio: 1 });
+  });
+
+  test("does not zoom a view from far out in", async ({ page, seed }) => {
+    await openRack(page, seed, undefined, two(0, 240));
+    await page.locator(".react-flow__pane").hover({ position: { x: 640, y: 300 } });
+    await page.mouse.wheel(0, 400);
+    await expect.poll(async () => scaleOf(await view(page))).toBeLessThan(0.8);
+    const before = await view(page);
+
+    await draw(page, card(page, "Router"), "bottom", card(page, "Backup"));
+    await settled(page);
+
+    expect(await view(page)).toBe(before);
+  });
+});
+
+test.describe("making a connection on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("moves the view up only as far as brings the end under the sheet clear", async ({ page, seed }) => {
+    await openRack(page, seed, undefined, two(0, 200));
+    const [router, backup] = [await box(card(page, "Router")), await box(card(page, "Backup"))];
+    const before = scaleOf(await view(page));
+
+    await draw(page, card(page, "Router"), "bottom", card(page, "Backup"));
+    await settled(page);
+
+    const sheet = await box(panel(page));
+    const [from, to] = [await box(card(page, "Router")), await box(card(page, "Backup"))];
+    expect(backup.y + backup.height).toBeGreaterThan(sheet.y);
+    expect(to.y + to.height).toBeCloseTo(sheet.y - 16, 0);
+    expect([from.x, to.x]).toEqual([router.x, backup.x]);
+    expect(scaleOf(await view(page))).toBe(before);
+  });
 });
 
 const [TRAY, SINK] = [randomUUID(), randomUUID()];
@@ -134,15 +211,87 @@ test.describe("a connection dragged", () => {
     await expect(connection(page, "Laptop to Backup")).toHaveClass(/selected/);
   });
 
-  test("onto the card for the rest says why not, and changes nothing", async ({ page, seed }) => {
-    const model = await openRack(page, seed, TRAY, FED);
+  const refusal = (page: Page) => page.getByText("That card stands for several nodes.", { exact: true });
+  const connectTo = (page: Page) => page.locator("[data-toast]").getByRole("button", { name: "Connect to…" });
+  const picker = (page: Page) => page.getByRole("dialog", { name: "Connect to…" });
+
+  /** Drags from the Sink, which is not selected, onto the card for the rest. */
+  async function refuse(page: Page): Promise<void> {
     await zoomToFit(page);
-
     await draw(page, card(page, "Sink"), "bottom", card(page, "2 more, outside Tray"));
+    await expect(refusal(page)).toBeVisible();
+    await expect(card(page, "Sink")).not.toHaveClass(/selected/);
+  }
 
-    await expect(page.getByText("That card stands for several nodes. Press C to find one by name.")).toBeVisible();
+  test("onto the card for the rest says why not, and offers to connect by name", async ({ page, seed }) => {
+    const model = await openRack(page, seed, TRAY, FED);
+    await refuse(page);
     await expectAccessible(page);
     expect((await seed.read(model)).revision).toBe(1);
+
+    await connectTo(page).click();
+
+    await expect(picker(page)).toContainText("A connection from Sink.");
+    await expect(picker(page).getByRole("combobox")).toBeFocused();
+    await expect(refusal(page)).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(card(page, "Sink")).toBeFocused();
+  });
+
+  test("onto the card for the rest offers it to the keyboard too", async ({ page, seed }) => {
+    await openRack(page, seed, TRAY, FED);
+    await refuse(page);
+
+    await page.keyboard.press("F6");
+    for (let presses = 0; presses < 4 && !(await connectTo(page).evaluate((el) => el === document.activeElement)); presses++) {
+      await page.keyboard.press("Tab");
+    }
+    await page.keyboard.press("Enter");
+
+    await expect(picker(page).getByRole("combobox")).toBeFocused();
+  });
+
+  test("leaves C to the card that has the keyboard, with nothing selected", async ({ page, seed }) => {
+    await openRack(page, seed, TRAY, FED);
+    await refuse(page);
+    await expect(card(page, "Sink")).toBeFocused();
+
+    await page.keyboard.press("c");
+
+    await expect(picker(page)).toContainText("A connection from Sink.");
+  });
+
+  test("offers nothing once the model has been left", async ({ page, seed }) => {
+    await openRack(page, seed, TRAY, FED);
+    await refuse(page);
+
+    await page.getByRole("link", { name: "Strata" }).click();
+
+    await expect(connectTo(page)).toBeHidden();
+  });
+});
+
+test.describe("a connection dragged by finger", () => {
+  test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } });
+
+  test("onto the card for the rest offers to connect by name", async ({ page, seed }) => {
+    await openRack(page, seed, TRAY, FED);
+    await zoomToFit(page);
+    const hand = await finger(page);
+    // A finger draws only from a selected card: the others show no dots to it.
+    await hand.tap(await middle(card(page, "Sink")));
+    await expect(card(page, "Sink")).toHaveClass(/selected/);
+    await zoomToFit(page);
+    const from = await middle(card(page, "Sink").locator('[data-handleid="bottom"]'));
+    const to = await middle(card(page, "2 more, outside Tray"));
+
+    await hand.down(from);
+    await hand.move(from, to);
+    await hand.up();
+    await expect(page.getByText("That card stands for several nodes.", { exact: true })).toBeVisible();
+    await hand.tap(await middle(page.locator("[data-toast]").getByRole("button", { name: "Connect to…" })));
+
+    await expect(page.getByRole("dialog", { name: "Connect to…" })).toContainText("A connection from Sink.");
   });
 });
 
@@ -179,6 +328,22 @@ test.describe("the levels left out of the breadcrumbs", () => {
     await expect(page).toHaveURL(layer(model, ids[1]));
     await expect(card(page, `${names[2]}, 1 inside`)).toHaveClass(/selected/);
     await expect.poll(async () => (await seed.read(model)).nodes.find((each) => each.id === ids[4])!.description).toBe("Half");
+  });
+});
+
+test.describe("the menu of levels on a touch screen", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 1024, height: 768 } });
+
+  test("has a target for a finger, without moving the breadcrumbs apart", async ({ page, seed }) => {
+    const { ids, operations } = deep();
+    await openRack(page, seed, ids[4], operations);
+    const more = crumbs(page).getByRole("button", { name: "2 more levels" });
+    const { x, y } = await middle(more);
+    const hit = (dx: number, dy: number) =>
+      more.evaluate((button, at) => button.contains(document.elementFromPoint(at.x, at.y)), { x: x + dx, y: y + dy });
+
+    for (const [dx, dy] of [[-21, 0], [21, 0], [0, -21], [0, 21]] as const) expect(await hit(dx, dy)).toBe(true);
+    expect((await box(more)).width).toBe(24);
   });
 });
 

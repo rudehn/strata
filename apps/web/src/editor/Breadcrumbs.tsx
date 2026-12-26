@@ -65,7 +65,12 @@ export function Breadcrumbs({ commands }: { commands: Commands }) {
                       type="button"
                       aria-label={`${between.length} more ${between.length === 1 ? "level" : "levels"}`}
                       title="More levels"
-                      className={cn(LINK, "min-w-6 cursor-pointer px-1 text-center")}
+                      // A finger has 44 px to press, over the space around: a mouse finds nothing moved.
+                      className={cn(
+                        LINK,
+                        "min-w-6 cursor-pointer px-1 text-center",
+                        "pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2.5 pointer-coarse:after:-inset-y-3",
+                      )}
                     >
                       {name}
                     </button>

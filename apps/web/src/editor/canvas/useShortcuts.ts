@@ -81,13 +81,15 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
     /** Whether the card is for what is outside the layer, a "more" card included. */
     const isStandIn = (id: string) => isMore(id) || layerOf(store.getState().graph, id) !== layer;
 
-    /** The stand-in with the keyboard's focus, or else the one node selected: what a letter is about. */
+    /** The stand-in with the keyboard's focus, or else the one node selected or focused: what a letter is about. */
     function chosen(target: Element): string | undefined {
       const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
       // There is no one node to do anything with there.
       if (focused && isMore(focused)) return undefined;
       if (focused && isStandIn(focused)) return focused;
       const { nodes } = store.getState().selection;
+      // With nothing selected, as after a drag from a card's dot, it is the card with the ring round it.
+      if (nodes.size === 0) return focused;
       return nodes.size === 1 ? [...nodes][0] : undefined;
     }
 

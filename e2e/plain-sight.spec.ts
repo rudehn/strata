@@ -231,9 +231,17 @@ test.describe("a connection just made", () => {
     await expect(panel(page).getByRole("heading", { name: "Router to Backup" })).toBeVisible();
     await expect(nameField(page)).toBeFocused();
     await expect(page.locator(".react-flow__edge.selected")).toHaveCount(1);
-    // The panel has taken its room: both ends are still in sight.
-    await expect(card(page, "Backup")).toBeInViewport({ ratio: 1 });
-    await expect(card(page, "Router")).toBeInViewport({ ratio: 1 });
+    // The panel has taken its room: both ends are still in sight, on what is left of the canvas. Measured, as a whole
+    // card is not always reported as wholly in the window at a zoom that is not round.
+    const canvas = (await page.locator("[data-canvas]").boundingBox())!;
+    for (const end of ["Backup", "Router"]) {
+      await expect
+        .poll(async () => {
+          const { x, y, width, height } = (await card(page, end).boundingBox())!;
+          return x >= canvas.x && y >= canvas.y && x + width <= canvas.x + canvas.width && y + height <= canvas.y + canvas.height;
+        })
+        .toBe(true);
+    }
   });
 
   test("of a type that is hidden, has that type shown", async ({ page, seed }) => {

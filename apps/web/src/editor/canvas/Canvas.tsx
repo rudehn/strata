@@ -357,7 +357,9 @@ export function Canvas() {
     // Let go on the dot it started from, the drag was taken back.
     const back = to === from && under.some((element) => element.getAttribute("data-handleid") === state.fromHandle?.id);
     if (!to || back) return;
-    if (isMore(to)) return refused("That card stands for several nodes. Press C to find one by name.");
+    // The way on from here by mouse, keyboard and finger alike.
+    const byName = { label: "Connect to…", onClick: () => commands.startConnecting(from) };
+    if (isMore(to)) return refused("That card stands for several nodes.", undefined, byName);
     commands.connect(from, to);
   }
 

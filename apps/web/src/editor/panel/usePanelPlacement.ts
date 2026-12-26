@@ -90,17 +90,24 @@ function inSight(): { box: DOMRect; top: number; bottom: number } | undefined {
   return { box, top: box.top + coveredTop(), bottom };
 }
 
-/** Shows all of these nodes, if any is out of sight: centred, and no closer than the view already is. */
-export function revealAll(flow: ReactFlowInstance, ids: readonly string[]): void {
+/** Where these nodes are on the canvas and on the screen, and whether all of them can be seen. */
+function sighted(flow: ReactFlowInstance, ids: readonly string[]) {
   const sight = inSight();
-  if (!sight) return;
-  const { box, top, bottom } = sight;
   const nodes = ids.flatMap((id) => cardOf(id) ?? []);
-  if (nodes.length === 0) return;
+  if (!sight || nodes.length === 0) return undefined;
+  const { box, top, bottom } = sight;
   const bounds = getNodesBounds(nodes);
   const from = flow.flowToScreenPosition(bounds);
   const to = flow.flowToScreenPosition({ x: bounds.x + bounds.width, y: bounds.y + bounds.height });
-  if (from.x >= box.left && to.x <= box.right && from.y >= top && to.y <= bottom) return;
+  const seen = from.x >= box.left && to.x <= box.right && from.y >= top && to.y <= bottom;
+  return { ...sight, bounds, from, to, seen };
+}
+
+/** Shows all of these nodes, if any is out of sight: centred, and no closer than the view already is. */
+export function revealAll(flow: ReactFlowInstance, ids: readonly string[]): void {
+  const found = sighted(flow, ids);
+  if (!found || found.seen) return;
+  const { box, top, bottom, bounds } = found;
   const { zoom } = flow.getViewport();
   const view = getViewportForBounds(bounds, box.width, bottom - top, MIN_ZOOM, zoom, "10%");
   void flow.setViewport({ ...view, y: view.y + top - box.top });
@@ -111,28 +118,34 @@ export function revealAll(flow: ReactFlowInstance, ids: readonly string[]): void
  * they are in it. It never zooms in, and zooms out only where the two do not fit.
  */
 export function revealBoth(flow: ReactFlowInstance, ids: readonly string[]): void {
-  const sight = inSight();
-  const nodes = ids.flatMap((id) => cardOf(id) ?? []);
-  if (!sight || nodes.length === 0) return;
-  const { box, top, bottom } = sight;
-  const bounds = getNodesBounds(nodes);
-  const from = flow.flowToScreenPosition(bounds);
-  const to = flow.flowToScreenPosition({ x: bounds.x + bounds.width, y: bounds.y + bounds.height });
+  const found = sighted(flow, ids);
+  if (!found || found.seen) return;
+  const { box, top, bottom, bounds, from, to } = found;
   const view = flow.getViewport();
-  if (to.x - from.x > box.width - 2 * MARGIN || to.y - from.y > bottom - top - 2 * MARGIN) {
-    if (from.x >= box.left && to.x <= box.right && from.y >= top && to.y <= bottom) return;
-    const fitted = getViewportForBounds(bounds, box.width, bottom - top, MIN_ZOOM, view.zoom, `${MARGIN}px`);
-    void flow.setViewport({ ...fitted, y: fitted.y + top - box.top });
-    return;
+  const [width, height] = [box.width, bottom - top];
+  const zoomed = to.x - from.x > width || to.y - from.y > height;
+  const fits = Math.min((width - 2 * MARGIN) / bounds.width, (height - 2 * MARGIN) / bounds.height);
+  const zoom = zoomed ? Math.max(MIN_ZOOM, Math.min(view.zoom, fits)) : view.zoom;
+  const scale = zoom / view.zoom;
+  /**
+   * Along one side, how far the view moves. Zoomed out, it is about the middle of what can be seen, and the two are
+   * then kept a margin from the edges; otherwise only what is out of sight is brought in.
+   */
+  function shift(start: number, end: number, min: number, max: number, origin: number, at: number): number {
+    const middle = (min + max) / 2;
+    const [near, far] = [middle + (start - middle) * scale, middle + (end - middle) * scale];
+    const zoomedTo = middle - origin + (at - (middle - origin)) * scale;
+    const room = max - min - (far - near);
+    // Too far apart for the smallest zoom there is: centred between them.
+    if (room < 0) return zoomedTo + middle - (near + far) / 2;
+    const margin = Math.min(MARGIN, room / 2);
+    const clear = zoomed ? margin : 0;
+    if (far > max - clear) return zoomedTo + max - margin - far;
+    return near < min + clear ? zoomedTo + min + margin - near : zoomedTo;
   }
-  /** How far to move along one side: nothing where both ends are in sight along it. */
-  const shift = (start: number, end: number, min: number, max: number) => {
-    if (end > max) return max - MARGIN - end;
-    return start < min ? min + MARGIN - start : 0;
-  };
-  const dx = shift(from.x, to.x, box.left, box.right);
-  const dy = shift(from.y, to.y, top, bottom);
-  if (dx !== 0 || dy !== 0) void flow.setViewport({ x: view.x + dx, y: view.y + dy, zoom: view.zoom });
+  const x = shift(from.x, to.x, box.left, box.right, box.left, view.x);
+  const y = shift(from.y, to.y, top, bottom, box.top, view.y);
+  void flow.setViewport({ x, y, zoom });
 }
 
 /**

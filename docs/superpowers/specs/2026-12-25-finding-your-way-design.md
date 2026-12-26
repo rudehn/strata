@@ -53,7 +53,7 @@ Where this design differs from `2026-12-22-layers-design.md` or `2026-12-23-clea
 - A drag that starts on an outside or "N more" card moves nothing, neither the card nor the view. Two fingers still zoom and pan from anywhere.
 - The pointer over them is a hand.
 - A connection dragged from one outside card to another is made, as with the C key, and offers "Go there" as that does.
-- Let go on an "N more" card, it says that it stands for several nodes, and that C finds one by name.
+- Let go on an "N more" card, it says that it stands for several nodes, with a button "Connect to…" that opens the picker for the card the drag started from, by mouse, keyboard and finger alike.
 
 ## Opening something empty
 
