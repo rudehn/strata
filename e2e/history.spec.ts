@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { card, edge, ID, node, openRack, RACK } from "./rack.ts";
+import { card, combined, edge, ID, node, openRack, RACK } from "./rack.ts";
 
 const panel = (page: Page) => page.getByRole("complementary");
 const body = (page: Page) => page.locator('[data-slot="side-panel-body"]');
@@ -152,9 +152,11 @@ test("three quick Backs come to the third step back as it was left", async ({ pa
   await find(page, "Database");
   await title(page, "Database");
 
-  await page.goBack();
-  await page.goBack();
-  await page.goBack();
+  await page.evaluate(() => {
+    history.back();
+    history.back();
+    history.back();
+  });
 
   await expect(page).toHaveURL(at(model));
   await title(page, "Router");
@@ -337,4 +339,167 @@ test("a row of a list that stays in the layer is a step, and Back gives the list
   await expect(list).toBeVisible();
   await page.goForward();
   await expect(marked).toBeVisible();
+});
+
+/** Two nodes that nothing connects, which a key deletes without asking. */
+async function lamps(page: Page, seed: Parameters<typeof openRack>[1]) {
+  const [lamp, fan] = [randomUUID(), randomUUID()];
+  const model = await openRack(page, seed, undefined, [node(lamp, "Lamp", 0, 0), node(fan, "Fan", 0, 240)]);
+  await card(page, "Lamp").click();
+  await title(page, "Lamp");
+  await find(page, "Fan");
+  await title(page, "Fan");
+  return { model, lamp };
+}
+
+test("what is typed in the chat stays typing when Back selects a node", async ({ page, seed }) => {
+  const { model, lamp } = await lamps(page, seed);
+  await panel(page).getByRole("tab", { name: "Chat" }).click();
+  const message = panel(page).getByRole("textbox", { name: "Message" });
+  await message.pressSequentially("What is thiss");
+
+  await page.goBack();
+  await expect(card(page, "Lamp")).toHaveClass(/selected/);
+  await page.keyboard.press("Backspace");
+
+  await expect(message).toHaveValue("What is this");
+  await expect(card(page, "Lamp")).toBeVisible();
+  expect((await seed.read(model)).nodes.map(({ id }) => id)).toContain(lamp);
+});
+
+test("what was being typed into the search deletes nothing when Back closes it", async ({ page, seed }) => {
+  const { model, lamp } = await lamps(page, seed);
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Fa");
+
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(card(page, "Lamp")).toHaveClass(/selected/);
+  await page.keyboard.press("Backspace");
+  await page.waitForTimeout(500);
+
+  await expect(card(page, "Lamp")).toBeVisible();
+  expect((await seed.read(model)).nodes.map(({ id }) => id)).toContain(lamp);
+});
+
+/** As BUSY, with two connections that can be searched for among those behind "N more". */
+const NAMED = BUSY.map((operation) => {
+  if (operation.op !== "addEdge" || operation.edge.name !== "calls") return operation;
+  const source = BUSY.find((other) => other.op === "addNode" && other.node.id === operation.edge.sourceId);
+  const name = source?.op === "addNode" ? { "Client 29": "zulu", "Client 28": "yankee" }[source.node.name] : undefined;
+  return name ? { ...operation, edge: { ...operation.edge, name } } : operation;
+});
+const marked = (page: Page) => panel(page).getByRole("list", { name: "Selected connections" }).locator("[aria-current]");
+
+test("a connection of a combined line gone to again is a step again", async ({ page, seed }) => {
+  await openRack(page, seed, ID.server, NAMED);
+  await find(page, "zulu");
+  await expect(marked(page)).toContainText("Client 29");
+  await card(page, "Database").click();
+  await title(page, "Database");
+
+  await find(page, "zulu");
+  await expect(marked(page)).toContainText("Client 29");
+  await page.goBack();
+
+  await title(page, "Database");
+});
+
+test("another connection of the selected line is a step, and Back marks the one before", async ({ page, seed }) => {
+  await openRack(page, seed, ID.server, NAMED);
+  await find(page, "zulu");
+  await expect(marked(page)).toContainText("Client 29");
+  // The keyboard goes to the row a moment after, and would be taken from a search opened before.
+  await expect(marked(page)).toBeFocused();
+  await find(page, "yankee");
+  await expect(marked(page)).toContainText("Client 28");
+
+  await page.goBack();
+
+  await expect(marked(page)).toContainText("Client 29");
+  await page.goForward();
+  await expect(marked(page)).toContainText("Client 28");
+});
+
+test("a move in hand is kept when Back is pressed within a layer", async ({ page, seed }) => {
+  const model = await openRack(page, seed);
+  await find(page, "Web app");
+  await find(page, "Database");
+  await title(page, "Database");
+  await expect(card(page, "Database")).toBeFocused();
+
+  await page.keyboard.down("ArrowDown");
+  await page.goBack();
+  await page.keyboard.up("ArrowDown");
+
+  await title(page, "Web app");
+  await expect.poll(async () => (await seed.read(model)).nodes.find(({ id }) => id === ID.database)?.y).toBeGreaterThan(240);
+});
+
+test("a combined line that has gained a connection comes back whole", async ({ page, seed }) => {
+  const model = await openRack(page, seed);
+  await combined(page, 2, "Laptop to Rack").focus();
+  await page.keyboard.press("Enter");
+  const list = panel(page).getByRole("list", { name: "Selected connections" });
+  await expect(list.getByRole("button")).toHaveCount(2);
+  await find(page, "Web app");
+  await title(page, "Web app");
+  await seed.change(model, [edge(ID.laptop, ID.switch, "locks")]);
+  // Read again before going back: what comes to a line that is already on screen lets it go.
+  const read = page.waitForResponse((response) => response.url().endsWith(`/api/models/${model}`));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await read;
+
+  await page.goBack();
+
+  await expect(list.getByRole("button")).toHaveCount(3);
+  await expect(combined(page, 3, "Laptop to Rack")).toHaveClass(/selected/);
+});
+
+test("the panel's scroll is kept while the chat is showing", async ({ page, seed }) => {
+  await openRack(page, seed, ID.server, BUSY);
+  await card(page, "Web app").click();
+  await panel(page).getByRole("button", { name: "From Client 25, at the top: calls" }).scrollIntoViewIfNeeded();
+  const scroll = await scrolled(page);
+  expect(scroll).toBeGreaterThan(100);
+  const tab = (name: string) => panel(page).getByRole("tab", { name }).click();
+  await tab("Chat");
+
+  await find(page, "Router");
+  await page.goBack();
+  await tab("Details");
+
+  await title(page, "Web app");
+  await expect.poll(() => scrolled(page)).toBe(scroll);
+});
+
+test("a name half typed on a card is saved when Back is pressed", async ({ page, seed }) => {
+  const model = await openRack(page, seed);
+  await find(page, "Web app");
+  await find(page, "Database");
+  await title(page, "Database");
+  await expect(card(page, "Database")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.locator(".react-flow input").fill("Store");
+
+  await page.goBack();
+
+  await title(page, "Web app");
+  await expect.poll(async () => (await seed.read(model)).nodes.find(({ id }) => id === ID.database)?.name).toBe("Store");
+});
+
+test("what has been moved to another layer since is left out", async ({ page, seed }) => {
+  const model = await openRack(page, seed);
+  await find(page, "Web app");
+  await title(page, "Web app");
+  await find(page, "Database");
+  await title(page, "Database");
+  await seed.change(model, [{ op: "updateNode", id: ID.web, set: { parentId: ID.rack, x: 640, y: 0 } }]);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(card(page, "Web app, outside Server")).toBeVisible();
+
+  await page.goBack();
+
+  await expect(panel(page)).toHaveCount(0);
+  await expect(selected(page)).toHaveCount(0);
 });

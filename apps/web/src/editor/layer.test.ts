@@ -203,7 +203,8 @@ describe("a step of the history", () => {
     looking: id(4),
     listing: "own",
     details: false,
-    scroll: 40,
+    sought: id(10),
+    scrolled: { about: id(2), top: 40 },
     viewport: { x: 1, y: 2, zoom: 1 },
   };
 
@@ -215,7 +216,12 @@ describe("a step of the history", () => {
   });
 
   it("gives all of it while all is there", () => {
-    expect(stillThere(layerView(real, id(1)), step)).toEqual({ selection: step.selection, looking: id(4), listing: "own" });
+    expect(stillThere(layerView(real, id(1)), step)).toEqual({
+      selection: step.selection,
+      sought: id(10),
+      looking: id(4),
+      listing: "own",
+    });
   });
 
   it("leaves out what has been deleted, moved away or lost its card since", () => {
@@ -228,9 +234,25 @@ describe("a step of the history", () => {
 
     expect(stillThere(layerView(now, id(1)), step)).toEqual({
       selection: { nodes: new Set([id(2)]), edges: new Set() },
+      sought: null,
       looking: null,
       listing: null,
     });
+  });
+
+  it("selects a line whole that has gained a connection, so that none of it is deleted unseen", () => {
+    // Two that lead from 4 into 2 are one line to its card.
+    const two = apply(
+      real,
+      addNode(5, { parentId: id(2) }),
+      addNode(6, { parentId: id(2) }),
+      addEdge(20, 4, 5),
+      addEdge(21, 4, 6),
+    );
+    const kept = { ...step, selection: { nodes: new Set<string>(), edges: new Set([id(20), id(21)]) } };
+    const now = apply(two, addEdge(22, 4, 5));
+
+    expect(stillThere(layerView(now, id(1)), kept).selection.edges).toEqual(new Set([id(20), id(21), id(22)]));
   });
 
   it("is where one already is only with the same selected, and is brought into view by one of it", () => {

@@ -3,7 +3,7 @@ import type { LayerId, MoreId, Point } from "@strata/core";
 import { createContext, useContext } from "react";
 import { createStore } from "zustand/vanilla";
 import type { hiddenTypes } from "../hiddenTypes.ts";
-import type { Memory } from "../layer.ts";
+import type { Memory, Scrolled, Step } from "../layer.ts";
 import type { EditorStore, Selection } from "../store.ts";
 
 export interface CanvasUi {
@@ -38,8 +38,10 @@ export interface CanvasUi {
   arrived: boolean;
   /** Set on coming back to a step, whose view nothing is to move until the person does something. */
   asLeft: boolean;
-  /** How far the panel of a step that was come back to is to be scrolled, once it is there. */
-  scrollTo: number | null;
+  /** How far the panel is scrolled. Noted as it goes, as under the chat there is nothing to ask. */
+  scrolled: Scrolled | null;
+  /** The step last come back to, whose scroll the panel is to take. */
+  restored: Step | null;
   /** A connection just made, both ends of which are to be brought into view once the panel has taken its room. */
   made: string | null;
   /** Whether the list of shortcuts is open. */
@@ -72,7 +74,8 @@ export const resting = (): CanvasUi => ({
   entering: false,
   arrived: false,
   asLeft: false,
-  scrollTo: null,
+  scrolled: null,
+  restored: null,
   made: null,
   showingKeys: false,
   focusedEdge: null,

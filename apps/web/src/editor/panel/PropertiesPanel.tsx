@@ -6,7 +6,7 @@ import { useReactFlow } from "@xyflow/react";
 import { ArrowLeft, ArrowLeftRight, ArrowRight, Copy, CornerLeftUp, FolderInput, Locate, RefreshCw, Spline, SquareArrowOutDownRight, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactNode, UIEvent } from "react";
 import { flushSync } from "react-dom";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
@@ -586,12 +586,13 @@ function Selected({ store }: { store: StoreApi<EditorState> }) {
     frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         const row = list.current?.querySelector<HTMLElement>("[aria-current]");
-        row?.scrollIntoView({ block: "nearest" });
+        // The panel of a step come back to is scrolled as it was left.
+        if (!ui.getState().asLeft) row?.scrollIntoView({ block: "nearest" });
         if (sought.focus) row?.focus({ preventScroll: true });
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [sought]);
+  }, [sought, ui]);
 
   return (
     <ul ref={list} aria-label="Selected connections">
@@ -666,14 +667,20 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
 }
 
 /** What the panel says about one thing, which may go while it is being typed in. */
-function Content({ children }: { children: ReactNode }) {
+function Content({ about, children }: { about: string; children: ReactNode }) {
+  const { ui } = useEditor();
+  const restored = useStore(ui, (state) => state.restored);
   const ref = useRef<HTMLDivElement>(null);
   useKeptKeys(ref);
   useKeptRow(ref);
-  // The panel keeps its scroll from what it showed before, which would hide the top of this.
+  // The panel keeps its scroll from what it showed before, which would hide the top of this. It takes the scroll
+  // that was noted of this: on coming back to a step, or from under the chat.
   useLayoutEffect(() => {
-    ref.current?.closest('[data-slot="side-panel-body"]')?.scrollTo?.(0, 0);
-  }, []);
+    const { scrolled } = ui.getState();
+    const top = scrolled?.about === about ? scrolled.top : 0;
+    if (scrolled?.about !== about) ui.setState({ scrolled: { about, top } });
+    ref.current?.closest('[data-slot="side-panel-body"]')?.scrollTo?.(0, top);
+  }, [ui, about, restored]);
   return (
     <div ref={ref} className="flex flex-col gap-4">
       {children}
@@ -776,14 +783,18 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
     return () => cancelAnimationFrame(frame);
   }, [open, shownCard, ui, flow]);
 
-  // After what the panel shows has gone to its top.
-  const scrollTo = useStore(ui, (state) => state.scrollTo);
-  useLayoutEffect(() => {
-    if (!open || scrollTo === null) return;
-    const body = document.querySelector('[data-slot="side-panel-body"]');
-    if (body) body.scrollTop = scrollTo;
-    ui.setState({ scrollTo: null });
-  }, [ui, open, scrollTo]);
+  // Once the panel is put away, what it showed starts from the top again.
+  const about = subject ? (id ?? subject.kind) : undefined;
+  useEffect(() => {
+    if (about === undefined && !ui.getState().asLeft) ui.setState({ scrolled: null });
+  }, [ui, about]);
+
+  function onScroll(event: UIEvent) {
+    const body = event.target as Element;
+    // Under the chat there is nothing to scroll, and what was noted of the details stays.
+    if (chatting || about === undefined || !body.matches('[data-slot="side-panel-body"]')) return;
+    ui.setState({ scrolled: { about, top: body.scrollTop } });
+  }
 
   /** Leaves the panel for what it is about on the canvas. */
   function back(): void {
@@ -825,7 +836,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const title = !subject ? "" : subject.kind === "more" ? `${behind} more` : TITLES[subject.kind];
   /* Fields belong to one thing: another gets its own, and what was typed goes where it was typed. */
   const content = subject && (
-    <Content key={id ?? subject.kind}>
+    <Content key={about} about={about!}>
       {subject.kind === "node" && <NodeDetails store={store} id={subject.id} />}
       {subject.kind === "edge" && <EdgeDetails store={store} id={subject.id} />}
       {subject.kind === "several" && <Several store={store} />}
@@ -845,6 +856,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
         title={title}
         onClose={close}
         onKeyDown={onKeyDown}
+        onScrollCapture={onScroll}
         data-no-letters
         className="strata-panel max-sm:max-h-[45dvh]"
       >
@@ -861,6 +873,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
         title={chatting ? "Chat" : title}
         onClose={close}
         onKeyDown={onKeyDown}
+        onScrollCapture={onScroll}
         data-no-letters
         style={room}
         className={cn(

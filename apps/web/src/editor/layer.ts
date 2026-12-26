@@ -27,6 +27,12 @@ export function pathThrough(graph: Graph, proposed: Graph, layer: LayerId): read
   return node ? [...pathThrough(graph, proposed, node.parentId), node] : [];
 }
 
+/** How far the panel is scrolled, and for what it shows. */
+export interface Scrolled {
+  about: string;
+  top: number;
+}
+
 /** What one step in the browser's history keeps, from when it is left until it is come back to. */
 export interface Step {
   layer: LayerId;
@@ -34,8 +40,9 @@ export interface Step {
   looking: string | null;
   listing: MoreId | "own" | null;
   details: boolean;
-  /** How far the panel was scrolled. */
-  scroll: number;
+  /** The connection marked among those of a selected line. */
+  sought: string | null;
+  scrolled: Scrolled | null;
   /** Not known of a layer that was left before it was drawn. */
   viewport: Viewport | undefined;
 }
@@ -44,15 +51,19 @@ export interface Step {
 const steps = new Map<string, Step>();
 
 /** What of a step is still there to be shown: what has been deleted or moved away since is left out. */
-export function stillThere(view: LayerView, { selection, looking, listing }: Step) {
+export function stillThere(view: LayerView, { selection, looking, listing, sought }: Step) {
   const nodes = new Set(view.nodes.map(({ id }) => id));
-  const edges = new Set([...view.lines.flatMap((line) => line.edges), ...view.own].map(({ id }) => id));
+  // A line that was selected is selected whole, with what it has gained: a part of it would be deleted unseen.
+  const lines = view.lines.filter((line) => line.edges.some(({ id }) => selection.edges.has(id)));
+  const own = view.own.filter(({ id }) => selection.edges.has(id));
+  const edges = new Set([...lines.flatMap((line) => line.edges), ...own].map(({ id }) => id));
   const listed = listing === "own" ? view.own.length > 0 : view.more.some(({ id }) => id === listing);
   return {
     selection: {
       nodes: new Set([...selection.nodes].filter((id) => nodes.has(id))),
-      edges: new Set([...selection.edges].filter((id) => edges.has(id))),
+      edges,
     },
+    sought: sought !== null && edges.has(sought) ? sought : null,
     looking: view.standIns.some(({ id }) => id === looking) ? looking : null,
     listing: listed ? listing : null,
   };

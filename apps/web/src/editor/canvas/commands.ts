@@ -229,10 +229,11 @@ export function useCommands() {
     /**
      * Before going to another place in the layer on screen, makes a step of it in the browser's history, under the same
      * address. None for where one already is.
+     * @param another Another place although the same is selected: another connection of a line.
      */
-    function step(to: Selection): void {
+    function step(to: Selection, another = false): void {
       const { listing, looking } = ui.getState();
-      if (listing === null && looking === null && sameSelection(store.getState().selection, to)) return;
+      if (!another && listing === null && looking === null && sameSelection(store.getState().selection, to)) return;
       // At once, so that the step being left is kept as it is, before anything of the next is selected.
       flushSync(() => void navigate(pathOfLayer(modelId, here())));
     }
@@ -418,8 +419,7 @@ export function useCommands() {
       if (ui.getState().drag) return;
       leave();
       const among = new Set(line.edges.map((edge) => edge.id));
-      // Another connection of the line that is selected is another place too.
-      if (ui.getState().sought?.edge !== id) step({ nodes: new Set(), edges: among });
+      step({ nodes: new Set(), edges: among }, ui.getState().sought?.edge !== id);
       select({ nodes: new Set(), edges: among });
       const focus = byKeyboard();
       ui.setState({ sought: { edge: id, among, focus } });

@@ -148,15 +148,16 @@ function KeptSteps({ children }: { children: ReactNode }) {
   const { key } = useLocation();
 
   function keep(step: string): void {
-    const { looking, listing, details, scrollTo } = ui.getState();
-    const panel = document.querySelector('[data-slot="side-panel-body"]');
+    const { looking, listing, details, scrolled, sought } = ui.getState();
+    const { selection } = store.getState();
     memory.keepStep(step, {
       layer,
-      selection: store.getState().selection,
+      selection,
       looking,
       listing,
       details,
-      scroll: scrollTo ?? panel?.scrollTop ?? 0,
+      sought: sought?.among === selection.edges ? sought.edge : null,
+      scrolled,
       viewport: memory.drawn() === layer ? flow.getViewport() : memory.stepOf(step)?.viewport,
     });
   }
@@ -215,6 +216,7 @@ function useStandingLayer(id: string, asked: LayerId, store: EditorStore, memory
 function useArrival(): void {
   const { store, ui, modelId, layer, memory, hidden } = useEditor();
   const flow = useReactFlow();
+  const commands = useCommands();
   const { key } = useLocation();
   const how = useNavigationType();
   const before = useRef<{ layer: LayerId; key: string }>(undefined);
@@ -226,6 +228,8 @@ function useArrival(): void {
     const stayed = from !== undefined && from.layer === layer;
     // Within a layer, only Back and Forward change anything here: what goes elsewhere in it sees to that itself.
     if (stayed && !(moved && how === NavigationType.Pop)) return;
+    // A move in hand, by a key still held, would be dropped with the rest. Another layer's canvas saves its own.
+    if (stayed) commands.settle();
     const { graph } = store.getState();
     const step = from === undefined || moved ? memory.stepOf(key) : undefined;
     // Not one kept of a layer that has gone since.
@@ -250,14 +254,15 @@ function useArrival(): void {
       if (stayed) void flow.setViewport(left.viewport);
     }
     // A step's view is its own, and nothing is brought into it.
-    memory.toShow(left ? undefined : target);
+    memory.toShow(left?.viewport ? undefined : target);
     memory.toFocus(target);
     // At once to the new canvas, until there is a card to take it: whatever had it belongs to the layer that was left.
     // Not from a field, nor when the layer was taken away: what is being typed there must go nowhere.
     // The sink has the keyboard when what was being typed in has gone, and keeps it.
     const typing = document.activeElement?.matches("input, textarea, [data-key-sink]");
     const { connecting, movingInto, searching } = ui.getState();
-    if (connecting !== null || movingInto !== null || searching !== null) {
+    const choosing = connecting !== null || movingInto !== null || searching !== null;
+    if (choosing) {
       // Something was being chosen, and what is typed on was meant for that.
       document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
     } else if (!typing && from && (from.layer === null || graphFor(graph, proposed, from.layer).nodes.has(from.layer))) {
@@ -269,16 +274,21 @@ function useArrival(): void {
     const listing = shown?.listing ?? null;
     const looking = shown?.looking ?? null;
     const arrived = details || target !== undefined || listing !== null || looking !== null;
-    const scrollTo = left && arrived ? left.scroll : null;
     ui.setState({
       ...resting(),
       ...{ tab, chatFocus, aboutLeftOut },
-      ...{ details, listing, looking, arrived, scrollTo, asLeft: left !== undefined },
+      ...{ details, listing, looking, arrived, asLeft: left !== undefined },
+      sought: shown?.sought ? { edge: shown.sought, among: shown.selection.edges, focus: false } : null,
+      scrolled: left?.scrolled ?? null,
+      restored: left ?? null,
     });
     store.getState().select(shown ? shown.selection : selectionOf(target));
-    // A card that is already drawn takes the keyboard now, as it will not be drawn again.
-    if (stayed && target && focusDrawn(store.getState().graph, layer, types, target)) memory.toFocus(undefined);
-  }, [store, ui, modelId, layer, memory, hidden, flow, key, how]);
+    // A card that is already drawn takes the keyboard now, as it will not be drawn again. Not from a field or a
+    // picker, where the next key is meant as text and would be a command on a card.
+    if (stayed && target && (typing || choosing || focusDrawn(store.getState().graph, layer, types, target))) {
+      memory.toFocus(undefined);
+    }
+  }, [store, ui, modelId, layer, memory, hidden, flow, commands, key, how]);
 
   // Until the person does anything, the view of a step that was come back to stays as it was left.
   const asLeft = useStore(ui, (state) => state.asLeft);
