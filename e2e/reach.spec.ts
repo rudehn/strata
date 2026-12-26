@@ -261,6 +261,18 @@ test.describe("a connection dragged", () => {
     await expect(picker(page)).toContainText("A connection from Sink.");
   });
 
+  test("says nothing of that card once another layer is come to", async ({ page, seed }) => {
+    const model = await openRack(page, seed, TRAY, FED);
+    await refuse(page);
+
+    await page.keyboard.press("u");
+
+    await expect(page).toHaveURL(new RegExp(`/models/${model}$`));
+    // Well before it would go by itself.
+    await expect(refusal(page)).toBeHidden({ timeout: 3000 });
+    await expect(connectTo(page)).toBeHidden({ timeout: 1000 });
+  });
+
   test("offers nothing once the model has been left", async ({ page, seed }) => {
     await openRack(page, seed, TRAY, FED);
     await refuse(page);

@@ -102,7 +102,8 @@ function Editor({ id, asked, store }: { id: string; asked: LayerId; store: Edito
   useTitle(gone ? undefined : name);
   useEffect(() => store.watch(), [store]);
   useEffect(() => store.onTry(closeRefusal), [store]);
-  useEffect(() => closeOffer, [store]);
+  // An offer is about what is on screen: it goes with the layer as with the model.
+  useEffect(() => closeOffer, [store, layer]);
 
   if (gone) return <NoModel id={id} notice={lost?.messages.join(" ")} />;
 
