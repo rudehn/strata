@@ -1,6 +1,6 @@
 # Arrange: design
 
-Status: waiting for the owner's approval.
+Status: approved by the owner on 2026-12-26.
 
 A button that arranges the open layer.
 It suggests an arrangement, lets a person try other layouts, and saves nothing until they keep one.
@@ -56,14 +56,14 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 - Pressing it starts the preview with Suggested.
 
 **The preview**
-- Cards move to their new places in about 250 ms, and at once where reduced motion is asked for. Lines and outside cards follow, by the rules they always do.
+- Cards move to their new places in about 250 ms, and at once where reduced motion is asked for. Outside cards move with them, and lines are drawn again once they rest, by the rules they always follow.
 - The view zooms to fit, clear of the bar and the panel.
 - A note at the top left says "Preview - nothing is saved yet", in the look of the note for a proposed layer.
 - A bar at the bottom middle holds Suggested, Left to right, Radial, Force and Grid, then Cancel and Keep. The one shown is marked.
 - Panning, zooming and "Zoom to fit" work. Nothing can be selected, dragged, opened, edited, undone or redone, and those buttons are off.
 - The selection is kept as it was. The panel stays as it was, but its details take no edits.
 - On a phone the panel is put away while the preview lasts, as both are at the bottom, and is back as it was afterwards.
-- The chat still works. If it makes a proposal, or one arrives from another tab, the preview ends as by Cancel and a message says why.
+- The chat still works, except on a phone, where there is no room for it. If it makes a proposal, or one arrives from another tab, the preview ends as by Cancel and a message says why.
 
 **Which layouts are offered**
 
@@ -82,7 +82,7 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 - Keep saves the new places as one change, "Arrange <layer name>", with a short message. Undo takes all of it back.
 - Keep changes only cards whose place differs. With none, it saves nothing and says "Already arranged this way".
 - Cancel, Escape or pressing Arrange again puts the cards and the view back.
-- Going to another layer, or closing the page, cancels.
+- Going to another layer or to something found in this one, or closing the page, cancels.
 - If the layer changes meanwhile, from another tab or because a save was refused, the layout shown is worked out again. If too few cards are left, the preview ends.
 
 **Keyboard and screen readers**
@@ -157,7 +157,7 @@ They are kept in one place, and may be tuned while building as long as the check
 
 ## Calls made while writing
 
-These were not discussed, and are the owner's to change:
+The owner has seen these and left them as they are:
 - The key L, the button's place in the toolbar, and the note at the top left.
 - No editing during the preview, and an incoming chat proposal ends it.
 - The panel is put away on a phone.
