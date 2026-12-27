@@ -49,7 +49,10 @@ function useSlow(going: boolean, of: unknown): boolean {
   return slow;
 }
 
-/** The way to try a failed layout again. It goes as a new try starts, however that came about. */
+/**
+ * The way to try a failed layout again. It goes as a new try starts, however that came about. What the keyboard does
+ * then, when the button is pressed, is up to who is told of it: not every browser puts the keyboard on a pressed button.
+ */
 function TryAgain({ onClick, onGone }: { onClick: () => void; onGone: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   // Before the button leaves the page, while the keyboard may still be on it, which it is not to be left on nothing by.
@@ -207,7 +210,15 @@ function Bar({ arranging }: { arranging: Arranging }) {
                 </span>
               )}
             </p>
-            {failed && <TryAgain onClick={() => commands.pickLayout(kind)} onGone={focusChosen} />}
+            {failed && (
+              <TryAgain
+                onClick={() => {
+                  commands.pickLayout(kind);
+                  focusChosen();
+                }}
+                onGone={focusChosen}
+              />
+            )}
           </div>
         </div>
         {/* Made anew when the chosen one is replaced, or Base UI would leave the Tab key's stop on the one that is off. */}

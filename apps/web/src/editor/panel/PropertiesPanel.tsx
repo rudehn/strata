@@ -4,11 +4,12 @@ import { modelSchema, operationSchema } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, MoreId, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { ArrowLeft, ArrowLeftRight, ArrowRight, Copy, CornerLeftUp, FolderInput, Locate, Spline, SquareArrowOutDownRight, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode, UIEvent } from "react";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 import { compareNames } from "../../lib/order.ts";
+import { isPhone } from "../../lib/phone.ts";
 import { nameOf } from "../actions.ts";
 import { useCommands } from "../canvas/commands.ts";
 import { useChatSettings } from "../chatSettings.ts";
@@ -16,6 +17,7 @@ import { lineWords } from "../canvas/lineWords.ts";
 import { focusNode, useKeptKeys, useKeptRow } from "../canvas/focus.ts";
 import { useEditor } from "../canvas/ui.ts";
 import { viewOf } from "../layer.ts";
+import { BETWEEN_TAPS } from "../press.ts";
 import type { EditorState, Selection } from "../store.ts";
 import { DescriptionField, NameField, TypeField } from "./fields.tsx";
 import { LookFields } from "./LookFields.tsx";
@@ -383,6 +385,27 @@ function Content({ about, children }: { about: string; children: ReactNode }) {
   );
 }
 
+/**
+ * Whether the panel of a phone has only just come back from being put away for a preview. What ended the preview was
+ * pressed where the panel now is, so a second tap of it would press whatever of the panel is there. The count of clicks
+ * does not tell such a tap: not every browser counts two taps together, and one may add them to an earlier one.
+ */
+function useJustReturned(previewing: boolean): boolean {
+  const [was, setWas] = useState(previewing);
+  const [just, setJust] = useState(false);
+  // While drawing, so that the panel is never there to be pressed without it.
+  if (was !== previewing) {
+    setWas(previewing);
+    setJust(!previewing && isPhone());
+  }
+  useEffect(() => {
+    if (!just) return;
+    const timer = setTimeout(() => setJust(false), BETWEEN_TAPS);
+    return () => clearTimeout(timer);
+  }, [just]);
+  return just;
+}
+
 export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const { ui, layer, hidden } = useEditor();
   const flow = useReactFlow();
@@ -415,7 +438,10 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const chatting = chat !== null && tab === "chat";
   // On a phone the panel and the bar of a preview are both at the bottom. It is made unseen rather than closed, so that
   // its scroll and its side are as they were afterwards.
-  const putAway = useStore(ui, (state) => state.arranging !== null) && "max-sm:invisible";
+  const previewing = useStore(ui, (state) => state.arranging !== null);
+  const putAway = previewing && "max-sm:invisible";
+  // Over the whole panel as it comes back, taking the presses and doing nothing with them.
+  const shield = useJustReturned(previewing) && <div data-panel-shield="" className="absolute inset-0 z-20" />;
   const open = usePanelOpen(chatting || subject !== null, chatting || entering || arrived);
   const room = useKeyboardRoom(open && chatting);
   const kind = subject?.kind;
@@ -590,6 +616,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
         className={cn("strata-panel max-sm:max-h-[45dvh]", cut && "[&>div:first-child>h2]:line-clamp-2", putAway)}
       >
         {content}
+        {shield}
       </SidePanel>
     );
   }
@@ -635,6 +662,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
         <TabsPanel value="chat" tabIndex={-1} className="flex min-h-0 flex-1 flex-col pt-0">
           <ChatTab />
         </TabsPanel>
+        {shield}
       </SidePanel>
     </Tabs>
   );

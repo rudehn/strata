@@ -1,7 +1,7 @@
 // Arranging on a phone, by touch: the bar as a sheet at the bottom, and the panel put away meanwhile.
 import { devices } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
-import { bar, button, canvasCard, cancel, keep, layout, note, open, panel, saved, shown, still, view } from "./arranging.ts";
+import { bar, button, canvasCard, cancel, deleteUnder, keep, layout, note, open, panel, saved, shown, still, view } from "./arranging.ts";
 import { atRest, expect, expectAccessible, test } from "./fixtures.ts";
 import { card } from "./rack.ts";
 
@@ -224,4 +224,45 @@ test("a double tap on the “Undo” of a message opens nothing and adds nothing
   await expect(card(page, "Scanner")).toBeVisible();
   await expectNothingMore(page, url);
   await expect.poll(async () => (await saved(seed, model)).revision).toBe(3);
+});
+
+for (const [name, end, revision] of [["Cancel", cancel, 1], ["Keep", keep, 2]] as const) {
+  for (const width of [390, 360]) {
+    test(`at ${width} px a second tap on ${name} does not press what the panel brings back under it`, async ({ page, seed }) => {
+      await page.setViewportSize({ width, height: 700 });
+      const model = await open(page, seed);
+      await canvasCard(page, "Scanner").tap();
+      const at = await deleteUnder(page, end);
+      await tapArrange(page);
+
+      await page.touchscreen.tap(at.x, at.y);
+      await page.waitForTimeout(120);
+      await page.touchscreen.tap(at.x, at.y);
+
+      await expect(bar(page)).toBeHidden();
+      await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+      await expect(card(page, "Scanner")).toBeVisible();
+      expect((await saved(seed, model)).revision).toBe(revision);
+
+      // A tap meant for it, once the two are too far apart to be a double tap, does what it says.
+      await page.waitForTimeout(450);
+      await page.touchscreen.tap(at.x, at.y);
+      await expect(card(page, "Scanner")).toHaveCount(0);
+    });
+  }
+}
+
+test("“Try again”, tapped, leaves the keyboard on the chosen layout", async ({ page, seed, problems }) => {
+  problems.allow(/Failed to load resource/);
+  await open(page, seed);
+  await page.context().route("**/layoutWorker-*.js", (route) => route.abort("connectionreset"));
+  await button(page).tap();
+  const again = bar(page).getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible();
+  await page.context().unroute("**/layoutWorker-*.js");
+
+  await again.tap();
+
+  await shown(page);
+  await expect(layout(page, "Suggested")).toBeFocused();
 });

@@ -1,9 +1,10 @@
 // Panning and zooming a preview with real touch input: the browser makes of it what it would of fingers.
 import { devices } from "@playwright/test";
 import type { Locator } from "@playwright/test";
-import { button, canvasCard, open, places, saved, shown, still } from "./arranging.ts";
+import { bar, button, canvasCard, cancel, deleteUnder, keep, open, panel, places, saved, shown, still } from "./arranging.ts";
 import { finger } from "./finger.ts";
 import { expect, test } from "./fixtures.ts";
+import { card } from "./rack.ts";
 
 test.use(devices["Pixel 7"]);
 
@@ -12,7 +13,7 @@ const box = async (locator: Locator) => (await locator.boundingBox())!;
 for (const width of [390, 360]) {
   test(`at ${width} px one finger pans from a card, and two zoom`, async ({ page, seed }) => {
     await page.setViewportSize({ width, height: 700 });
-      const model = await open(page, seed);
+    const model = await open(page, seed);
     await button(page).tap();
     await shown(page);
     const drawn = await places(page);
@@ -49,5 +50,32 @@ for (const width of [390, 360]) {
     expect(await scale()).toBeGreaterThan(before * 1.3);
     expect(await places(page)).toEqual(drawn);
     expect((await saved(seed, model)).revision).toBe(1);
+  });
+}
+
+for (const [name, end, revision] of [["Cancel", cancel, 1], ["Keep", keep, 2]] as const) {
+  // A tap that has been in the panel already, after which a browser may count the next ones apart or together.
+  test(`after a tap in the panel, a second tap on ${name} does not press what comes back under it`, async ({ page, seed }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    const model = await open(page, seed);
+    // Its left end, as the rest of it may be off so narrow a screen.
+    await canvasCard(page, "Scanner").tap({ position: { x: 10, y: 20 } });
+    await panel(page).getByRole("textbox", { name: "Name" }).tap();
+    const at = await deleteUnder(page, end);
+    await button(page).tap();
+    await shown(page);
+
+    await page.touchscreen.tap(at.x, at.y);
+    await page.waitForTimeout(120);
+    await page.touchscreen.tap(at.x, at.y);
+
+    await expect(bar(page)).toBeHidden();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    await expect(card(page, "Scanner")).toBeVisible();
+    expect((await saved(seed, model)).revision).toBe(revision);
+
+    await page.waitForTimeout(450);
+    await page.touchscreen.tap(at.x, at.y);
+    await expect(card(page, "Scanner")).toHaveCount(0);
   });
 }

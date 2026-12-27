@@ -4,6 +4,9 @@
 /** How lately a press must have lifted to still be the one that did something. */
 const JUST = 450;
 
+/** Two taps of a finger this near in time are a double tap. */
+export const BETWEEN_TAPS = 400;
+
 // The pointers that are down, by id, with their kind.
 const pointers = new Map<number, string>();
 // A mouse button, as mouse events tell it.

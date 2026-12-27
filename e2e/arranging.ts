@@ -1,6 +1,6 @@
 // What the browser tests of arranging share: a made-up layer, and the preview of an arrangement of it.
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
 import { atRest, expect } from "./fixtures.ts";
 import { edge, node, openRack } from "./rack.ts";
@@ -82,4 +82,26 @@ export async function still(page: Page): Promise<void> {
 export async function arrange(page: Page): Promise<void> {
   await page.keyboard.press("l");
   await shown(page);
+}
+
+/**
+ * Has the panel's "Delete" scrolled to where a button of the sheet stands, with "Scanner" selected and its panel open.
+ * @returns a point that is on both, so on what the sheet leaves behind it when it goes.
+ */
+export async function deleteUnder(page: Page, end: (page: Page) => Locator): Promise<{ x: number; y: number }> {
+  await button(page).tap();
+  await shown(page);
+  const under = (await end(page).boundingBox())!;
+  await cancel(page).tap();
+  const remove = panel(page).getByRole("button", { name: "Delete" });
+  await expect(remove).toBeVisible();
+  await atRest(page);
+  const down = (await remove.boundingBox())!.y + (await remove.boundingBox())!.height / 2 - under.y - under.height / 2;
+  await page.locator('[data-slot="side-panel-body"]').evaluate((body, by) => body.scrollBy(0, by), down);
+  const at = (await remove.boundingBox())!;
+  const [left, right] = [Math.max(at.x, under.x), Math.min(at.x + at.width, under.x + under.width)];
+  const [top, bottom] = [Math.max(at.y, under.y), Math.min(at.y + at.height, under.y + under.height)];
+  expect(right - left, "across").toBeGreaterThan(8);
+  expect(bottom - top, "down").toBeGreaterThan(8);
+  return { x: (left + right) / 2, y: (top + bottom) / 2 };
 }
