@@ -1,9 +1,9 @@
 import type { Point, Rect } from "@strata/core";
 import { useLayoutEffect, useMemo, useRef } from "react";
+import type { Routes } from "@strata/core/drawing";
 import { cardsInView, linesInView } from "./culling.ts";
 import type { CardNode, LineEdge } from "./elements.ts";
 import { rectOfArea, useViewArea } from "./useViewArea.ts";
-import type { Routes } from "./routes.ts";
 import type { Opening } from "./useViewArea.ts";
 
 // Up to this many cards, all are drawn and a pan only moves them. Beyond it, only those in view are.

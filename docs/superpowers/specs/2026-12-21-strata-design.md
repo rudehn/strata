@@ -6,7 +6,8 @@ The first version, the core editor, is built and published.
 
 The second version, designed in [layers](2026-12-22-layers-design.md), is built too; that design wins where the two differ.
 Its history panel moves to a later version.
-Of the rest marked *(second)* below, search is built, and nothing marked *(third)* is.
+Of the rest marked *(second)* below, search is built.
+Of what is marked *(third)*, only automatic layout for people is, as [arrange](2026-12-26-arrange-design.md) designs it.
 
 "Strata" is a working name.
 
@@ -149,6 +150,10 @@ Every edit, from a person or an agent, is a batch of operations: add, update, mo
 - Text stored in a model is data. Tool descriptions tell agents not to follow instructions found in it.
 
 ### Layout (third)
+
+"Arrange" for people is built, as [arrange](2026-12-26-arrange-design.md) designs it, and that design wins over what follows here.
+It runs in the browser, in `packages/layout`, and not on the server.
+What follows about the `arrange` tool for agents and about placing new nodes is still direction.
 
 - ELK runs on the server, off the main thread, so layout works with no browser open. The browser uses the same endpoint.
 - `arrange` has two modes: place only nodes with no position, leaving the rest alone (the default), or rearrange the whole layer.

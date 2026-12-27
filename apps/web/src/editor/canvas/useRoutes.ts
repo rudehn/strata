@@ -1,9 +1,9 @@
 import type { Point, Rect } from "@strata/core";
 import { useMemo, useState } from "react";
+import { Routes } from "@strata/core/drawing";
+import type { LineEnds } from "@strata/core/drawing";
 import { useEditor } from "./ui.ts";
-import { Routes } from "./routes.ts";
 import { routerOf } from "./routers.ts";
-import type { LineEnds } from "./routes.ts";
 import { rectOfArea, useViewArea } from "./useViewArea.ts";
 import type { Opening } from "./useViewArea.ts";
 

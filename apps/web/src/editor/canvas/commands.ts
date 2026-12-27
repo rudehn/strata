@@ -7,8 +7,10 @@ import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
 import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
-import { addNode, connect, deletionOf, duplicate, moveInto, moveNodes, nameOf, swapEnds } from "../actions.ts";
+import { addNode, arrangeNodes, connect, deletionOf, duplicate, layerName, moveInto, moveNodes, nameOf, swapEnds } from "../actions.ts";
 import type { Deletion } from "../actions.ts";
+import { cannotArrange, canKeep, inputOf, keptViewport } from "../arrange/preview.ts";
+import type { LayoutKind } from "@strata/layout";
 import { chatSettings } from "../chatSettings.ts";
 import { changeElsewhere } from "../elsewhere.ts";
 import { graphFor, layerOf, layerOfEdge, pathOfLayer, sameSelection, selectionOf, viewOf, whereIs } from "../layer.ts";
@@ -16,8 +18,8 @@ import type { Target } from "../layer.ts";
 import type { Selection } from "../store.ts";
 import { useRefuse } from "../notices.ts";
 import { proposals, proposedOf } from "../proposals.ts";
-import { byKeyboard } from "../press.ts";
-import { coveredTop, fitAll } from "../panel/usePanelPlacement.ts";
+import { byKeyboard, isPressed } from "../press.ts";
+import { coveredTop, fitAll, viewMoveTime } from "../panel/usePanelPlacement.ts";
 import { cardOf, everyCard } from "./everyCard.ts";
 import { focusAfter, focusDrawn, focusNode, revealEnds, show } from "./focus.ts";
 import { onLines } from "./onLines.ts";
@@ -49,6 +51,8 @@ export function useCommands() {
     const canvas = () => document.querySelector<HTMLElement>(".react-flow");
     const unseen = () => hidden.getState().types;
     const viewAt = (at: LayerId) => viewOf(store.getState().graph, at, unseen());
+    /** Whether an arrangement is being previewed, during which nothing is edited, selected, opened or listed. */
+    const previewing = () => ui.getState().arranging !== null;
     const reveal = (at: LayerId, target: Target) => show(flow, store.getState().graph, at, unseen(), target);
     /** The model with what is proposed, where there are layers that the model does not have yet. */
     const asProposed = () => proposedOf(store.getState().graph, proposals.getState()[modelId.toLowerCase()]);
@@ -92,12 +96,14 @@ export function useCommands() {
 
     /** Adds a node centred on the point, as near as the grid allows: where someone pointed. */
     function addAt(point: Point): void {
+      if (previewing()) return;
       settle();
       add(cornerFor(point));
     }
 
     /** Adds a node in the free space nearest the middle of what is in view, and brings it into view. */
     function addAtCentre(): void {
+      if (previewing()) return;
       settle();
       const box = canvas()?.getBoundingClientRect();
       if (!box) return;
@@ -128,6 +134,7 @@ export function useCommands() {
     }
 
     function rename(id: string): void {
+      if (previewing()) return;
       // In the first instant of a layer its cards are not yet known: the name field comes with the card.
       ui.setState({ naming: id });
       const node = cardOf(id);
@@ -144,7 +151,7 @@ export function useCommands() {
 
     async function reverse(which: "undo" | "redo"): Promise<void> {
       // Mid-drag there is nothing whole to take back yet.
-      if (ui.getState().drag) return;
+      if (ui.getState().drag || previewing()) return;
       settle();
       const { graph: before, undoLabel, redoLabel, [which]: change } = store.getState();
       const answered = change();
@@ -193,6 +200,7 @@ export function useCommands() {
 
     /** Deletes, and says so with a way back. The focus goes to a node near what went. */
     function remove({ what, operations }: Deletion): void {
+      if (previewing()) return;
       const { graph, edit } = store.getState();
       const gone = operations.flatMap((operation) => (operation.op === "removeNode" ? [operation.id] : []));
       const next = focusAfter(graph, gone, everyCard());
@@ -205,6 +213,7 @@ export function useCommands() {
         action: {
           label: "Undo",
           onClick: () => {
+            giveWay();
             void undo();
             focusNode(gone[0] ?? next);
           },
@@ -241,6 +250,7 @@ export function useCommands() {
     /** Opens a layer, and selects and reveals the target there. */
     function goTo(to: LayerId, target?: Target): void {
       if (ui.getState().drag) return;
+      giveWay();
       leave();
       const layer = here();
       // What was chosen is to be seen, hidden or not.
@@ -267,7 +277,10 @@ export function useCommands() {
       goTo(to, target);
     }
 
-    const gone = () => void toast.show({ title: "It is no longer there." });
+    function gone(): void {
+      giveWay();
+      toast.show({ title: "It is no longer there." });
+    }
 
     /**
      * Says what has been done out of view, and offers to go there, until something else is done.
@@ -306,7 +319,7 @@ export function useCommands() {
      * @returns the node the keyboard goes to instead, if any is left.
      */
     function moveTo(ids: readonly string[], to: LayerId): string | undefined {
-      if (ui.getState().drag) return undefined;
+      if (ui.getState().drag || previewing()) return undefined;
       leave();
       const { graph, latest } = store.getState();
       const next = focusAfter(graph, ids, everyCard());
@@ -328,7 +341,7 @@ export function useCommands() {
     }
 
     function duplicateSelected(): void {
-      if (ui.getState().drag) return;
+      if (ui.getState().drag || previewing()) return;
       leave();
       const [first, ...others] = duplicate(store, picked(), { places: memory.places, refused, crossed: crossed() }) ?? [];
       if (first === undefined) return;
@@ -344,7 +357,7 @@ export function useCommands() {
 
     /** Has the panel list what a "more" card stands for, or what the layer does not draw. */
     function list(what: MoreId | "own"): void {
-      if (ui.getState().drag) return;
+      if (ui.getState().drag || previewing()) return;
       leave();
       store.getState().select({ nodes: new Set(), edges: new Set() });
       ui.setState({ listing: what, looking: null, details: false, tab: "details" });
@@ -353,6 +366,7 @@ export function useCommands() {
     /** Has the panel show a node outside the layer, which cannot be selected. */
     function look(id: string): void {
       if (ui.getState().drag) return;
+      giveWay();
       leave();
       store.getState().select({ nodes: new Set(), edges: new Set() });
       ui.setState({ looking: id, listing: null, details: false });
@@ -410,6 +424,7 @@ export function useCommands() {
      * line is selected, and it is marked among what the panel lists; from that list it is gone on to where it is alone.
      */
     function showEdge(id: string): void {
+      giveWay();
       const { graph, select } = store.getState();
       const type = graph.edges.get(id)?.type;
       if (type !== undefined) hidden.getState().show(type);
@@ -448,7 +463,8 @@ export function useCommands() {
      * @returns whether there is a chat to show.
      */
     function ask(): boolean {
-      if (!chatSettings.getState().chat || ui.getState().drag) return false;
+      // On a phone there is nowhere to show the chat during a preview, where the panel is put away.
+      if (!chatSettings.getState().chat || ui.getState().drag || (previewing() && isPhone())) return false;
       settle();
       // Until the field is there, what is typed is meant for it, and means nothing to the canvas.
       document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
@@ -465,6 +481,7 @@ export function useCommands() {
 
     /** Goes into the panel to name a connection, which has no field of its own on the canvas. */
     function nameConnection(id: string): void {
+      if (previewing()) return;
       settle();
       store.getState().select({ nodes: new Set(), edges: new Set([id]) });
       ui.setState({ entering: true, tab: "details" });
@@ -472,6 +489,7 @@ export function useCommands() {
 
     /** As nameConnection, for a line on screen, which may stand for several: they are then all selected, to be read. */
     function nameLine(id: string): void {
+      if (previewing()) return;
       const line = viewAt(layer).lines.find((line) => line.id === id);
       if (!line) return;
       if (line.edges.length === 1) return nameConnection(line.edges[0]!.id);
@@ -482,6 +500,7 @@ export function useCommands() {
 
     /** Selects a line's connections. Pressed again with Enter, goes into the panel for them. */
     function enterLine(id: string, enter: boolean): void {
+      if (previewing()) return;
       const line = viewAt(layer).lines.find((line) => line.id === id);
       if (!line) return;
       const { selection, select } = store.getState();
@@ -490,7 +509,90 @@ export function useCommands() {
       select({ nodes: new Set(), edges: new Set(ids) });
     }
 
+    /** Puts the keyboard back where it was when the preview started, if that is still there. */
+    function restoreFocus(from: Element | null): void {
+      if (!(from instanceof HTMLElement || from instanceof SVGElement) || from === document.body) return;
+      const to = from.isConnected ? from : document.querySelector<HTMLElement>("[data-canvas]");
+      to?.focus({ preventScroll: true });
+    }
+
+    /**
+     * Ends the preview, with the cards and the view put back as they were. Does nothing with no preview.
+     * @param atOnce For what is to follow to find the view where it was, and not on its way there.
+     * @param restore Whether the keyboard goes back to where it was when the preview started.
+     */
+    function endPreview({ atOnce = false, restore = true } = {}): void {
+      const { arranging } = ui.getState();
+      if (!arranging) return;
+      // Drawn at once, so that what the keyboard goes back to takes it, as a field under a panel that takes none would not.
+      flushSync(() => ui.setState({ arranging: null }));
+      if (restore) restoreFocus(arranging.before.focus);
+      // After the focus, which may bring its card into view. A copy, so that each return is told from the one before.
+      const returning = { ...arranging.before.viewport };
+      ui.setState({ returning });
+      // Done also when something else moves the view first: the person, or another move of ours.
+      void flow.setViewport(returning, { duration: atOnce ? 0 : viewMoveTime() }).then(() => {
+        if (ui.getState().returning === returning) ui.setState({ returning: null });
+      });
+    }
+
+    const cancelArranging = () => endPreview();
+
+    /** Ends the preview for something else that was asked for, which is then done. */
+    const giveWay = () => endPreview({ atOnce: true });
+
+    /** Ends a preview that can go on no longer, and says why. */
+    function closeArranging(why: string): void {
+      if (!previewing()) return;
+      // The keyboard may be busy with what brought this about, as in the chat's field, and then stays there.
+      const at = document.activeElement;
+      const before = ui.getState().arranging!.before.focus;
+      endPreview({ restore: at === document.body || at?.closest("[data-arrange-bar]") != null });
+      // A dialog over the canvas would give the keyboard back to what the preview took with it.
+      if (at?.closest('[data-slot="dialog-popup"]')) ui.setState({ outlived: before });
+      toast.show({ title: why });
+    }
+
+    /** Starts previewing an arrangement of this layer, or cancels the preview there is. */
+    function arrange(): void {
+      if (previewing()) return cancelArranging();
+      const { drag } = ui.getState();
+      const proposal = proposals.getState()[modelId.toLowerCase()] ?? null;
+      // What the pointer has hold of, as a box or a connection, would go on being drawn over the preview.
+      if (drag || isPressed() || cannotArrange(store.getState().graph, here(), proposal) !== null) return;
+      // Not where the view is, which may still be on its way back from the last preview.
+      const before = { viewport: keptViewport(ui.getState(), flow), focus: document.activeElement };
+      // What is being typed is saved first, as a change of its own.
+      leave();
+      ui.setState({ arranging: { kind: "suggested", asked: 0, replaced: 0, shown: null, failed: false, before } });
+    }
+
+    /** Has this layout shown. Choosing the one that failed tries it again. */
+    function pickLayout(kind: LayoutKind): void {
+      const { arranging } = ui.getState();
+      if (!arranging || (arranging.kind === kind && !arranging.failed)) return;
+      ui.setState({ arranging: { ...arranging, kind, asked: arranging.asked + 1, failed: false } });
+    }
+
+    /** Saves the arrangement that is shown, if it is the one chosen and of the layer as it is now. */
+    function keepArrangement(): void {
+      const { arranging } = ui.getState();
+      if (!arranging?.shown || !canKeep(arranging, inputOf(viewAt(here()), memory.places))) return;
+      const { graph } = store.getState();
+      const kept = arrangeNodes(store, here(), arranging.shown.places);
+      if (typeof kept === "object") return refused(kept.refused);
+      flushSync(() => ui.setState({ arranging: null }));
+      restoreFocus(arranging.before.focus);
+      const name = layerName(graph, here());
+      toast.show({ title: kept === "arranged" ? `Arranged ${name}` : "Already arranged this way" });
+    }
+
     return {
+      arrange,
+      pickLayout,
+      keepArrangement,
+      cancelArranging,
+      closeArranging,
       leave,
       goTo,
       openNode,
@@ -537,10 +639,13 @@ export function useCommands() {
       addAtCentre,
       rename,
       startConnecting(id: string) {
+        // A message may offer this during a preview.
+        giveWay();
         settle();
         ui.setState({ connecting: id });
       },
       connect(sourceId: string, targetId: string) {
+        if (previewing()) return;
         settle();
         const id = connect(store, sourceId, targetId);
         if (id === undefined) return;
@@ -561,6 +666,7 @@ export function useCommands() {
       moveTo,
       /** Asks what the selected nodes are to be moved into. */
       startMoving: () => {
+        if (previewing()) return;
         settle();
         const ids = picked();
         if (ids.length > 0) ui.setState({ movingInto: ids });
@@ -573,13 +679,14 @@ export function useCommands() {
       },
       duplicate: duplicateSelected,
       swapEnds(id: string) {
+        if (previewing()) return;
         settle();
         const error = swapEnds(store, id);
         if (error) refused(error);
       },
       /** Deletes the selection, asking first if that would take more than what is selected. */
       deleteSelected: () => {
-        if (ui.getState().drag) return;
+        if (ui.getState().drag || previewing()) return;
         settle();
         const { graph, selection, refresh } = store.getState();
         const deletion = deletionOf(graph, selection, viewAt(layer).lines, unseen());
@@ -591,6 +698,7 @@ export function useCommands() {
       },
       remove,
       selectAll: () => {
+        if (previewing()) return;
         // A stand-in is no part of the selection, so keys would mean nothing while it kept the keyboard.
         canvas()?.closest<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
         const { select } = store.getState();
@@ -602,7 +710,7 @@ export function useCommands() {
       },
       /** Goes into the panel, which with nothing selected shows the model. */
       editDetails() {
-        if (onlyProposed() && store.getState().selection.nodes.size === 0) return;
+        if (previewing() || (onlyProposed() && store.getState().selection.nodes.size === 0)) return;
         settle();
         const { nodes, edges } = store.getState().selection;
         const nothing = nodes.size + edges.size === 0 && ui.getState().looking === null;

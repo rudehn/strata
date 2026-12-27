@@ -1,6 +1,8 @@
-import { layerView, overlaps } from "@strata/core";
-import type { Graph, GraphEdge, GraphNode, Rect } from "@strata/core";
 import { describe, expect, it } from "vitest";
+import type { Rect } from "../geometry.ts";
+import { overlaps } from "../grid.ts";
+import { layerView } from "../layers.ts";
+import type { Graph, GraphEdge, GraphNode } from "../schema.ts";
 import { edgePath, fanOut } from "./edgePaths.ts";
 import { placeStandIns, STAND_IN } from "./standIns.ts";
 
@@ -101,6 +103,25 @@ describe("stand-ins that reach the same height", () => {
 
     const down = [...named].sort((a, b) => places.get(a.id)!.y - places.get(b.id)!.y).map(({ name }) => name);
     expect(down).toEqual(["Disk 1", "Disk 2", "Disk 10"]);
+  });
+
+  it("stand with Port 2 above Port 10 when they are level", () => {
+    // By id, Port 10 would be first.
+    const named = [{ ...node("1"), name: "Port 10" }, { ...node("2"), name: "Port 2" }];
+    const view = layerView(graphOf([...inside, ...named], [edge("1", "a"), edge("2", "a")]), "open");
+
+    const places = placeStandIns(view, boxes);
+
+    expect(places.get("2")!.y).toBeLessThan(places.get("1")!.y);
+  });
+
+  it("put one with no name first, whatever the card shows for it", () => {
+    const named = [{ ...node("1"), name: "Ant" }, { ...node("2"), name: "  " }];
+    const view = layerView(graphOf([...inside, ...named], [edge("1", "a"), edge("2", "a")]), "open");
+
+    const places = placeStandIns(view, boxes);
+
+    expect(places.get("2")!.y).toBeLessThan(places.get("1")!.y);
   });
 });
 
@@ -267,11 +288,11 @@ describe("many stand-ins", () => {
       graphOf([...inside, ...outside.map((id) => node(id))], outside.map((id) => edge(id, "a"))),
       "open",
     );
-    const started = performance.now();
+    const started = Date.now();
 
     const places = placeStandIns(view, boxes);
 
-    expect(performance.now() - started).toBeLessThan(200);
+    expect(Date.now() - started).toBeLessThan(200);
     expect(placeStandIns(view, boxes)).toEqual(places);
   });
 });

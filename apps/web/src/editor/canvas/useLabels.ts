@@ -1,9 +1,9 @@
 import type { Point, Rect } from "@strata/core";
 import { useEffect, useMemo, useState } from "react";
+import type { Routes } from "@strata/core/drawing";
 import type { LineEdge } from "./elements.ts";
 import { hasLabelFont, Labeller, loadLabelFont } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
-import type { Routes } from "./routes.ts";
 import { rectOfArea, useViewArea } from "./useViewArea.ts";
 import type { Opening } from "./useViewArea.ts";
 

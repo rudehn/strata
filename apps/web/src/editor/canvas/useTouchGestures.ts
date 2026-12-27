@@ -4,10 +4,10 @@
 // contextmenu or dblclick of its own. So they are watched on the way down, in the capture phase.
 import { useEffect, useMemo, useRef } from "react";
 import type { TouchEvent } from "react";
+import { BETWEEN_TAPS } from "../press.ts";
 
 const LONG = 500;
 const TAP = 300;
-const BETWEEN_TAPS = 400;
 // A finger is never quite still.
 const SLOP = 10;
 

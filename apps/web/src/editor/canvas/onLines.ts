@@ -1,9 +1,8 @@
 // Whether a place for a card is on one of the lines of a layer as they are drawn.
 import { overlaps } from "@strata/core";
 import type { LayerLine, Rect } from "@strata/core";
-import { curveOf, FAN, fanOut, loopBox } from "./edgePaths.ts";
-import { CLEAR, hits } from "./routes.ts";
-import type { Routes } from "./routes.ts";
+import { curveOf, FAN, fanOut, loopBox, CLEAR, hits } from "@strata/core/drawing";
+import type { Routes } from "@strata/core/drawing";
 
 /**
  * @param boxes Where the cards are.

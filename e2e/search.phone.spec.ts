@@ -15,7 +15,7 @@ async function expectWithin(page: Page, names: string[]): Promise<void> {
   }
 }
 
-const BUTTONS = ["Add node", "Search", "Undo", "Redo", "Connections", "Zoom to fit", "Details"];
+const BUTTONS = ["Add node", "Search", "Undo", "Redo", "Arrange", "Connections", "Zoom to fit", "Details"];
 
 for (const width of [390, 360]) {
   test(`at ${width} px the buttons have a row of their own, which leaves the name room`, async ({ page, seed }) => {
@@ -49,7 +49,7 @@ for (const width of [390, 360]) {
       .getByRole("button")
       .evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().top + button.getBoundingClientRect().height / 2)));
     // The chat's among them.
-    expect(tops).toHaveLength(8);
+    expect(tops).toHaveLength(9);
     expect(new Set(tops).size).toBe(1);
     await expectAccessible(page);
   });

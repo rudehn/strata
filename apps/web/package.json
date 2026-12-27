@@ -17,6 +17,7 @@
     "@rudehn/ui": "^0.10.0",
     "@strata/agent": "*",
     "@strata/core": "*",
+    "@strata/layout": "*",
     "@xyflow/react": "^13.1.0",
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",
@@ -24,6 +25,7 @@
     "react-markdown": "^10.1.0",
     "react-router": "^8.5.5",
     "remark-gfm": "^4.0.1",
+    "zod": "^4.6.7",
     "zustand": "^5.1.1"
   },
   "devDependencies": {

@@ -12,7 +12,10 @@ function extended(graph: Graph, proposal: Proposal | null, operations: Operation
   return result;
 }
 
-describe("for any two graphs", () => {
+// Not a speed limit: a thousand random graphs take a second on an idle machine, and several times that on a busy one.
+const SLOW = { timeout: 30_000 };
+
+describe("for any two graphs", SLOW, () => {
   it("diffGraphs makes one of the other", async () => {
     await fc.assert(
       fc.property(graphs, graphs, (a, b) => {
@@ -23,7 +26,7 @@ describe("for any two graphs", () => {
   });
 });
 
-describe("a proposal, for any graph and any change", () => {
+describe("a proposal, for any graph and any change", SLOW, () => {
   it("fits, and accepted then reversed leaves the graph as it was", async () => {
     await fc.assert(
       fc.property(graphs, changes, (graph, wishes) => {

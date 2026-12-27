@@ -60,6 +60,9 @@ export function usePanelOpen(wanted: boolean, now: boolean): boolean {
  */
 export const coveredTop = () => document.querySelector<HTMLElement>("[data-over-canvas]")?.offsetHeight ?? 0;
 
+/** How long the view takes to move to another: no time at all where less motion is asked for. */
+export const viewMoveTime = () => (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 200);
+
 /** Shows all of the model, clear of what lies over the canvas. */
 export function fitAll(flow: ReactFlowInstance): void {
   const sight = inSight();
@@ -68,7 +71,7 @@ export function fitAll(flow: ReactFlowInstance): void {
   const { box, top, bottom } = sight;
   const bounds = getNodesBounds([...cards]);
   const view = getViewportForBounds(bounds, box.width, bottom - top, MIN_ZOOM, FIT.maxZoom, FIT.padding);
-  void flow.setViewport({ ...view, y: view.y + top - box.top }, { duration: 200 });
+  void flow.setViewport({ ...view, y: view.y + top - box.top }, { duration: viewMoveTime() });
 }
 
 /** How much of the canvas there is, and of that what lies over its top and its bottom. */
@@ -79,15 +82,18 @@ export function roomOnCanvas(element: HTMLElement): Size {
 }
 
 /**
- * The canvas, and what of it can be seen from top to bottom: on a phone the panel lies over the bottom of it, and the
- * alert about lost changes and the layer's notes over the top.
+ * The canvas, and what of it can be seen from top to bottom: on a phone the panel lies over the bottom of it, the bar of
+ * an arrangement being previewed over that too, and the alert about lost changes and the layer's notes over the top.
  */
 function inSight(): { box: DOMRect; top: number; bottom: number } | undefined {
   const box = canvas()?.getBoundingClientRect();
   if (!box) return undefined;
-  const panel = document.querySelector('[data-slot="side-panel"]')?.getBoundingClientRect();
-  const bottom = panel && panel.left < box.right && panel.top < box.bottom ? panel.top : box.bottom;
-  return { box, top: box.top + coveredTop(), bottom };
+  // One that is put away, as on a phone during a preview, covers nothing.
+  const sheet = document.querySelector('[data-slot="side-panel"]');
+  const panel = sheet && getComputedStyle(sheet).visibility !== "hidden" ? sheet.getBoundingClientRect() : undefined;
+  const above = panel && panel.left < box.right && panel.top < box.bottom ? panel.top : box.bottom;
+  const bar = document.querySelector("[data-arrange-bar]")?.getBoundingClientRect();
+  return { box, top: box.top + coveredTop(), bottom: Math.min(above, bar?.top ?? above) };
 }
 
 /** Where these nodes are on the canvas and on the screen, and whether all of them can be seen. */

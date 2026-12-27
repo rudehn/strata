@@ -519,7 +519,7 @@ describe("unexpected errors", () => {
 });
 
 describe("the web app", () => {
-  it.each(["/", "/index.html", "/trash", `/models/${MISSING}`, "/assets/gone.js"])(
+  it.each(["/", "/index.html", "/trash", `/models/${MISSING}`])(
     "answers %s with index.html, which is not cached",
     async (path) => {
       const response = await request(path);
@@ -530,6 +530,14 @@ describe("the web app", () => {
       expect(await response.text()).toBe(INDEX);
     },
   );
+
+  // A tab left open over a deploy asks for files that are gone. A page in their place would be taken for the file.
+  it.each(["/assets/layoutWorker-old123.js", "/assets/gone.css"])("has nothing at %s, and that is not to be kept", async (path) => {
+    const response = await request(path);
+
+    await expectError(response, 404, "not-found");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
 
   it("serves hashed assets to be kept forever, and other files to be checked again", async () => {
     const asset = await request("/assets/index-abc123.js");

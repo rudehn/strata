@@ -47,6 +47,31 @@ export function moveNodes(store: EditorStore, moves: ReadonlyMap<string, Point>)
   );
 }
 
+/** What to call what a layer shows: its open node, or at the top the model. */
+export const layerName = (graph: Graph, layer: LayerId) => (layer === null ? graph.name : nameOf(graph.nodes.get(layer)));
+
+/**
+ * Puts the cards of a layer at these places, as one change. Only those whose place differs are changed, and one without
+ * a place of its own is given it.
+ * @returns whether anything was changed, or why it was refused.
+ */
+export function arrangeNodes(
+  store: EditorStore,
+  layer: LayerId,
+  places: ReadonlyMap<string, Point>,
+): "arranged" | "already" | { refused: string } {
+  const { graph, edit } = store.getState();
+  const operations = [...places].flatMap(([id, { x, y }]): Operation[] => {
+    const node = graph.nodes.get(id);
+    return node && node.parentId === layer && (node.x !== x || node.y !== y)
+      ? [{ op: "updateNode", id, set: { x, y } }]
+      : [];
+  });
+  if (operations.length === 0) return "already";
+  const error = edit(`Arrange ${layerName(graph, layer)}`, operations);
+  return error ? { refused: error.message } : "arranged";
+}
+
 /**
  * Gives nodes new sizes, their top left corners staying where they are: one change.
  * @returns why it was not made, or null.

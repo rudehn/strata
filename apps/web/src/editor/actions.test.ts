@@ -2,7 +2,7 @@ import { applyBatch, emptyGraph, LIMITS } from "@strata/core";
 import type { Graph, GraphNode, Operation } from "@strata/core";
 import { addEdge, addNode, id } from "@strata/core/testFixtures";
 import { describe, expect, it, vi } from "vitest";
-import { addNode as addCard, deletionOf, duplicate, moveInto, setLook, swapEnds } from "./actions.ts";
+import { addNode as addCard, arrangeNodes, deletionOf, duplicate, moveInto, setLook, swapEnds } from "./actions.ts";
 import { randomId } from "../lib/randomId.ts";
 import { modelServer } from "./fakeModelServer.ts";
 import { createEditorStore } from "./store.ts";
@@ -439,5 +439,70 @@ describe("swapping the ends of a connection", () => {
 
     expect(swapEnds(store, id(10))).toBeNull();
     expect(store.getState().canUndo).toBe(false);
+  });
+});
+
+describe("keeping an arrangement", () => {
+  // Node 3 has no place of its own, and node 4 is inside node 1.
+  function open() {
+    const server = modelServer(
+      graph(addNode(1, { x: 0, y: 0 }), addNode(2, { x: 0, y: 96 }), addNode(3, { x: null, y: null }), addNode(4, { parentId: id(1) })),
+    );
+    const store = createEditorStore(server.document(), server.client().api, () => {});
+    const at = (n: number) => {
+      const { x, y } = store.getState().graph.nodes.get(id(n))!;
+      return { x, y };
+    };
+    return { server, store, at };
+  }
+  const places = new Map([
+    [id(1), { x: 0, y: 0 }],
+    [id(2), { x: 320, y: 0 }],
+    [id(3), { x: 320, y: 96 }],
+    [id(4), { x: 8, y: 8 }],
+  ]);
+
+  it("changes only the cards of the layer whose place differs, in one change that one undo takes back", async () => {
+    const { server, store, at } = open();
+
+    expect(arrangeNodes(store, null, places)).toBe("arranged");
+
+    expect([at(1), at(2), at(3), at(4)]).toEqual([{ x: 0, y: 0 }, { x: 320, y: 0 }, { x: 320, y: 96 }, { x: 0, y: 0 }]);
+    await vi.waitFor(() => expect(server.log).toHaveLength(1));
+    expect(server.log[0]!.summary).toBe("Arrange Shop");
+    expect(server.log[0]!.operations.map((operation) => operation.op === "updateNode" && operation.id)).toEqual([id(2), id(3)]);
+
+    await store.getState().undo();
+    expect([at(2), at(3)]).toEqual([{ x: 0, y: 96 }, { x: null, y: null }]);
+    expect(store.getState().canUndo).toBe(false);
+    store.dispose();
+  });
+
+  it("names the change after the open node inside one", async () => {
+    const { server, store } = open();
+
+    expect(arrangeNodes(store, id(1), places)).toBe("arranged");
+
+    await vi.waitFor(() => expect(server.log).toHaveLength(1));
+    expect(server.log[0]!.summary).toBe("Arrange Node 1");
+    store.dispose();
+  });
+
+  it("changes nothing where all the places are the same", () => {
+    const { store } = open();
+
+    expect(arrangeNodes(store, null, new Map([[id(1), { x: 0, y: 0 }], [id(2), { x: 0, y: 96 }]]))).toBe("already");
+    expect(store.getState().canUndo).toBe(false);
+    store.dispose();
+  });
+
+  it("says why it was refused", () => {
+    const { store, at } = open();
+
+    const refused = arrangeNodes(store, null, new Map([[id(2), { x: Number.NaN, y: 0 }]]));
+
+    expect(refused).toEqual({ refused: expect.any(String) as unknown });
+    expect(at(2)).toEqual({ x: 0, y: 96 });
+    store.dispose();
   });
 });

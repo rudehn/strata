@@ -70,14 +70,24 @@ export const test = base.extend<{ problems: Problems; seed: Seed; language: Lang
     language.reset();
   },
   problems: [
-    async ({ page }, use) => {
+    // Watched on the context, so that what a second tab of it does is heard too. Policy violations inside a worker are
+    // not: a test of one has to listen in it.
+    async ({ context }, use) => {
       const found: string[] = [];
       const allowed: RegExp[] = [];
-      // Chromium reports a policy violation as a console error, and a warning is just as much a fault.
-      page.on("console", (message) => {
+      // What the policy blocks is not always said in the console: nothing is, of an eval that the page goes on without.
+      await context.exposeFunction("reportViolation", (text: string) => void found.push(text));
+      await context.addInitScript(() => {
+        addEventListener("securitypolicyviolation", ({ violatedDirective, blockedURI, sourceFile }) => {
+          const report = (window as unknown as { reportViolation: (text: string) => void }).reportViolation;
+          report(`The policy (${violatedDirective}) blocked ${blockedURI} in ${sourceFile}`);
+        });
+      });
+      // A warning is just as much a fault.
+      context.on("console", (message) => {
         if (message.type() === "error" || message.type() === "warning") found.push(message.text());
       });
-      page.on("pageerror", (error) => found.push(String(error)));
+      context.on("weberror", (failed) => found.push(String(failed.error())));
       await use({ allow: (pattern) => allowed.push(pattern) });
       expect(found.filter((text) => !allowed.some((pattern) => pattern.test(text)))).toEqual([]);
     },

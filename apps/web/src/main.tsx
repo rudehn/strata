@@ -1,3 +1,5 @@
+// First, before anything makes a schema.
+import "./lib/noEval.ts";
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { ICON_STROKE } from "@rudehn/ui";
 import { LucideProvider } from "lucide-react";

@@ -1,7 +1,9 @@
 // What the canvas is in the middle of, which is no part of the model.
 import type { LayerId, MoreId, Point } from "@strata/core";
+import type { Viewport } from "@xyflow/react";
 import { createContext, useContext } from "react";
 import { createStore } from "zustand/vanilla";
+import type { Arranging } from "../arrange/preview.ts";
 import type { hiddenTypes } from "../hiddenTypes.ts";
 import type { Memory, Scrolled, Step } from "../layer.ts";
 import type { EditorStore, Selection } from "../store.ts";
@@ -46,6 +48,18 @@ export interface CanvasUi {
   restored: Step | null;
   /** A connection just made, both ends of which are to be brought into view once the panel has taken its room. */
   made: string | null;
+  /** The preview of an arrangement, while there is one. */
+  arranging: Arranging | null;
+  /**
+   * Where the view is going back to after a preview, until it is there or something else moves it. It is what there is
+   * to keep of the view meanwhile.
+   */
+  returning: Viewport | null;
+  /**
+   * Where the keyboard was before a preview that ended under a dialog, for the dialog to give it back to: what it was
+   * opened from may have been the preview's.
+   */
+  outlived: Element | null;
   /** Whether the list of shortcuts is open. */
   showingKeys: boolean;
   /** The edge that has the keyboard's focus. */
@@ -86,6 +100,9 @@ export const resting = (): CanvasUi => ({
   scrolled: null,
   restored: null,
   made: null,
+  arranging: null,
+  returning: null,
+  outlived: null,
   showingKeys: false,
   focusedEdge: null,
   target: null,

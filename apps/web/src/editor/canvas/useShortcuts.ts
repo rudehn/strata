@@ -1,8 +1,10 @@
 import { isMore, positionOf } from "@strata/core";
 import type { Point } from "@strata/core";
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { StoreApi } from "zustand/vanilla";
 import type { Commands } from "./commands.ts";
 import { useEditor } from "./ui.ts";
+import type { CanvasUi } from "./ui.ts";
 import { layerOf } from "../layer.ts";
 
 // Where typing belongs to the thing typed in, a list of choices included.
@@ -27,9 +29,34 @@ const BIG_STEP = 32;
 // A held key repeats far more often than this, so a pause this long is the end of the move.
 const PAUSE = 600;
 
+/**
+ * Enter or Escape held on after it has ended a preview does nothing more, wherever the keyboard has gone back to. Kept
+ * from everything, as a button would take Enter for itself.
+ */
+function useSpentKeys(ui: StoreApi<CanvasUi>): void {
+  useEffect(() => {
+    // Those whose press was made during a preview. Only a repeat is ever kept back, so a release never seen is no harm.
+    const pressed = new Set<string>();
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Enter" && event.key !== "Escape") return;
+      const previewing = ui.getState().arranging !== null;
+      if (!event.repeat) {
+        if (previewing) pressed.add(event.key);
+        else pressed.delete(event.key);
+      } else if (!previewing && pressed.has(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [ui]);
+}
+
 export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Point>): void {
   const { store, ui, layer } = useEditor();
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useSpentKeys(ui);
 
   // From the drawing itself, so that no key pressed as a layer appears is lost, and so that a move by held arrow is
   // settled before the next layer lets go of what is in hand.
@@ -142,12 +169,35 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       });
     }
 
+    /** While an arrangement is previewed, the few keys that mean something. The arrows are the layouts' own. */
+    function previewKey(event: KeyboardEvent, target: Element): void {
+      const key = event.key.toLowerCase();
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        // Not the browser's either, which would undo in a field or select the words of the page.
+        if (!event.altKey && (key === "z" || key === "a")) event.preventDefault();
+        return;
+      }
+      const onCanvas = target === document.body || target.closest("[data-canvas]") !== null;
+      const keeps = target.closest("[data-arrange-layouts]") !== null || (onCanvas && !target.closest(PRESSABLE));
+      if (key === "escape" || (key === "l" && !event.repeat)) commands.cancelArranging();
+      else if (event.shiftKey && event.code === "Digit1") commands.fit();
+      else if (key === "?" && !target.closest("[data-key-sink]")) ui.setState({ showingKeys: true });
+      else if (key === "a" && !event.repeat) commands.ask();
+      // Going to another layer ends the preview, as it does by the breadcrumbs.
+      else if (key === "u" && !event.repeat) commands.up();
+      else if (key === "enter" && keeps) {
+        if (!event.repeat) commands.keepArrangement();
+      } else return;
+      event.preventDefault();
+    }
+
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target instanceof Element ? event.target : document.body;
       const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
       // The keyboard is on the button that opens what is only proposed, about which no key does anything.
       const onProposed = target.closest(".react-flow__node-ghost") !== null;
       const command = event.metaKey || event.ctrlKey;
+      const previewing = ui.getState().arranging !== null;
       // Duplicate is the browser's own shortcut for a bookmark, which it must not get from anywhere in the editor.
       if (command && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "d") {
         if (target.closest(FIELD)) {
@@ -156,7 +206,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
           return;
         }
         event.preventDefault();
-        if (event.repeat || isCovered() || isTyped(event, target) || onProposed) return;
+        if (event.repeat || previewing || isCovered() || isTyped(event, target) || onProposed) return;
         const outside = outsideOf(target);
         if (outside) return commands.sayOutside(outside);
         // A "more" card has the keyboard, which is not what is selected.
@@ -165,7 +215,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         commands.duplicate();
         return;
       }
-      if (event.defaultPrevented) return;
+      // The radios of the layouts take Enter for themselves, to which it means nothing.
+      if (event.defaultPrevented && !(event.key === "Enter" && target.closest("[data-arrange-layouts]"))) return;
       if (asksToSearch(event, target)) {
         // The browser has a search of its own on these keys.
         event.preventDefault();
@@ -185,6 +236,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       const asking = key === "?" && !command && !target.closest("[data-key-sink]");
       // In the panel, or where a field was taken away, letters mean nothing: only undo and redo are asked for.
       if (!undoing && !asking && target.closest("[data-no-letters]")) return;
+      if (previewing) return previewKey(event, target);
       // These are about the selection, which is not what has the keyboard when a card for outside does.
       const aboutSelection = ["delete", "backspace", "e", "m"].includes(key.toLowerCase()) || key in ARROWS;
       const outside = outsideOf(target);
@@ -204,6 +256,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       } else if (aboutSelection && !editsLooked && (onProposed || outside || (focused && isStandIn(focused)))) done = true;
       else if (event.shiftKey && event.code === "Digit1") commands.fit();
       else if (key.toLowerCase() === "n" && !event.repeat) commands.addAtCentre();
+      else if (key.toLowerCase() === "l" && !event.repeat) commands.arrange();
       else if (key.toLowerCase() === "a" && !event.repeat) done = commands.ask();
       else if (key.toLowerCase() === "e" && !event.repeat) commands.editDetails();
       else if (key.toLowerCase() === "m" && !event.repeat) commands.startMoving();

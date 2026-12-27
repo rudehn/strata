@@ -2,7 +2,7 @@
 // only what to lay over it.
 import { cardsIn, changesTo, DEFAULT_NODE_SIZE, freeSpot, placesOf, positionOf, SNAP, snap } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, LayerView, Point, Rect } from "@strata/core";
-import { STAND_IN } from "./standIns.ts";
+import { STAND_IN } from "@strata/core/drawing";
 
 /** What a proposal would do to a node or a connection that there is. */
 export type Mark = "changed" | "moved" | "removed";
@@ -207,7 +207,7 @@ export interface DrawnLine {
   line: ProposedLine;
 }
 
-// From a layer's contents to a column of what stands outside it, as standIns.ts has it.
+// From a layer's contents to a column of what stands outside it, as core's drawing/standIns.ts has it.
 const BESIDE = 160;
 
 const PREFIX = "proposed:";

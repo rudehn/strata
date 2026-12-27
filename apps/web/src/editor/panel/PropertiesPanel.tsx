@@ -4,11 +4,12 @@ import { modelSchema, operationSchema } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, MoreId, PropertyPatch } from "@strata/core";
 import { useReactFlow } from "@xyflow/react";
 import { ArrowLeft, ArrowLeftRight, ArrowRight, Copy, CornerLeftUp, FolderInput, Locate, Spline, SquareArrowOutDownRight, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode, UIEvent } from "react";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 import { compareNames } from "../../lib/order.ts";
+import { isPhone } from "../../lib/phone.ts";
 import { nameOf } from "../actions.ts";
 import { useCommands } from "../canvas/commands.ts";
 import { useChatSettings } from "../chatSettings.ts";
@@ -16,6 +17,7 @@ import { lineWords } from "../canvas/lineWords.ts";
 import { focusNode, useKeptKeys, useKeptRow } from "../canvas/focus.ts";
 import { useEditor } from "../canvas/ui.ts";
 import { viewOf } from "../layer.ts";
+import { BETWEEN_TAPS } from "../press.ts";
 import type { EditorState, Selection } from "../store.ts";
 import { DescriptionSwitch } from "./DescriptionSwitch.tsx";
 import { DescriptionField, NameField, TypeField } from "./fields.tsx";
@@ -345,6 +347,8 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
 function Content({ about, children }: { about: string; children: ReactNode }) {
   const { ui } = useEditor();
   const restored = useStore(ui, (state) => state.restored);
+  // Looked at, and not edited, while an arrangement is previewed.
+  const previewing = useStore(ui, (state) => state.arranging !== null);
   const ref = useRef<HTMLDivElement>(null);
   useKeptKeys(ref);
   useKeptRow(ref);
@@ -363,6 +367,9 @@ function Content({ about, children }: { about: string; children: ReactNode }) {
   return (
     <div
       ref={ref}
+      inert={previewing}
+      // Faded, as what cannot be used is: see arrange.css.
+      data-off={previewing || undefined}
       onMouseDownCapture={(event) => {
         if (event.detail === 1) clicked.current = true;
         else if (stray(event)) {
@@ -381,9 +388,31 @@ function Content({ about, children }: { about: string; children: ReactNode }) {
   );
 }
 
+/**
+ * Whether the panel of a phone has only just come back from being put away for a preview. What ended the preview was
+ * pressed where the panel now is, so a second tap of it would press whatever of the panel is there. The count of clicks
+ * does not tell such a tap: not every browser counts two taps together, and one may add them to an earlier one.
+ */
+function useJustReturned(previewing: boolean): boolean {
+  const [was, setWas] = useState(previewing);
+  const [just, setJust] = useState(false);
+  // While drawing, so that the panel is never there to be pressed without it.
+  if (was !== previewing) {
+    setWas(previewing);
+    setJust(!previewing && isPhone());
+  }
+  useEffect(() => {
+    if (!just) return;
+    const timer = setTimeout(() => setJust(false), BETWEEN_TAPS);
+    return () => clearTimeout(timer);
+  }, [just]);
+  return just;
+}
+
 export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const { ui, layer, hidden } = useEditor();
   const flow = useReactFlow();
+  const commands = useCommands();
   const selection = useStore(store, (state) => state.selection);
   const details = useStore(ui, (state) => state.details);
   const listing = useStore(ui, (state) => state.listing);
@@ -410,6 +439,15 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const chat = useChatSettings();
   const tab = useStore(ui, (state) => state.tab);
   const chatting = chat !== null && tab === "chat";
+  // On a phone the panel and the bar of a preview are both at the bottom. It is made unseen rather than closed, so that
+  // its scroll and its side are as they were afterwards.
+  const previewing = useStore(ui, (state) => state.arranging !== null);
+  const putAway = previewing && "max-sm:invisible";
+  // Over the whole panel as it comes back, taking the presses and doing nothing with them.
+  // Nor taking the keyboard from where ending the preview put it.
+  const shield = useJustReturned(previewing) && (
+    <div data-panel-shield="" className="absolute inset-0 z-20" onMouseDown={(event) => event.preventDefault()} />
+  );
   const open = usePanelOpen(chatting || subject !== null, chatting || entering || arrived);
   const room = useKeyboardRoom(open && chatting);
   const kind = subject?.kind;
@@ -518,6 +556,8 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   }
 
   function close(): void {
+    // Letting go of what is selected is something else than looking at an arrangement of it, which ends.
+    if (!nothingSelected) commands.cancelArranging();
     back();
     if (chatting) ui.setState({ tab: "details" });
     if (nothingSelected) ui.setState({ details: false, listing: null, looking: null });
@@ -532,14 +572,21 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
     // The first Escape closes an open list.
     if (target.getAttribute("aria-expanded") === "true") return;
     event.preventDefault();
+    // Except what is typed in the chat, which is the chat's.
+    if (ui.getState().arranging && !target.matches("input, textarea")) return commands.cancelArranging();
     if (nothingSelected) return close();
     back();
   }
 
   /** The other side of the panel. With nothing selected, the details are the model's or the open node's. */
   function pick(value: string): void {
-    if (value === "chat") ui.setState({ tab: "chat" });
-    else ui.setState({ tab: "details", ...(nothingSelected && looking === null && { details: true }) });
+    if (value === "chat") return void ui.setState({ tab: "chat" });
+    const empty = nothingSelected && looking === null;
+    // During a preview nothing comes to the panel, so with nothing to show it closes, and the keyboard goes to the
+    // canvas, as it would else go nowhere.
+    const previewing = ui.getState().arranging !== null;
+    ui.setState({ tab: "details", ...(empty && !previewing && { details: true }) });
+    if (empty && previewing && !details) document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
   }
 
   const ends = useStore(store, (state) =>
@@ -572,9 +619,10 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
         onKeyDown={onKeyDown}
         onScrollCapture={onScroll}
         data-no-letters
-        className={cn("strata-panel max-sm:max-h-[45dvh]", cut && "[&>div:first-child>h2]:line-clamp-2")}
+        className={cn("strata-panel max-sm:max-h-[45dvh]", cut && "[&>div:first-child>h2]:line-clamp-2", putAway)}
       >
         {content}
+        {shield}
       </SidePanel>
     );
   }
@@ -603,6 +651,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
                 "max-sm:has-data-[proposal]:h-[75dvh] max-sm:has-data-[proposal]:max-h-[75dvh]",
               )
             : "max-sm:max-h-[45dvh]",
+          putAway,
         )}
       >
         <TabsList aria-label="Panel" className="sticky top-0 z-[5] min-h-12 shrink-0 items-end bg-card px-2">
@@ -619,6 +668,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
         <TabsPanel value="chat" tabIndex={-1} className="flex min-h-0 flex-1 flex-col pt-0">
           <ChatTab />
         </TabsPanel>
+        {shield}
       </SidePanel>
     </Tabs>
   );

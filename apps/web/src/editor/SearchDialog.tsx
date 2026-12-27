@@ -8,7 +8,7 @@ import type { ReactNode, RefObject } from "react";
 import { useStore } from "zustand";
 import { nameOf } from "./actions.ts";
 import type { Commands } from "./canvas/commands.ts";
-import { focusTarget, returnFocus } from "./canvas/focus.ts";
+import { focusTarget, returnFocus, returnPastPreview } from "./canvas/focus.ts";
 import { useEditor } from "./canvas/ui.ts";
 import { excerpt } from "./excerpt.ts";
 import { keptInPlace } from "./keptInPlace.ts";
@@ -203,8 +203,12 @@ export function SearchDialog({ commands }: { commands: Commands }) {
   function finalFocus(): boolean {
     if (chosen.current) {
       chosen.current = false;
+      // What was chosen has the keyboard now, whatever a preview that ended under this had.
+      ui.setState({ outlived: null });
       return false;
     }
+    const past = returnPastPreview(ui);
+    if (past !== undefined) return past;
     if (from instanceof HTMLElement && from !== document.body && from.isConnected) return returnFocus(from);
     return returnFocus(focusTarget(store.getState().selection.nodes.values().next().value));
   }

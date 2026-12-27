@@ -1,0 +1,22 @@
+{
+  "name": "@strata/layout",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./engine": "./src/engine.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.src.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@strata/core": "*",
+    "elkjs": "0.12.2"
+  },
+  "devDependencies": {
+    "fast-check": "^5.0.1",
+    "vitest": "^5.1.2"
+  }
+}

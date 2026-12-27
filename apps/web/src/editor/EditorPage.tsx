@@ -24,6 +24,8 @@ import { EditorToolbar } from "./EditorToolbar.tsx";
 import { KeysDialog } from "./KeysDialog.tsx";
 import { hiddenTypes } from "./hiddenTypes.ts";
 import { nameOf } from "./actions.ts";
+import { ArrangeBar } from "./arrange/ArrangeBar.tsx";
+import { keptViewport } from "./arrange/preview.ts";
 import { createMemory, graphFor, leftBehind, pathOfLayer, selectionOf, stillThere, targetOf, viewOf } from "./layer.ts";
 import type { Memory } from "./layer.ts";
 import { isExpected, proposals, proposedOf, useKeptProposal, useProposal } from "./proposals.ts";
@@ -161,7 +163,7 @@ function KeptSteps({ children }: { children: ReactNode }) {
       details,
       sought: sought?.among === selection.edges ? sought.edge : null,
       scrolled,
-      viewport: memory.drawn() === layer ? flow.getViewport() : memory.stepOf(step)?.viewport,
+      viewport: memory.drawn() === layer ? keptViewport(ui.getState(), flow) : memory.stepOf(step)?.viewport,
     });
   }
 
@@ -252,6 +254,10 @@ function useArrival(): void {
     // What was come up from is selected on the way up, which Back and Forward are not.
     const come = from && how !== NavigationType.Pop ? leftBehind(graph, from.layer, layer, proposed) : undefined;
     const target = shown ? targetOf(shown.selection) : (asked ?? come);
+    // Back or Forward within a layer ends a preview, of which resting() below lets go. The view goes back here, and on
+    // to the step's own where it has one.
+    const { arranging } = ui.getState();
+    if (stayed && arranging) void flow.setViewport(arranging.before.viewport);
     if (left?.viewport) {
       memory.keepViewport(layer, left.viewport);
       if (stayed) void flow.setViewport(left.viewport);
@@ -333,6 +339,7 @@ function Workspace({ store }: { store: EditorStore }) {
           </div>
           {/* Each layer has a canvas of its own. */}
           {waiting ? <Loading /> : <Canvas key={layer ?? ""} />}
+          <ArrangeBar />
         </div>
         <PropertiesPanel store={store} />
       </div>
