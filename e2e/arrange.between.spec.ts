@@ -381,62 +381,141 @@ test("a reload during a preview shows the saved places", async ({ page, seed }) 
   expect((await saved(seed, model)).revision).toBe(1);
 });
 
-test("an engine that cannot be loaded leaves the cards, says so, and can be tried again", async ({ page, seed, problems }) => {
+/** Says of the engine that it cannot be had, which the browser says too. */
+async function breakEngine(page: Page, problems: { allow(pattern: RegExp): void }): Promise<void> {
   problems.allow(/Failed to load resource/);
-  const model = await open(page, seed);
   await page.context().route("**/layoutWorker-*.js", (route) => route.abort("connectionreset"));
+}
+const mendEngine = (page: Page) => page.context().unroute("**/layoutWorker-*.js");
+
+const state = (page: Page) => bar(page).getByRole("status");
+const again = (page: Page) => bar(page).getByRole("button", { name: "Try again" });
+
+test("an engine that cannot be loaded leaves the cards, says so once, and can be tried again", async ({ page, seed, problems }) => {
+  const model = await open(page, seed);
+  await breakEngine(page, problems);
   const drawn = await places(page);
-  const failed = page.locator("[data-toast]").filter({ hasText: FAILED });
 
   await page.keyboard.press("l");
 
-  await expect(failed).toBeVisible();
-  await expect(bar(page)).toBeVisible();
+  // By the bar alone, where it is read out as it appears.
+  await expect(state(page)).toHaveText(FAILED);
+  await expect(again(page)).toBeVisible();
+  await expect(page.getByText(FAILED)).toHaveCount(1);
+  await expect(page.locator("[data-toast]")).toHaveCount(0);
   await expect(keep(page)).toBeDisabled();
-  await expect(bar(page).getByRole("status")).toHaveText("Layout failed");
   expect(await places(page)).toEqual(drawn);
 
   // Grid does not need the engine.
   await layout(page, "Grid").click();
-  await expect(failed).toBeHidden();
+  await expect(state(page)).toHaveText("");
+  await expect(again(page)).toHaveCount(0);
   await shown(page);
   const grid = await places(page);
   expect(grid).not.toEqual(drawn);
 
   // What fails after another is shown leaves that one on screen.
   await layout(page, "Suggested").click();
-  await expect(failed).toBeVisible();
+  await expect(state(page)).toHaveText(FAILED);
   await expect(keep(page)).toBeDisabled();
   expect(await places(page)).toEqual(grid);
 
-  await page.context().unroute("**/layoutWorker-*.js");
-  await (await offered(page, "Try again")).click();
+  await mendEngine(page);
+  await again(page).click();
 
-  await expect(failed).toBeHidden();
+  await expect(state(page)).toHaveText("");
+  await expect(layout(page, "Suggested")).toBeFocused();
   await shown(page);
   expect(await places(page)).not.toEqual(grid);
-  await expect(layout(page, "Suggested")).toBeFocused();
   expect((await saved(seed, model)).revision).toBe(1);
 });
 
-test("choosing the layout that failed tries it again, and ending the preview takes the message with it", async ({ page, seed, problems }) => {
-  problems.allow(/Failed to load resource/);
+test("choosing the layout that failed tries it again", async ({ page, seed, problems }) => {
   await open(page, seed);
-  await page.context().route("**/layoutWorker-*.js", (route) => route.abort("connectionreset"));
-  const failed = page.locator("[data-toast]").filter({ hasText: FAILED });
+  await breakEngine(page, problems);
   await page.keyboard.press("l");
-  await expect(failed).toBeVisible();
+  await expect(state(page)).toHaveText(FAILED);
   await page.keyboard.press("Escape");
-  await expect(failed).toBeHidden();
+  await expect(bar(page)).toBeHidden();
   await page.keyboard.press("l");
-  await expect(failed).toBeVisible();
+  await expect(state(page)).toHaveText(FAILED);
 
-  await page.context().unroute("**/layoutWorker-*.js");
+  await mendEngine(page);
   await layout(page, "Suggested").click();
 
-  await expect(failed).toBeHidden();
+  await expect(state(page)).toHaveText("");
   await shown(page);
 });
+
+test("a failure is said for as long as it holds", async ({ page, seed, problems }) => {
+  await page.clock.install();
+  await open(page, seed);
+  await breakEngine(page, problems);
+  await page.keyboard.press("l");
+  await expect(state(page)).toHaveText(FAILED);
+
+  await page.clock.fastForward(60_000);
+
+  await expect(state(page)).toHaveText(FAILED);
+  await expect(again(page)).toBeVisible();
+});
+
+test("a preview that ends by itself while “Try again” has the keyboard gives it back", async ({ page, seed, language, problems }) => {
+  await openWorkshop(page, seed);
+  await canvasCard(page, "Router").focus();
+  await breakEngine(page, problems);
+  await page.keyboard.press("l");
+  await again(page).focus();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await expect(other.getByRole("button", { name: "Chat", exact: true })).toBeVisible();
+  proposes(language);
+
+  await other.keyboard.press("a");
+  await ask(other, "Add a backup box.");
+
+  await expect(page.getByText(PROPOSED)).toBeVisible();
+  await expect(canvasCard(page, "Router")).toBeFocused();
+});
+
+test("when a new try takes “Try again” away, the keyboard goes to the chosen layout", async ({ page, seed, problems }) => {
+  const model = await open(page, seed);
+  await breakEngine(page, problems);
+  await page.keyboard.press("l");
+  await again(page).focus();
+
+  await mendEngine(page);
+  await seed.change(model, [{ op: "updateNode", id: INSIDE.files, set: { x: -800, y: -400 } }]);
+  await refresh(page);
+
+  await expect(again(page)).toHaveCount(0);
+  await expect(layout(page, "Suggested")).toBeFocused();
+});
+
+for (const [what, opened, dialog] of [
+  ["the list of keys", "?", "Keyboard shortcuts"],
+  ["search", "ControlOrMeta+k", "Search"],
+] as const) {
+  test(`closing ${what} after a proposal ended the preview under it goes back to where the keyboard was before`, async ({ page, seed, language }) => {
+    await openWorkshop(page, seed);
+    await canvasCard(page, "Router").focus();
+    await arrange(page);
+    await page.keyboard.press(opened);
+    await expect(page.getByRole("dialog", { name: dialog })).toBeVisible();
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await expect(other.getByRole("button", { name: "Chat", exact: true })).toBeVisible();
+    proposes(language);
+    await other.keyboard.press("a");
+    await ask(other, "Add a backup box.");
+    await expect(page.getByText(PROPOSED)).toBeVisible();
+
+    await page.keyboard.press("Escape");
+
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(canvasCard(page, "Router")).toBeFocused();
+  });
+}
 
 test("cancelling gives a connection the keyboard back, while the cards are still sliding", async ({ page, seed }) => {
   await open(page, seed);
@@ -558,36 +637,6 @@ test("leaving while the view is on its way back from a preview that was closed k
   await expect(card(page, "Mail")).toBeVisible();
   await still(page);
   await expect.poll(() => view(page)).toBe(looked);
-});
-
-test("a failure is still said, with a way to try again, once its message has gone", async ({ page, seed, problems }) => {
-  problems.allow(/Failed to load resource/);
-  await page.clock.install();
-  await open(page, seed);
-  await page.context().route("**/layoutWorker-*.js", (route) => route.abort("connectionreset"));
-  const drawn = await places(page);
-  const message = page.locator("[data-toast]").filter({ hasText: FAILED });
-  await page.keyboard.press("l");
-  await expect(message).toBeVisible();
-  const state = bar(page).getByRole("status");
-  const again = bar(page).getByRole("button", { name: "Try again" });
-  await expect(state).toHaveText("Layout failed");
-  // The message stands over what the bar says.
-  await atRest(page);
-  const [said, shownInBar] = [(await message.boundingBox())!, (await again.boundingBox())!];
-  expect(said.y + said.height).toBeLessThanOrEqual(shownInBar.y);
-
-  await page.clock.fastForward(11_000);
-
-  await expect(message).toBeHidden();
-  await expect(state).toHaveText("Layout failed");
-  await page.context().unroute("**/layoutWorker-*.js");
-  await again.click();
-  await expect(state).toHaveText("");
-  await expect(again).toHaveCount(0);
-  await expect(layout(page, "Suggested")).toBeFocused();
-  await shown(page);
-  expect(await places(page)).not.toEqual(drawn);
 });
 
 test("“Go there” and “Show where it is” end the preview also when what they lead to is gone", async ({ page, seed }) => {

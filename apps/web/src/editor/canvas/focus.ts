@@ -3,10 +3,12 @@ import type { Graph, LayerId } from "@strata/core";
 import type { Node, ReactFlowInstance } from "@xyflow/react";
 import { useLayoutEffect } from "react";
 import type { RefObject } from "react";
+import type { StoreApi } from "zustand/vanilla";
 import { viewOf } from "../layer.ts";
 import type { Target } from "../layer.ts";
 import { reveal, revealAll } from "../panel/usePanelPlacement.ts";
 import { useEditor } from "./ui.ts";
+import type { CanvasUi } from "./ui.ts";
 
 const element = (id: string | undefined) =>
   id === undefined ? null : document.querySelector<HTMLElement>(`.react-flow__node:not(.react-flow__node-away)[data-id="${id}"]`);
@@ -105,6 +107,18 @@ export function returnFocus(element: HTMLElement | null): boolean {
   if (now && now !== document.body && !now.closest('[data-slot="dialog-popup"]')) return false;
   element?.focus({ preventScroll: true });
   return !element;
+}
+
+/**
+ * For the final focus of a dialog that was open as a preview ended under it.
+ * @returns what the dialog is to do, as returnFocus does, or undefined if no preview ended under it.
+ */
+export function returnPastPreview(ui: StoreApi<CanvasUi>): boolean | undefined {
+  const { outlived } = ui.getState();
+  if (!outlived) return undefined;
+  ui.setState({ outlived: null });
+  const to = outlived.isConnected && outlived !== document.body ? outlived : document.querySelector("[data-canvas]");
+  return returnFocus(to as HTMLElement | null);
 }
 
 // A name being typed on the canvas, or a field of a dialog: opened since, and not to lose the keyboard.

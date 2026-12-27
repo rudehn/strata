@@ -545,7 +545,10 @@ export function useCommands() {
       if (!previewing()) return;
       // The keyboard may be busy with what brought this about, as in the chat's field, and then stays there.
       const at = document.activeElement;
+      const before = ui.getState().arranging!.before.focus;
       endPreview({ restore: at === document.body || at?.closest("[data-arrange-bar]") != null });
+      // A dialog over the canvas would give the keyboard back to what the preview took with it.
+      if (at?.closest('[data-slot="dialog-popup"]')) ui.setState({ outlived: before });
       toast.show({ title: why });
     }
 

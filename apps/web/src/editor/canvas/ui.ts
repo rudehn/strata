@@ -55,6 +55,11 @@ export interface CanvasUi {
    * to keep of the view meanwhile.
    */
   returning: Viewport | null;
+  /**
+   * Where the keyboard was before a preview that ended under a dialog, for the dialog to give it back to: what it was
+   * opened from may have been the preview's.
+   */
+  outlived: Element | null;
   /** Whether the list of shortcuts is open. */
   showingKeys: boolean;
   /** The edge that has the keyboard's focus. */
@@ -97,6 +102,7 @@ export const resting = (): CanvasUi => ({
   made: null,
   arranging: null,
   returning: null,
+  outlived: null,
   showingKeys: false,
   focusedEdge: null,
   target: null,
