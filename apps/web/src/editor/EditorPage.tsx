@@ -24,6 +24,7 @@ import { EditorToolbar } from "./EditorToolbar.tsx";
 import { KeysDialog } from "./KeysDialog.tsx";
 import { hiddenTypes } from "./hiddenTypes.ts";
 import { nameOf } from "./actions.ts";
+import { ArrangeBar } from "./arrange/ArrangeBar.tsx";
 import { createMemory, graphFor, leftBehind, pathOfLayer, selectionOf, stillThere, targetOf, viewOf } from "./layer.ts";
 import type { Memory } from "./layer.ts";
 import { isExpected, proposals, proposedOf, useKeptProposal, useProposal } from "./proposals.ts";
@@ -333,6 +334,7 @@ function Workspace({ store }: { store: EditorStore }) {
           </div>
           {/* Each layer has a canvas of its own. */}
           {waiting ? <Loading /> : <Canvas key={layer ?? ""} />}
+          <ArrangeBar />
         </div>
         <PropertiesPanel store={store} />
       </div>

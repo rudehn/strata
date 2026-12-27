@@ -1,0 +1,606 @@
+// Arranging a layer on a wide screen: the preview of a layout, and keeping it or not.
+import { randomUUID } from "node:crypto";
+import type { Page } from "@playwright/test";
+import type { Operation } from "@strata/core";
+import { atRest, expect, expectAccessible, test } from "./fixtures.ts";
+import { finger } from "./finger.ts";
+import { edge, node, openRack } from "./rack.ts";
+import type { Seeding } from "./rack.ts";
+
+const OFFICE = randomUUID();
+const ID = { cloud: randomUUID(), visitor: randomUUID() };
+const INSIDE = {
+  gateway: randomUUID(),
+  switch: randomUUID(),
+  files: randomUUID(),
+  mail: randomUUID(),
+  printer: randomUUID(),
+  scanner: randomUUID(),
+};
+
+/** An office with six things placed every which way, some connected to what is outside it. */
+const LAYER: Operation[] = [
+  node(OFFICE, "Office", 0, 0),
+  node(ID.cloud, "Cloud", 400, 0),
+  node(ID.visitor, "Visitor", 0, 240),
+  node(INSIDE.files, "Files", 0, 0, OFFICE),
+  node(INSIDE.printer, "Printer", 240, 40, OFFICE),
+  node(INSIDE.gateway, "Gateway", 480, 320, OFFICE),
+  node(INSIDE.mail, "Mail", 40, 400, OFFICE),
+  node(INSIDE.switch, "Switch", 280, 240, OFFICE),
+  node(INSIDE.scanner, "Scanner", 560, 80, OFFICE),
+  edge(ID.cloud, INSIDE.gateway, "internet"),
+  edge(INSIDE.gateway, INSIDE.switch, "uplink"),
+  edge(INSIDE.switch, INSIDE.files),
+  edge(INSIDE.switch, INSIDE.mail),
+  edge(INSIDE.switch, INSIDE.printer),
+  edge(INSIDE.printer, INSIDE.files),
+  edge(ID.visitor, INSIDE.printer, "prints"),
+];
+
+const open = (page: Page, seed: Seeding, operations: Operation[] = LAYER, layer: string = OFFICE) =>
+  openRack(page, seed, layer, operations);
+
+const button = (page: Page) => page.getByRole("button", { name: "Arrange", exact: true });
+const bar = (page: Page) => page.getByRole("group", { name: "Arrange", exact: true });
+const keep = (page: Page) => bar(page).getByRole("button", { name: "Keep" });
+const cancel = (page: Page) => bar(page).getByRole("button", { name: "Cancel" });
+const layout = (page: Page, name: string) => bar(page).getByRole("radio", { name, exact: true });
+const note = (page: Page) => page.locator("[data-preview-note]");
+const view = (page: Page) => page.locator(".react-flow__viewport").getAttribute("style");
+const panel = (page: Page) => page.getByRole("complementary");
+const nameOnCard = (page: Page) => page.locator(".react-flow__node input");
+const canvasCard = (page: Page, name: string) => page.locator(".react-flow__node", { hasText: name }).first();
+
+/** Where every card on the canvas is, in the model's pixels, by its name. */
+const places = (page: Page) =>
+  page.locator(".react-flow__node").evaluateAll((all) =>
+    Object.fromEntries(
+      all
+        .map((each) => [each.getAttribute("aria-label")!, (each as HTMLElement).style.transform] as const)
+        .sort(([a], [b]) => a.localeCompare(b)),
+    ),
+  );
+
+/** Where the nodes are saved. */
+const saved = async (seed: Seeding, model: string) => {
+  const { revision, nodes } = await seed.read(model);
+  return { revision, places: Object.fromEntries(nodes.map(({ name, x, y }) => [name, [x, y]])) };
+};
+
+/** Waits for the layout that is chosen to be shown, and for cards and view to come to rest. */
+async function shown(page: Page): Promise<void> {
+  await expect(keep(page)).toBeEnabled();
+  await atRest(page);
+  await still(page);
+}
+
+/** Waits for the view to stop moving. */
+async function still(page: Page): Promise<void> {
+  let last: string | null = null;
+  await expect.poll(async () => last === (last = await view(page))).toBe(true);
+}
+
+async function arrange(page: Page): Promise<void> {
+  await page.keyboard.press("l");
+  await shown(page);
+}
+
+test("L shows a preview that saves nothing until it is kept, and one undo takes all of it back", async ({ page, seed }) => {
+  const model = await open(page, seed);
+  const before = await saved(seed, model);
+  const drawn = await places(page);
+
+  await arrange(page);
+
+  await expect(note(page)).toHaveText("Preview - nothing is saved yet: Suggested");
+  await expect(layout(page, "Suggested")).toBeChecked();
+  await expect(layout(page, "Suggested")).toBeFocused();
+  await expect(button(page)).toHaveAttribute("aria-pressed", "true");
+  const previewed = await places(page);
+  expect(previewed).not.toEqual(drawn);
+  expect(await saved(seed, model)).toEqual(before);
+
+  await keep(page).click();
+
+  await expect(page.getByText("Arranged Office")).toBeVisible();
+  await expect(bar(page)).toBeHidden();
+  await expect(note(page)).toBeHidden();
+  expect(await places(page)).toEqual(previewed);
+  await expect.poll(async () => (await saved(seed, model)).revision).toBe(before.revision + 1);
+  const kept = await saved(seed, model);
+  expect(kept.places).not.toEqual(before.places);
+  // What is not in the layer stays where it was.
+  expect(kept.places.Cloud).toEqual(before.places.Cloud);
+
+  const undo = page.getByRole("button", { name: "Undo", exact: true }).first();
+  await undo.click();
+  await expect.poll(async () => (await saved(seed, model)).places).toEqual(before.places);
+  await expect(undo).toHaveAttribute("aria-disabled", "true");
+
+  await arrange(page);
+  await keep(page).click();
+  await expect.poll(async () => (await saved(seed, model)).places).toEqual(kept.places);
+  await page.reload();
+  await expect.poll(() => places(page)).toEqual(previewed);
+});
+
+test("each layout shows the cards in other places", async ({ page, seed }) => {
+  await open(page, seed);
+  await arrange(page);
+  const seen = new Map([["Suggested", await places(page)]]);
+
+  for (const name of ["Left to right", "Radial", "Force", "Grid"]) {
+    await layout(page, name).click();
+    await expect(layout(page, name)).toBeChecked();
+    await expect(note(page)).toHaveText(`Preview - nothing is saved yet: ${name}`);
+    await shown(page);
+    seen.set(name, await places(page));
+  }
+
+  for (const name of ["Radial", "Force", "Grid"]) expect(seen.get(name), name).not.toEqual(seen.get("Suggested"));
+  expect(seen.get("Radial")).not.toEqual(seen.get("Force"));
+});
+
+for (const [way, end] of [
+  ["Cancel", (page: Page) => cancel(page).click()],
+  ["Escape", (page: Page) => page.keyboard.press("Escape")],
+  ["L", (page: Page) => page.keyboard.press("l")],
+  ["the button", (page: Page) => button(page).click()],
+] as const) {
+  test(`${way} puts back the cards, the view and the focus`, async ({ page, seed }) => {
+    const model = await open(page, seed);
+    const before = await saved(seed, model);
+    await canvasCard(page, "Mail").focus();
+    await still(page);
+    const [drawn, looked] = [await places(page), await view(page)];
+    await arrange(page);
+    expect(await view(page)).not.toBe(looked);
+
+    await end(page);
+
+    await expect(bar(page)).toBeHidden();
+    await expect(note(page)).toBeHidden();
+    await expect.poll(() => places(page)).toEqual(drawn);
+    await expect.poll(() => view(page)).toBe(looked);
+    await expect(canvasCard(page, "Mail")).toBeFocused();
+    await expect(button(page)).toHaveAttribute("aria-pressed", "false");
+    expect(await saved(seed, model)).toEqual(before);
+  });
+}
+
+test("pressed with the pointer, ending gives the button the focus back", async ({ page, seed }) => {
+  await open(page, seed);
+  await button(page).click();
+  await shown(page);
+  await expect(layout(page, "Suggested")).toBeFocused();
+
+  await cancel(page).click();
+
+  await expect(button(page)).toBeFocused();
+});
+
+test("the arrows go through the layouts that can be had, and Enter keeps from them", async ({ page, seed }) => {
+  // No connection between two cards of the layer, so Radial and Force are not to be had.
+  const model = await open(page, seed, [
+    node(OFFICE, "Office", 0, 0),
+    node(ID.cloud, "Cloud", 400, 0),
+    node(INSIDE.files, "Files", 0, 0, OFFICE),
+    node(INSIDE.mail, "Mail", 240, 160, OFFICE),
+    edge(ID.cloud, INSIDE.mail),
+  ]);
+  await arrange(page);
+  for (const name of ["Radial", "Force"]) {
+    await expect(layout(page, name)).toBeDisabled();
+    await expect(layout(page, name)).toHaveAttribute("title", "There are no connections between the cards of this layer");
+    await expect(layout(page, name)).toHaveAccessibleDescription("There are no connections between the cards of this layer");
+  }
+
+  // It is the one stop of the group for Tab, which the keyboard comes back to from the buttons after it.
+  await expect(layout(page, "Suggested")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(cancel(page)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(layout(page, "Suggested")).toBeFocused();
+
+  await page.keyboard.press("ArrowRight");
+  await expect(layout(page, "Left to right")).toBeChecked();
+  await expect(layout(page, "Left to right")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(layout(page, "Grid")).toBeChecked();
+  await expect(layout(page, "Grid")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(layout(page, "Suggested")).toBeChecked();
+  await page.keyboard.press("ArrowLeft");
+  await expect(layout(page, "Grid")).toBeChecked();
+  await shown(page);
+  const grid = await places(page);
+
+  await page.keyboard.press("Enter");
+
+  await expect(bar(page)).toBeHidden();
+  await expect(page.getByText("Arranged Office")).toBeVisible();
+  expect(await places(page)).toEqual(grid);
+  await expect.poll(async () => (await saved(seed, model)).revision).toBe(2);
+});
+
+test("Enter keeps from the canvas, and on Cancel it cancels", async ({ page, seed }) => {
+  const model = await open(page, seed);
+  await arrange(page);
+  await cancel(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(bar(page)).toBeHidden();
+  expect((await saved(seed, model)).revision).toBe(1);
+
+  await arrange(page);
+  await page.locator("[data-canvas]").focus();
+  await page.keyboard.press("Enter");
+
+  await expect(page.getByText("Arranged Office")).toBeVisible();
+  await expect.poll(async () => (await saved(seed, model)).revision).toBe(2);
+});
+
+test("an arrangement that is there already is not saved again", async ({ page, seed }) => {
+  const model = await open(page, seed);
+  await arrange(page);
+  await layout(page, "Grid").click();
+  await shown(page);
+  await keep(page).click();
+  await expect.poll(async () => (await saved(seed, model)).revision).toBe(2);
+  await arrange(page);
+  await layout(page, "Grid").click();
+  await shown(page);
+
+  await keep(page).click();
+
+  await expect(page.getByText("Already arranged this way")).toBeVisible();
+  await expect(bar(page)).toBeHidden();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  expect((await saved(seed, model)).revision).toBe(2);
+});
+
+test("during a preview a drag pans, and nothing is edited, selected, opened or listed", async ({ page, seed }) => {
+  const model = await open(page, seed);
+  // Something to undo, and something selected.
+  await canvasCard(page, "Mail").click();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await saved(seed, model)).revision).toBe(2);
+  const before = await saved(seed, model);
+  await arrange(page);
+  const previewed = await places(page);
+  const address = page.url();
+
+  for (const name of ["Undo", "Redo", "Details"]) {
+    await expect(page.getByRole("button", { name, exact: true }).first()).toHaveAttribute("aria-disabled", "true");
+  }
+  await expect(page.getByRole("button", { name: "Add node" })).toHaveAttribute("aria-disabled", "true");
+  // The panel stays as it was, and its details take nothing.
+  await expect(panel(page)).toContainText("Mail");
+  await expect(panel(page).locator("[inert]")).toHaveCount(1);
+
+  const looked = await view(page);
+  const box = (await canvasCard(page, "Files").boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 60, at.y + 40, { steps: 4 });
+  await page.mouse.up();
+  expect(await view(page)).not.toBe(looked);
+  expect(await places(page)).toEqual(previewed);
+
+  const moved = (await canvasCard(page, "Files").boundingBox())!;
+  await page.mouse.dblclick(moved.x + moved.width / 2, moved.y + moved.height / 2);
+  await expect(nameOnCard(page)).toHaveCount(0);
+  await page.mouse.click(moved.x + moved.width / 2, moved.y + moved.height / 2, { button: "right" });
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  // An empty place, where a double click would add a node, and a box would be drawn with Shift.
+  const canvas = (await page.locator(".react-flow__pane").boundingBox())!;
+  await page.mouse.dblclick(canvas.x + 20, canvas.y + canvas.height - 20);
+  await page.keyboard.down("Shift");
+  await page.mouse.move(canvas.x + 10, canvas.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width - 40, canvas.y + canvas.height - 40, { steps: 4 });
+  await expect(page.locator(".react-flow__selection")).toHaveCount(0);
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+
+  await page.locator("[data-canvas]").focus();
+  for (const key of ["Delete", "Backspace", "n", "e", "m", "c", "o", "u", "ArrowRight", "ControlOrMeta+z", "ControlOrMeta+d", "ControlOrMeta+a", " ", "Shift+F10"]) {
+    await page.keyboard.press(key);
+  }
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(bar(page)).toBeVisible();
+  expect(page.url()).toBe(address);
+
+  await page.keyboard.press("Escape");
+
+  await expect(bar(page)).toBeHidden();
+  await expect(page.locator(".react-flow__node.selected")).toHaveCount(1);
+  await expect(canvasCard(page, "Mail")).toHaveClass(/selected/);
+  await expect(panel(page).locator("[inert]")).toHaveCount(0);
+  expect(await saved(seed, model)).toEqual(before);
+});
+
+test("Escape in the panel cancels and keeps the selection, and closing the panel cancels too", async ({ page, seed }) => {
+  await open(page, seed);
+  await canvasCard(page, "Mail").click();
+  await arrange(page);
+  await panel(page).getByRole("button", { name: "Close" }).focus();
+
+  await page.keyboard.press("Escape");
+
+  await expect(bar(page)).toBeHidden();
+  await expect(canvasCard(page, "Mail")).toHaveClass(/selected/);
+
+  await arrange(page);
+  await panel(page).getByRole("button", { name: "Close" }).click();
+
+  await expect(bar(page)).toBeHidden();
+  await expect(panel(page)).toBeHidden();
+});
+
+test("what was being typed is saved before the preview, and undone apart from it", async ({ page, seed }) => {
+  const model = await open(page, seed);
+  await canvasCard(page, "Mail").click();
+  const name = panel(page).getByRole("textbox", { name: "Name", exact: true });
+  await name.fill("Post");
+
+  await button(page).click();
+  await shown(page);
+  await expect.poll(async () => (await saved(seed, model)).revision).toBe(2);
+  expect(Object.keys((await saved(seed, model)).places)).toContain("Post");
+  await keep(page).click();
+  await expect.poll(async () => (await saved(seed, model)).revision).toBe(3);
+
+  await page.getByRole("button", { name: "Undo", exact: true }).first().click();
+
+  await expect.poll(async () => (await saved(seed, model)).revision).toBe(4);
+  expect(Object.keys((await saved(seed, model)).places)).toContain("Post");
+});
+
+test("while the engine is on its way Keep is off and the bar says it is working, and Grid can be had", async ({ page, seed }) => {
+  const model = await open(page, seed);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.context().route("**/layoutWorker-*.js", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const drawn = await places(page);
+
+  await page.keyboard.press("l");
+
+  await expect(bar(page).getByRole("status")).toHaveText("Working");
+  await expect(keep(page)).toBeDisabled();
+  await expect(note(page)).toBeVisible();
+  expect(await places(page)).toEqual(drawn);
+  await page.keyboard.press("Enter");
+  await expect(bar(page)).toBeVisible();
+
+  await layout(page, "Grid").click();
+  await shown(page);
+  await expect(bar(page).getByRole("status")).toHaveText("");
+  await keep(page).click();
+  await expect.poll(async () => (await saved(seed, model)).revision).toBe(2);
+  release();
+});
+
+test("the engine is fetched when first asked for, and works as the server serves it", async ({ page, seed }) => {
+  const fetched: string[] = [];
+  page.context().on("request", (request) => {
+    if (/layoutWorker-.*\.js$/.test(request.url())) fetched.push(request.url());
+  });
+  // The fixtures do not hear what the policy blocks inside a worker, so this one is listened to here.
+  const violations: string[] = [];
+  page.on("worker", (worker) => {
+    worker.on("console", (message) => violations.push(message.text()));
+    void worker.evaluate(() =>
+      addEventListener("securitypolicyviolation", (event) =>
+        console.error(`The policy (${event.violatedDirective}) blocked something`),
+      ),
+    );
+  });
+  await open(page, seed);
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  expect(fetched).toEqual([]);
+
+  await arrange(page);
+  for (const name of ["Left to right", "Force"]) {
+    await layout(page, name).click();
+    await shown(page);
+  }
+  await cancel(page).click();
+  await arrange(page);
+
+  expect(fetched).toHaveLength(1);
+  expect(violations).toEqual([]);
+});
+
+test("a layer with one card has the button off, and says why", async ({ page, seed }) => {
+  await open(page, seed, [node(OFFICE, "Office", 0, 0), node(INSIDE.files, "Files", 0, 0, OFFICE)]);
+  await expect(button(page)).toHaveAttribute("aria-disabled", "true");
+
+  await button(page).hover();
+  await expect(page.getByRole("tooltip")).toContainText("This layer has fewer than two cards");
+  await button(page).click({ force: true });
+  await page.keyboard.press("l");
+
+  await expect(bar(page)).toHaveCount(0);
+});
+
+test("loose cards alone can be had as Suggested and Grid", async ({ page, seed }) => {
+  await open(page, seed, [
+    node(OFFICE, "Office", 0, 0),
+    node(INSIDE.files, "Files", 0, 0, OFFICE),
+    node(INSIDE.mail, "Mail", 400, 320, OFFICE),
+    node(INSIDE.printer, "Printer", 40, 480, OFFICE),
+  ]);
+  await arrange(page);
+
+  for (const name of ["Suggested", "Grid"]) await expect(layout(page, name)).toBeEnabled();
+  for (const name of ["Left to right", "Radial", "Force"]) await expect(layout(page, name)).toBeDisabled();
+  await expect(layout(page, "Left to right")).toHaveAttribute("title", "There are no connections in this layer");
+});
+
+test("a card without a place of its own is arranged, and Keep gives it one", async ({ page, seed }) => {
+  const model = await open(page, seed, [
+    node(OFFICE, "Office", 0, 0),
+    node(INSIDE.files, "Files", 0, 0, OFFICE),
+    node(INSIDE.mail, "Mail", null, null, OFFICE),
+    edge(INSIDE.files, INSIDE.mail),
+  ]);
+  expect((await saved(seed, model)).places.Mail).toEqual([null, null]);
+
+  await arrange(page);
+  await keep(page).click();
+
+  await expect.poll(async () => (await saved(seed, model)).places.Mail).toEqual([expect.any(Number), expect.any(Number)]);
+});
+
+test("cards of many sizes are kept apart in every layout", async ({ page, seed }) => {
+  const sizes = [
+    [184, 64],
+    [232, 100],
+    [232, 160],
+    [232, 120],
+    [184, 64],
+    [232, 140],
+  ];
+  const resize = Object.values(INSIDE).map((id, index): Operation => {
+    const [width, height] = sizes[index]!;
+    return { op: "updateNode", id, set: { width: width!, height: height! } };
+  });
+  await open(page, seed, [...LAYER, ...resize]);
+  await arrange(page);
+
+  for (const name of ["Suggested", "Left to right", "Radial", "Force", "Grid"]) {
+    await layout(page, name).click();
+    await shown(page);
+    const boxes = await page.locator(".react-flow__node").evaluateAll((all) => all.map((each) => each.getBoundingClientRect().toJSON() as DOMRect));
+    for (const [index, a] of boxes.entries()) {
+      for (const b of boxes.slice(index + 1)) {
+        const apart = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        expect(apart, `${name}: ${JSON.stringify([a, b])}`).toBe(true);
+      }
+    }
+  }
+});
+
+test("the bar is kept clear of when the view is fitted, by the preview and by Zoom to fit", async ({ page, seed }) => {
+  await page.setViewportSize({ width: 1000, height: 420 });
+  await open(page, seed);
+  await arrange(page);
+  await layout(page, "Grid").click();
+  await shown(page);
+  const clear = async () => {
+    const top = (await bar(page).boundingBox())!.y;
+    for (const each of await page.locator(".react-flow__node").all()) {
+      const box = (await each.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(top);
+    }
+  };
+  await clear();
+
+  await page.mouse.move(100, 200);
+  await page.mouse.down();
+  await page.mouse.move(100, 350);
+  await page.mouse.up();
+  await page.keyboard.press("Shift+Digit1");
+  await still(page);
+
+  await clear();
+});
+
+test("a message stands clear of the bar", async ({ page, seed }) => {
+  await open(page, seed);
+  await canvasCard(page, "Scanner").click();
+  await page.keyboard.press("Delete");
+  // With the panel open there is no room beside the bar for one.
+  await canvasCard(page, "Mail").click();
+  const message = page.locator("[data-toast]").filter({ hasText: "Deleted Scanner" });
+  const bottom = async () => {
+    const box = (await message.boundingBox())!;
+    return box.y + box.height;
+  };
+  await arrange(page);
+
+  await expect.poll(async () => (await bottom()) <= (await bar(page).boundingBox())!.y).toBe(true);
+
+  // And where it was before, once the bar has gone.
+  await cancel(page).click();
+  await expect.poll(bottom).toBeGreaterThan(page.viewportSize()!.height - 24);
+});
+
+test("cards slide to their places, with lines out of sight meanwhile, and not where less motion is asked for", async ({ page, seed }) => {
+  await open(page, seed);
+  const sliding = page.locator("[data-sliding]");
+  const lines = () => page.locator(".react-flow__edges").evaluate((each) => getComputedStyle(each).visibility);
+  await arrange(page);
+  await expect(sliding).toHaveCount(0);
+  await layout(page, "Grid").click();
+  await shown(page);
+
+  // Both asked of the page in one go, as what slides is over in a moment.
+  const watch = () =>
+    page.evaluate(
+      () =>
+        new Promise<{ sliding: number; lines: string }>((resolve) => {
+          const canvas = document.querySelector("[data-canvas]")!;
+          new MutationObserver((_, observer) => {
+            if (!canvas.querySelector("[data-sliding]")) return;
+            const sliding = document.getAnimations().filter((each) => (each as CSSTransition).transitionProperty === "transform");
+            if (sliding.length === 0) return;
+            observer.disconnect();
+            resolve({ sliding: sliding.length, lines: getComputedStyle(canvas.querySelector(".react-flow__edges")!).visibility });
+          }).observe(canvas, { subtree: true, attributes: true });
+          setTimeout(() => resolve({ sliding: 0, lines: "" }), 3000);
+        }),
+    );
+  const before = await places(page);
+  const watched = watch();
+  await page.keyboard.press("ArrowLeft");
+  const seen = await watched;
+  await shown(page);
+  const after = await places(page);
+  const changed = Object.keys(after).filter((name) => after[name] !== before[name]);
+  expect(changed.length).toBeGreaterThan(2);
+  expect(seen.sliding).toBe(changed.length);
+  expect(seen.lines).toBe("hidden");
+  await expect(sliding).toHaveCount(0);
+  expect(await lines()).toBe("visible");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await shown(page);
+  const still = watch();
+  await page.keyboard.press("ArrowRight");
+  expect((await still).sliding).toBe(0);
+});
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`the bar is accessible in the ${colorScheme} theme`, async ({ page, seed }) => {
+    await page.emulateMedia({ colorScheme });
+    await open(page, seed);
+    await arrange(page);
+    await expectAccessible(page);
+  });
+}
+
+test.describe("with a finger", () => {
+  test.use({ hasTouch: true });
+
+  test("a long press on the canvas opens no menu during a preview", async ({ page, seed }) => {
+    await open(page, seed);
+    await arrange(page);
+    const touch = await finger(page);
+    const box = (await canvasCard(page, "Files").boundingBox())!;
+
+    await touch.down({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    await page.waitForTimeout(900);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await touch.up();
+
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(bar(page)).toBeVisible();
+  });
+});

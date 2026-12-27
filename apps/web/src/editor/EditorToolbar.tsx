@@ -1,14 +1,15 @@
 import { Button, cn, Toolbar, Tooltip, TooltipProvider } from "@rudehn/ui";
-import { Check, CloudAlert, CloudOff, LoaderCircle, Maximize, MessageSquare, PanelRight, Plus, Redo2, Search, Undo2 } from "lucide-react";
+import { Check, CloudAlert, CloudOff, LoaderCircle, Maximize, MessageSquare, Network, PanelRight, Plus, Redo2, Search, Undo2 } from "lucide-react";
 import { Link } from "react-router";
 import { useStore } from "zustand";
 import { Mark } from "../shell/Mark.tsx";
+import { cannotArrange } from "./arrange/preview.ts";
 import { Breadcrumbs } from "./Breadcrumbs.tsx";
 import type { Commands } from "./canvas/commands.ts";
 import { ConnectionTypes } from "./ConnectionTypes.tsx";
 import { useEditor } from "./canvas/ui.ts";
 import { useChatSettings } from "./chatSettings.ts";
-import { shortcut } from "./keys.ts";
+import { ariaShortcuts, shortcut } from "./keys.ts";
 import { useProposal } from "./proposals.ts";
 import type { SaveState } from "./store.ts";
 
@@ -30,7 +31,12 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
   const proposed = useStore(store, (state) => layer !== null && !state.graph.nodes.has(layer));
   const details = useStore(ui, (state) => state.details);
   const chat = useChatSettings();
-  const waiting = useProposal(modelId) !== null;
+  const proposal = useProposal(modelId);
+  const waiting = proposal !== null;
+  const arranging = useStore(ui, (state) => state.arranging !== null);
+  const cannot = useStore(store, (state) => cannotArrange(state.graph, layer, proposal));
+  // Once it is on, the button is what ends it, whatever has happened to the layer since.
+  const whyNot = arranging ? null : cannot;
   const chatName = waiting ? "Chat, a proposal is waiting" : "Chat";
   const saveState = useStore(store, (state) => state.saveState);
   const canUndo = useStore(store, (state) => state.canUndo);
@@ -39,6 +45,8 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
 
   /** Goes into the panel, or puts away the model's details if they are all it shows. */
   function toggleDetails() {
+    // During a preview nothing comes to the panel or leaves it.
+    if (arranging) return;
     const { nodes, edges } = store.getState().selection;
     if (ui.getState().tab !== "chat" && details && nodes.size + edges.size === 0) ui.setState({ details: false });
     else commands.editDetails();
@@ -47,6 +55,8 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
   /** Goes to the chat, or closes it if it shows, and the panel with it. */
   function toggleChat() {
     if (ui.getState().tab !== "chat") return void commands.ask();
+    // During a preview the selection is kept as it was.
+    if (arranging) return void ui.setState({ tab: "details" });
     ui.setState({ tab: "details", details: false, listing: null, looking: null });
     store.getState().select({ nodes: new Set(), edges: new Set() });
   }
@@ -86,7 +96,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
         <Toolbar label="Editing" className="shrink-0 gap-1 max-sm:w-full max-sm:flex-nowrap max-sm:justify-between max-sm:gap-0 max-sm:*:min-w-0 max-sm:*:focus-visible:-outline-offset-2">
           <Tooltip content="Add node" shortcut={shortcut("addNode")} side="bottom">
             {/* With the chat's button beside it, a narrow window has no room for the words. */}
-            <Button variant="outline" size="sm" aria-disabled={proposed} onClick={commands.addAtCentre} className={cn("max-sm:aspect-square max-sm:px-0", chat && "max-md:aspect-square max-md:px-0")}>
+            <Button variant="outline" size="sm" aria-disabled={proposed || arranging} onClick={commands.addAtCentre} className={cn("max-sm:aspect-square max-sm:px-0", chat && "max-md:aspect-square max-md:px-0")}>
               <Plus aria-hidden="true" />
               <span className={cn("max-sm:sr-only", chat && "max-md:sr-only")}>Add node</span>
             </Button>
@@ -97,13 +107,27 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
             </Button>
           </Tooltip>
           <Tooltip content="Undo" shortcut={shortcut("undo")} side="bottom">
-            <Button variant="ghost" size="icon" aria-label="Undo" aria-disabled={!canUndo} onClick={() => canUndo && void commands.undo()}>
+            <Button variant="ghost" size="icon" aria-label="Undo" aria-disabled={!canUndo || arranging} onClick={() => canUndo && void commands.undo()}>
               <Undo2 aria-hidden="true" />
             </Button>
           </Tooltip>
           <Tooltip content="Redo" shortcut={shortcut("redo")} side="bottom">
-            <Button variant="ghost" size="icon" aria-label="Redo" aria-disabled={!canRedo} onClick={() => canRedo && void commands.redo()}>
+            <Button variant="ghost" size="icon" aria-label="Redo" aria-disabled={!canRedo || arranging} onClick={() => canRedo && void commands.redo()}>
               <Redo2 aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          <Tooltip content={whyNot ?? "Arrange"} shortcut={whyNot ? undefined : shortcut("arrange")} side="bottom">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Arrange"
+              aria-keyshortcuts={ariaShortcuts("arrange")}
+              aria-pressed={arranging}
+              aria-disabled={whyNot !== null}
+              className="aria-pressed:[--button-fill:var(--secondary-hover)]"
+              onClick={commands.arrange}
+            >
+              <Network aria-hidden="true" />
             </Button>
           </Tooltip>
           <ConnectionTypes />
@@ -128,7 +152,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
             </Tooltip>
           )}
           <Tooltip content="Edit details" shortcut={shortcut("details")} side="bottom">
-            <Button variant="ghost" size="icon" aria-label="Details" aria-disabled={proposed} onClick={toggleDetails}>
+            <Button variant="ghost" size="icon" aria-label="Details" aria-disabled={proposed || arranging} onClick={toggleDetails}>
               <PanelRight aria-hidden="true" />
             </Button>
           </Tooltip>

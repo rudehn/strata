@@ -36,7 +36,7 @@ export function LayerNotes() {
   const own = viewOf(graph, layer, unseen).own.length;
   // In the order of the "Connections" list. A type the model has no connection of hides nothing.
   const off = [...ranksOf(graph.edges).keys()].filter((type) => unseen.has(type));
-  const noted = own > 0 || off.length > 0 || proposed || layout !== undefined;
+  const noted = own > 0 || off.length > 0 || proposed;
 
   function showAll(): void {
     hidden.getState().showAll();
@@ -45,9 +45,9 @@ export function LayerNotes() {
   }
 
   return (
-    <div data-layer-notes className={cn("flex max-w-full flex-col items-start gap-1", noted && "p-2")}>
+    <>
       {/* There before there is anything to say, or it would not be announced. */}
-      <div aria-live="polite" aria-atomic="true" className={layout ? "max-w-full" : "sr-only"}>
+      <div aria-live="polite" aria-atomic="true" className={layout ? cn("max-w-full px-2 pt-2", !noted && "pb-2") : "sr-only"}>
         {layout && (
           <p data-preview-note className={`${NOTE} gap-2 border-dashed border-primary-text pr-2`}>
             <Eye aria-hidden="true" className="size-3.5 shrink-0 text-primary-text" />
@@ -57,39 +57,43 @@ export function LayerNotes() {
           </p>
         )}
       </div>
-      {proposed && (
-        <p role="status" data-proposed-note className={`${NOTE} gap-2 border-dashed border-primary-text pr-2`}>
-          <Plus aria-hidden="true" className="size-3.5 shrink-0 text-primary-text" />
-          <span className="min-w-0 wrap-anywhere">Proposed - accept it to edit</span>
-        </p>
-      )}
-      {off.length > 0 && (
-        <div className={`${NOTE} gap-2 pr-0.5`}>
-          <span className="min-w-0 wrap-anywhere">{listed(off)} hidden</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 min-h-0 shrink-0 px-2 text-xs font-normal pointer-coarse:text-xs pointer-coarse:h-11 pointer-coarse:min-h-11"
-            onClick={showAll}
-          >
-            Show all
-          </Button>
+      {noted && (
+        <div data-layer-notes className={cn("flex max-w-full flex-col items-start gap-1 p-2", layout && "pt-1")}>
+          {proposed && (
+            <p role="status" data-proposed-note className={`${NOTE} gap-2 border-dashed border-primary-text pr-2`}>
+              <Plus aria-hidden="true" className="size-3.5 shrink-0 text-primary-text" />
+              <span className="min-w-0 wrap-anywhere">Proposed - accept it to edit</span>
+            </p>
+          )}
+          {off.length > 0 && (
+            <div className={`${NOTE} gap-2 pr-0.5`}>
+              <span className="min-w-0 wrap-anywhere">{listed(off)} hidden</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 min-h-0 shrink-0 px-2 text-xs font-normal pointer-coarse:text-xs pointer-coarse:h-11 pointer-coarse:min-h-11"
+                onClick={showAll}
+              >
+                Show all
+              </Button>
+            </div>
+          )}
+          {own > 0 && (
+            <button
+              type="button"
+              data-own-note
+              onClick={() => commands.list("own")}
+              className={`${NOTE} cursor-pointer gap-1 pr-1 text-left hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring`}
+            >
+              <span className="min-w-0 wrap-anywhere">
+                {own} {own === 1 ? "connection" : "connections"} of {nameOf(graph.nodes.get(layer!))} itself{" "}
+                {own === 1 ? "is" : "are"} not shown here
+              </span>
+              <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
+            </button>
+          )}
         </div>
       )}
-      {own > 0 && (
-        <button
-          type="button"
-          data-own-note
-          onClick={() => commands.list("own")}
-          className={`${NOTE} cursor-pointer gap-1 pr-1 text-left hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring`}
-        >
-          <span className="min-w-0 wrap-anywhere">
-            {own} {own === 1 ? "connection" : "connections"} of {nameOf(graph.nodes.get(layer!))} itself{" "}
-            {own === 1 ? "is" : "are"} not shown here
-          </span>
-          <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
-        </button>
-      )}
-    </div>
+    </>
   );
 }
