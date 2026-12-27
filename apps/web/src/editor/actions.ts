@@ -72,6 +72,30 @@ export function arrangeNodes(
   return error ? { refused: error.message } : "arranged";
 }
 
+/**
+ * Gives nodes new sizes, their top left corners staying where they are: one change.
+ * @returns why it was not made, or null.
+ */
+export function resizeNodes(
+  store: Pick<EditorStore, "getState">,
+  sizes: ReadonlyMap<string, { width: number; height: number }>,
+  summary: (what: string, changed: number) => string,
+): string | null {
+  const { graph, edit } = store.getState();
+  const changed = [...sizes].filter(([id, { width, height }]) => {
+    const node = graph.nodes.get(id);
+    return node && (node.width !== width || node.height !== height);
+  });
+  const [first] = changed;
+  if (!first) return null;
+  const what = changed.length === 1 ? nameOf(graph.nodes.get(first[0])) : count(changed.length, "node");
+  const error = edit(
+    summary(what, changed.length),
+    changed.map(([id, set]): Operation => ({ op: "updateNode", id, set })),
+  );
+  return error?.message ?? null;
+}
+
 /** @returns the new connection's id, or undefined if it could not be made. */
 export function connect(store: EditorStore, sourceId: string, targetId: string): string | undefined {
   const { graph, edit } = store.getState();

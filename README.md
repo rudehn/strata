@@ -103,6 +103,10 @@ The [design](docs/superpowers/specs/2026-12-26-arrange-design.md) has the detail
 - Connect to any node in the model, and move nodes into another node or back out, keeping their connections.
 - Edit names, types, descriptions and properties in a side panel.
   A property is text, a number, yes or no, a date or a link.
+- Show a node's description on its card, under its name and type.
+  A card shows as many whole lines of it as its height holds, and ends in an ellipsis where there is more.
+  A card of the default size shows none.
+  "Description on the card" in the side panel makes the cards of the selected nodes wide and tall enough, for five lines at most, or gives them the default size again.
 - Give a node or a connection a type in your own words, or none.
   Strata has no types of its own, and suggests those the model already uses.
 - Search the whole model by name, type, description or property, and go to what is found.

@@ -117,11 +117,14 @@ for (const [width, height] of [
         await wholly(button(page, "Accept"));
         await wholly(button(page, "Discard"));
         await shot("unreachable");
+        // Back online the model is read again. Changed before that read, the card would offer "Accept anyway" by the time
+        // of the tap that is to be refused.
+        const reread = page.waitForResponse((response) => response.url().endsWith(`/api/models/${id}`));
         await context.setOffline(false);
+        await reread;
 
         await seed.change(id, [{ op: "updateNode", id: DISK, set: { name: "Tape" } }]);
-        // The page may hear of the change first, and then there is no "Accept" left to refuse. Either way it asks anew.
-        await button(page, "Accept").tap({ timeout: 2000 }).catch(() => undefined);
+        await button(page, "Accept").tap();
         await expect(button(page, "Accept anyway")).toBeVisible();
         for (const name of ["Accept anyway", "Ask again", "Discard"]) await wholly(button(page, name));
         const tops = await Promise.all(["Accept anyway", "Discard"].map(async (name) => (await button(page, name).boundingBox())!.y));

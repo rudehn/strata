@@ -7,6 +7,8 @@ import { ArrowRight, ArrowUpRight, LogOut, Pencil, Plus, X } from "lucide-react"
 import type { LucideIcon } from "lucide-react";
 import { memo } from "react";
 import { nameOf } from "../actions.ts";
+import { CardDescription, useCardDescription } from "./CardDescription.tsx";
+import { NAME_CLASS } from "./description.ts";
 import { SIDES } from "./elements.ts";
 import type { CardNode } from "./elements.ts";
 import { InsideButton } from "./InsideButton.tsx";
@@ -53,6 +55,8 @@ export function CardSign({ sign, className }: { sign: Sign; className?: string }
  */
 export const ProposedCard = memo(function ProposedCard({ data }: NodeProps<CardNode>) {
   const { node, kind, inside, added } = data.ghost!;
+  const row = Boolean(node.type || inside);
+  const { measureName, text, lines } = useCardDescription(kind === "outside" ? undefined : node, row);
   return (
     <>
       {/* One that stands for what is outside looks as any card for outside does. It is never said what is in it. */}
@@ -61,14 +65,15 @@ export const ProposedCard = memo(function ProposedCard({ data }: NodeProps<CardN
       ) : (
         <div className="strata-card flex size-full flex-col justify-center overflow-hidden rounded-lg border-[1.5px] border-dashed border-primary-text bg-card px-3 text-card-foreground">
           <span
+            ref={measureName}
             className={cn(
-              "line-clamp-2 text-sm leading-[1.125rem] font-medium wrap-anywhere",
+              NAME_CLASS,
               !node.name.trim() && "text-muted-foreground italic",
             )}
           >
             {node.name.trim() ? node.name : nameOf(node)}
           </span>
-          {(node.type || inside) && (
+          {row && (
             <span className="flex gap-2 text-xs leading-4 text-muted-foreground">
               {node.type && <span className="truncate">{node.type}</span>}
               {inside && (
@@ -76,6 +81,7 @@ export const ProposedCard = memo(function ProposedCard({ data }: NodeProps<CardN
               )}
             </span>
           )}
+          <CardDescription text={text} lines={lines} />
         </div>
       )}
       {added ? <CardSign sign="added" /> : kind === "moved" && <CardSign sign="to" />}
