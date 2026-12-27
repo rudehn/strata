@@ -1,8 +1,10 @@
 import { isMore, positionOf } from "@strata/core";
 import type { Point } from "@strata/core";
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { StoreApi } from "zustand/vanilla";
 import type { Commands } from "./commands.ts";
 import { useEditor } from "./ui.ts";
+import type { CanvasUi } from "./ui.ts";
 import { layerOf } from "../layer.ts";
 
 // Where typing belongs to the thing typed in, a list of choices included.
@@ -27,9 +29,34 @@ const BIG_STEP = 32;
 // A held key repeats far more often than this, so a pause this long is the end of the move.
 const PAUSE = 600;
 
+/**
+ * Enter or Escape held on after it has ended a preview does nothing more, wherever the keyboard has gone back to. Kept
+ * from everything, as a button would take Enter for itself.
+ */
+function useSpentKeys(ui: StoreApi<CanvasUi>): void {
+  useEffect(() => {
+    // Those whose press was made during a preview. Only a repeat is ever kept back, so a release never seen is no harm.
+    const pressed = new Set<string>();
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Enter" && event.key !== "Escape") return;
+      const previewing = ui.getState().arranging !== null;
+      if (!event.repeat) {
+        if (previewing) pressed.add(event.key);
+        else pressed.delete(event.key);
+      } else if (!previewing && pressed.has(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [ui]);
+}
+
 export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Point>): void {
   const { store, ui, layer } = useEditor();
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useSpentKeys(ui);
 
   // From the drawing itself, so that no key pressed as a layer appears is lost, and so that a move by held arrow is
   // settled before the next layer lets go of what is in hand.

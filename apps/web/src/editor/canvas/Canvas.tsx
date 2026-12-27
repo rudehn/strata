@@ -344,13 +344,13 @@ export function Canvas() {
   useEffect(
     () =>
       selectionStore.subscribe(({ userSelectionRect }) => {
-        if (!boxing.current || !userSelectionRect) return;
+        if (!boxing.current || !userSelectionRect || ui.getState().arranging) return;
         const taken = cardsInBox(everyCard(), inModel(userSelectionRect, viewportStore.getState().transform));
         const { selection, select } = store.getState();
         if (taken.length === selection.nodes.size && taken.every((id) => selection.nodes.has(id))) return;
         select({ nodes: new Set(taken), edges: new Set() });
       }),
-    [store, selectionStore, viewportStore],
+    [store, ui, selectionStore, viewportStore],
   );
 
   // During a preview nothing on the canvas is selected, opened or added to: what it is given is for looking at.
@@ -362,8 +362,9 @@ export function Canvas() {
   }
 
   function onSelectionEnd() {
-    if (previewing) return;
+    // The box is let go of whatever else is going on, or clicks would go on being taken for part of it.
     boxing.current = false;
+    if (previewing) return;
     const { graph, selection, select } = store.getState();
     const within = viewOf(graph, layer, hidden.getState().types).lines.filter(
       ({ sourceId, targetId }) => selection.nodes.has(sourceId) && selection.nodes.has(targetId),

@@ -105,7 +105,7 @@ describe("EditorPage", () => {
 
     expect(await screen.findByRole("heading", { name: "There is no such model" })).toBeVisible();
     expect(screen.queryByRole("link", { name: "Open the trash" })).not.toBeInTheDocument();
-    expect(document.title).toBe("Strata");
+    await vi.waitFor(() => expect(document.title).toBe("Strata"));
   });
 
   it("says that a model in the trash can be restored from there", async () => {
@@ -121,12 +121,12 @@ describe("EditorPage", () => {
     fakeServer({ [`GET ${PATH}`]: [{ body: model }, notFound], "GET /api/trash": { body: [inTrash] } });
     show(`/models/${MODEL}`);
     await screen.findByRole("button", { name: "Add node" });
-    expect(document.title).toBe("Shop - Strata");
+    await vi.waitFor(() => expect(document.title).toBe("Shop - Strata"));
 
     window.dispatchEvent(new Event("focus"));
 
     expect(await screen.findByRole("heading", { name: "This model is in the trash" })).toBeVisible();
-    expect(document.title).toBe("Strata");
+    await vi.waitFor(() => expect(document.title).toBe("Strata"));
   });
 
   describe("the choice of hidden connection types", () => {
@@ -171,7 +171,7 @@ describe("EditorPage", () => {
     show("/nowhere");
 
     expect(await screen.findByRole("heading", { name: "There is no such page" })).toBeVisible();
-    expect(document.title).toBe("Strata");
+    await vi.waitFor(() => expect(document.title).toBe("Strata"));
   });
 });
 

@@ -3,7 +3,7 @@ import { isPhone } from "../../lib/phone.ts";
 import { useToast } from "@rudehn/ui";
 import { DEFAULT_NODE_SIZE, freeSpot, isMore, layerView, snap } from "@strata/core";
 import type { LayerId, MoreId, Point, Rect } from "@strata/core";
-import { useReactFlow } from "@xyflow/react";
+import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { useMemo } from "react";
 import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
@@ -35,6 +35,8 @@ const BLOCKED = {
 // The last thing said of a change taken back or made again. A phone shows one at a time, as two cover most of what is
 // left of the canvas above its sheet.
 let reversal: { close: () => void } | undefined;
+/** The message that offers to undo a deletion, the last of them. */
+let undoOffer: { close: () => void } | undefined;
 // The last message about a key pressed on a node outside: one at a time, from whatever layer.
 let outside: { close: () => void } | undefined;
 
@@ -42,6 +44,7 @@ export function useCommands() {
   const { store, ui, modelId, layer, memory, hidden } = useEditor();
   const navigate = useNavigate();
   const flow = useReactFlow();
+  const { connectionStore, selectionStore } = useReactFlowStoreApi();
   const toast = useToast();
   const refused = useRefuse();
 
@@ -218,6 +221,7 @@ export function useCommands() {
           },
         },
       });
+      undoOffer = said;
       // Undo takes back the last change: once that is another one, the offer would not be true.
       const stop = store.subscribe(({ latest }) => {
         if (latest === deleted) return;
@@ -525,10 +529,14 @@ export function useCommands() {
       if (previewing()) return cancelArranging();
       const { drag } = ui.getState();
       const proposal = proposals.getState()[modelId.toLowerCase()] ?? null;
-      if (drag || cannotArrange(store.getState().graph, here(), proposal) !== null) return;
+      // A box or a connection held by the pointer would go on being drawn over the preview.
+      const held = selectionStore.getState().userSelectionRect !== null || connectionStore.getState().connection.inProgress;
+      if (drag || held || cannotArrange(store.getState().graph, here(), proposal) !== null) return;
       const before = { viewport: flow.getViewport(), focus: document.activeElement };
       // What is being typed is saved first, as a change of its own.
       leave();
+      // Nothing can be undone during a preview, so no message is to offer it.
+      undoOffer?.close();
       ui.setState({ arranging: { kind: "suggested", shown: null, failed: false, before } });
     }
 
@@ -681,7 +689,7 @@ export function useCommands() {
       redo: () => reverse("redo"),
       fit: () => fitAll(flow),
     };
-  }, [store, ui, modelId, layer, memory, hidden, navigate, flow, toast, refused]);
+  }, [store, ui, modelId, layer, memory, hidden, navigate, flow, connectionStore, selectionStore, toast, refused]);
 }
 
 export type Commands = ReturnType<typeof useCommands>;

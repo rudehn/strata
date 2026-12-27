@@ -514,11 +514,13 @@ test("the bar is kept clear of when the view is fitted, by the preview and by Zo
 
 test("a message stands clear of the bar", async ({ page, seed }) => {
   await open(page, seed);
-  await canvasCard(page, "Scanner").click();
-  await page.keyboard.press("Delete");
   // With the panel open there is no room beside the bar for one.
   await canvasCard(page, "Mail").click();
-  const message = page.locator("[data-toast]").filter({ hasText: "Deleted Scanner" });
+  // Keeping says so, in a message that is still there when the next preview starts.
+  await arrange(page);
+  await keep(page).click();
+  const message = page.locator("[data-toast]").filter({ hasText: "Arranged Office" });
+  await expect(message).toBeVisible();
   const bottom = async () => {
     const box = (await message.boundingBox())!;
     return box.y + box.height;
@@ -585,6 +587,167 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expectAccessible(page);
   });
 }
+
+const selected = (page: Page) => page.locator(".react-flow__node.selected");
+
+/** Clicks two cards in turn, which selects each. */
+async function expectClickable(page: Page): Promise<void> {
+  for (const name of ["Files", "Mail"]) {
+    await canvasCard(page, name).click();
+    await expect(selected(page)).toHaveCount(1);
+    await expect(selected(page)).toContainText(name);
+  }
+}
+
+for (const [held, dragged] of [["pressed", 0], ["being drawn", 40]] as const) {
+  test(`L does nothing while a selection box is ${held}`, async ({ page, seed }) => {
+    await open(page, seed);
+    const pane = (await page.locator(".react-flow__pane").boundingBox())!;
+    const from = { x: pane.x + 20, y: pane.y + 60 };
+    await page.keyboard.down("Shift");
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + dragged, from.y + dragged, { steps: 3 });
+
+    await page.keyboard.press("l");
+
+    await expect(bar(page)).toHaveCount(0);
+    await page.mouse.move(pane.x + pane.width - 40, pane.y + pane.height - 100, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    await expect(bar(page)).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(selected(page)).toHaveCount(0);
+    await expectClickable(page);
+    await arrange(page);
+  });
+}
+
+test("L does nothing while a connection is being drawn", async ({ page, seed }) => {
+  await open(page, seed);
+  await canvasCard(page, "Files").hover();
+  const dot = (await canvasCard(page, "Files").locator(".react-flow__handle").last().boundingBox())!;
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(dot.x + 80, dot.y + 80, { steps: 4 });
+  await expect(page.locator(".react-flow__connection")).toHaveCount(1);
+
+  await page.keyboard.press("l");
+
+  await expect(bar(page)).toHaveCount(0);
+  // Let go on nothing, which makes no connection.
+  await page.mouse.up();
+  await expect(page.locator(".react-flow__connection")).toHaveCount(0);
+  await expectClickable(page);
+  await arrange(page);
+});
+
+/**
+ * Holds a key down long enough for it to repeat once, and lets go. More repeats than one could undo what the first did,
+ * as a third Enter closes the name field that the second opened.
+ */
+async function hold(page: Page, key: string): Promise<void> {
+  for (let each = 0; each < 2; each++) await page.keyboard.down(key);
+  await page.keyboard.up(key);
+}
+
+test("Enter held on after keeping does not press the button that started the preview", async ({ page, seed }) => {
+  await open(page, seed);
+  await button(page).click();
+  await shown(page);
+
+  await hold(page, "Enter");
+
+  await expect(page.getByText("Arranged Office")).toBeVisible();
+  await expect(button(page)).toBeFocused();
+  await expect(bar(page)).toHaveCount(0);
+  // Pressed anew it does what it always does.
+  await page.keyboard.press("Enter");
+  await expect(bar(page)).toBeVisible();
+});
+
+test("Enter held on after keeping does not open the card for outside that had the keyboard", async ({ page, seed }) => {
+  await open(page, seed);
+  await canvasCard(page, "Cloud").focus();
+  await arrange(page);
+  const url = page.url();
+
+  await hold(page, "Enter");
+
+  await expect(page.getByText("Arranged Office")).toBeVisible();
+  await expect(canvasCard(page, "Cloud")).toBeFocused();
+  expect(page.url()).toBe(url);
+});
+
+test("Enter held on after keeping does not name the selected card, until it is pressed anew", async ({ page, seed }) => {
+  await open(page, seed);
+  await canvasCard(page, "Mail").click();
+  await arrange(page);
+  await hold(page, "Enter");
+
+  await expect(page.getByText("Arranged Office")).toBeVisible();
+  await expect(canvasCard(page, "Mail")).toBeFocused();
+  await expect(nameOnCard(page)).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(nameOnCard(page)).toBeFocused();
+});
+
+test("Enter held on the Cancel button does nothing to what gets the keyboard back", async ({ page, seed }) => {
+  await open(page, seed);
+  await canvasCard(page, "Mail").click();
+  await arrange(page);
+  await cancel(page).focus();
+
+  await hold(page, "Enter");
+
+  await expect(bar(page)).toHaveCount(0);
+  await expect(canvasCard(page, "Mail")).toBeFocused();
+  await expect(nameOnCard(page)).toHaveCount(0);
+});
+
+test("Escape held on after cancelling leaves the selection, until it is pressed anew", async ({ page, seed }) => {
+  await open(page, seed);
+  await canvasCard(page, "Mail").click();
+  await arrange(page);
+
+  await hold(page, "Escape");
+
+  await expect(bar(page)).toHaveCount(0);
+  await expect(selected(page)).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(selected(page)).toHaveCount(0);
+});
+
+test("a press whose release was never seen does not keep the next press from working", async ({ page, seed }) => {
+  await open(page, seed);
+  await canvasCard(page, "Mail").click();
+  await arrange(page);
+  await page.keyboard.down("Escape");
+  await expect(bar(page)).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+
+  // A fresh press, which the page is told of without any release of the one before.
+  await canvasCard(page, "Mail").dispatchEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+
+  await expect(selected(page)).toHaveCount(0);
+});
+
+test("a preview closes a message that offers Undo, and the toolbar still undoes", async ({ page, seed }) => {
+  await open(page, seed);
+  await canvasCard(page, "Scanner").click();
+  await page.keyboard.press("Delete");
+  const said = page.locator("[data-toast]");
+  await expect(said).toContainText("Deleted Scanner");
+
+  await arrange(page);
+
+  // At once, as a message goes by itself in time.
+  expect(await said.count()).toBe(0);
+  await expect(layout(page, "Suggested")).toBeFocused();
+  await cancel(page).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(canvasCard(page, "Scanner")).toBeVisible();
+});
 
 test.describe("with a finger", () => {
   test.use({ hasTouch: true });
