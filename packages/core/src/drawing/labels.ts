@@ -88,7 +88,8 @@ function textWidth(measure: Measure, text: string, small = false): number {
 
 const heightOf = ({ lines, ends }: Pick<Label, "lines" | "ends">) => (ends ? TWO_ROWS : LABEL_HEIGHT * lines);
 
-const boxAt = (label: Label): Rect => ({
+/** The box a label takes up. */
+export const labelBox = (label: Label): Rect => ({
   x: label.x - label.width / 2,
   y: label.y - heightOf(label) / 2,
   width: label.width,
@@ -117,6 +118,12 @@ function wholeIn(measure: Measure, name: string, width: number): boolean {
   return lines <= 2;
 }
 
+/** Whether the first row shows whole in the label it was given, on its one line or its two. */
+export function showsWhole(measure: Measure, { name, small, sign }: Named, { width, lines }: Label): boolean {
+  const room = width - (sign ? SIGN : 0);
+  return lines === 2 ? wholeIn(measure, name, room) : textWidth(measure, name, small) + PADDING <= room;
+}
+
 /** The widest a label of this height can be on a line without hiding where it comes from and goes to. */
 function room({ x, y }: Point, height = LABEL_HEIGHT): number {
   const length = Math.hypot(x, y) || 1;
@@ -127,7 +134,7 @@ function room({ x, y }: Point, height = LABEL_HEIGHT): number {
 }
 
 /** The box round an arrowhead, whose point is at `end` and which comes from `before`. */
-function headBox(end: Point, before: Point): Rect {
+export function headBox(end: Point, before: Point): Rect {
   const length = Math.hypot(end.x - before.x, end.y - before.y) || 1;
   const x = end.x - ((end.x - before.x) / length) * (HEAD / 2);
   const y = end.y - ((end.y - before.y) / length) * (HEAD / 2);
@@ -176,7 +183,7 @@ interface Line {
 const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /** How much of the line from a to b is in the box. */
-function inside(box: Rect, a: Point, b: Point): number {
+export function lengthInside(box: Rect, a: Point, b: Point): number {
   let [from, to] = [0, 1];
   const [dx, dy] = [b.x - a.x, b.y - a.y];
   for (const [p, q] of [
@@ -197,7 +204,7 @@ function inside(box: Rect, a: Point, b: Point): number {
 function crossing(box: Rect, points: readonly Point[]): number {
   const wider = { x: box.x - 2, y: box.y - 2, width: box.width + 4, height: box.height + 4 };
   let length = 0;
-  for (let i = 1; i < points.length; i++) length += inside(wider, points[i - 1]!, points[i]!);
+  for (let i = 1; i < points.length; i++) length += lengthInside(wider, points[i - 1]!, points[i]!);
   return length;
 }
 
@@ -492,7 +499,7 @@ export class Labeller {
       last.edge = edge;
       last.choice = undefined;
       // The place it leaves may be what another name was waiting for.
-      if (last.label) this.#gone.push(boxAt(last.label));
+      if (last.label) this.#gone.push(labelBox(last.label));
       if (name === "" && !edge.sign) this.#pending.delete(last);
       else this.#pending.add(last);
       this.#unlabel(last);
@@ -585,14 +592,14 @@ export class Labeller {
       for (const { box, line } of this.#come) {
         for (const solid of line ? (line.loop ? [line.head, line.loop] : [line.head]) : [box!]) {
           for (const other of this.#labelGrid.near(solid)) {
-            if (other !== line && overlaps(boxAt(other.label!), solid)) again(other);
+            if (other !== line && overlaps(labelBox(other.label!), solid)) again(other);
           }
         }
         if (!line || line.points.length === 0) continue;
         for (const key of this.#labelGrid.along(line.points)) {
           for (const other of this.#labelGrid.at(key)) {
             // One on its own line is plainly that line's, whatever else passes under it.
-            if (other !== line && crossing(boxAt(other.label!), line.points) > 0) again(other);
+            if (other !== line && crossing(labelBox(other.label!), line.points) > 0) again(other);
           }
         }
       }
@@ -607,14 +614,14 @@ export class Labeller {
 
   /** What a name there would hide, or could be taken for part of. */
   #cost(line: Line, { label, beside }: Candidate, limit: number): number {
-    const box = boxAt(label);
+    const box = labelBox(label);
     let covered = 0;
     for (const id of this.#nodeGrid.near(box)) covered += area(box, this.#boxes.get(id)!);
     // A name where its own line is left out would be floating there, as good as on top of the card.
     for (const gap of line.gaps) covered += crossing(box, gap) * LABEL_HEIGHT;
     // What already costs too much needs no closer look.
     if (covered * 100 >= limit) return covered * 100;
-    for (const other of this.#labelGrid.near(box)) covered += area(box, boxAt(other.label!)) * ON_A_NAME;
+    for (const other of this.#labelGrid.near(box)) covered += area(box, labelBox(other.label!)) * ON_A_NAME;
     if (covered * 100 >= limit) return covered * 100;
     const lines = this.#lineGrid.near(box);
     for (const { head, loop } of lines) covered += area(box, head) + (loop ? area(box, loop) : 0);
@@ -666,7 +673,7 @@ export class Labeller {
       // Tried again when something near goes.
       line.content = places.length === 0;
     }
-    line.labelCells = this.#labelGrid.cells(boxAt(places[0] && !chosen ? places[0].label : line.label));
+    line.labelCells = this.#labelGrid.cells(labelBox(places[0] && !chosen ? places[0].label : line.label));
     this.#labelGrid.add(line.labelCells, line);
     this.#writable().set(line.edge.id, line.label);
   }

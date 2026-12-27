@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Point } from "@strata/core";
+import { rowsOf } from "@strata/core/drawing";
 import type { LayoutInput } from "./input.ts";
-import { scoreOf } from "./score.ts";
+import { judge, scoreOf, WEIGHTS } from "./score.ts";
 
 type Card = [id: string, x: number, y: number, size?: { width?: number; height?: number }];
 
@@ -82,6 +83,31 @@ describe("the score of an arrangement", () => {
     expect(score(layer([["a", 0, 0]], [["x", "a"]], outside))).toBeCloseTo(158 / 50);
     // With that and the card's 872 px, 24 px round them, 1264 px do not fit in 1100.
     expect(score(layer([["a", 0, 0, { width: 872 }]], [["x", "a"]], outside))).toBeCloseTo(158 / 50 + (1 - 1100 / 1264) * 20);
+  });
+
+  it("scores a layer whose lines say nothing as if it had no names to judge", () => {
+    const { input, places } = layer(SHARED, [["a", "b"], ["a", "c"]]);
+
+    expect(judge(input, places)).toMatchObject({ hidden: 0, cut: 0, ends: 0, cards: 0, names: 0, heads: 0, through: 0, near: 0 });
+  });
+
+  it("counts a name that the canvas would have no room for", () => {
+    // 24 px apart, which is nowhere near enough for a name, on the line or beside it.
+    const { input, places } = layer([["a", 0, 0], ["b", 208, 0]], [["a", "b"]]);
+    const said = { ...input, lines: input.lines.map((line) => ({ ...line, says: rowsOf("publishes", "", true) })) };
+
+    expect(judge(said, places).hidden).toBe(1);
+    expect(scoreOf(said, places) - scoreOf(input, places)).toBeCloseTo(WEIGHTS.hidden);
+  });
+
+  it("counts a line through a name, where there is nowhere else for it", () => {
+    const { input, places } = layer(
+      [["a", 0, 0], ["b", 272, 0], ["c", 136, -300], ["d", 136, 300]],
+      [["a", "b"], ["c", "d"]],
+    );
+    const said = { ...input, lines: input.lines.map((line) => (line.sourceId === "a" ? { ...line, says: rowsOf("places it", "", true) } : line)) };
+
+    expect(judge(said, places).through).toBe(1);
   });
 
   it("counts 1 for each 5 points of zoom lost to fit 1100 by 750 px", () => {
