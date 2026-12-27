@@ -1,6 +1,7 @@
 // Left to right and Suggested: ELK's layered layout, in columns that lines lead through from left to right.
 import { STAND_IN } from "@strata/core/drawing";
 import type { LineEnds } from "@strata/core/drawing";
+import { inOrder } from "./alike.ts";
 import { apart } from "./apart.ts";
 import { askEngine, childOf } from "./ask.ts";
 import type { Engine, Variation } from "./arrange.ts";
@@ -133,9 +134,10 @@ export function columns(input: LayoutInput, engine: Engine, turning: boolean): V
             "elk.layered.nodePlacement.strategy": placement,
             "elk.spacing.nodeNode": String(gap),
           };
-          const lay = counted
+          const laid = counted
             ? () => withOutside(input, engine, oriented, outer, options)
             : () => apartFromOutside(input, engine, oriented, options);
+          const lay = async () => inOrder(input.cards, input.lines, await laid());
           return { lay, turned };
         }),
       );

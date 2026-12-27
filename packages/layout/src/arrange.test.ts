@@ -293,6 +293,26 @@ describe("the invented layers", () => {
     expect(others.some((x) => x > middle)).toBe(true);
   });
 
+  it.each([
+    ["suggested", 2],
+    ["right", 1],
+  ] as const)("have the cards of a hub read by name down each column in %s", { timeout: SLOW }, async (kind, sides) => {
+    const places = await laid(inputOf(inventedLayers.hub), kind);
+    const columns = new Map<number, { name: string; y: number }[]>();
+    for (const [index, { name }] of inventedLayers.hub.cards.entries()) {
+      // The first card is the hub itself.
+      if (index === 0) continue;
+      const { x, y } = places.get(cardId(index))!;
+      columns.set(x, [...(columns.get(x) ?? []), { name, y }]);
+    }
+
+    expect(columns.size).toBe(sides);
+    for (const column of columns.values()) {
+      const names = column.sort((a, b) => a.y - b.y).map(({ name }) => name);
+      expect(names).toEqual([...names].sort());
+    }
+  });
+
   it("have no line under a card in Suggested of the layer with cards outside", { timeout: SLOW }, async () => {
     const input = inputOf(inventedLayers.outside);
 
