@@ -26,6 +26,7 @@ The test fails when a median misses a target:
 - In a model of that size with 500 nodes in every layer, the top and a layer inside it open in under 200 ms, from their addresses (from the start of the server's answer) and, for a layer, from the key that opens it or goes back up.
   Panning at the top and inside a layer has a 95th percentile frame under 20 ms.
 - Search in that model shows its results in under 100 ms.
+- "Suggested" arranges a layer of 20 cards, 30 connections and 6 outside cards in under 1 s, from the key to the cards at rest, with the layout engine loaded.
 
 The limits on opening from an address cover only what comes after the server begins to answer: receiving the answer, parsing it, and working out and drawing what it shows.
 The design asks for both together, server time and drawing, in under 200 ms.
@@ -142,6 +143,24 @@ An opening is timed to the frame that shows all that was asked for.
 | The first search to screen | 34 ms |
 | A one-letter search to screen | 20 ms |
 
+### Arrange
+
+Measured on 2026-12-27 on the same machine, with a load average between 4 and 7, the layout engine loaded.
+The time runs from the key `L`, or the click on "Force", to the cards and the view at rest, and so includes the slide of 250 ms.
+Each layer has 6 outside cards, and its connections include one to each.
+
+| Layer | Suggested | Force |
+| --- | --- | --- |
+| 20 cards, 30 connections | 0.37 s | |
+| 100 cards, 150 connections | 1.1 s | |
+| 150 cards, 225 connections | 1.6 s | 6.9 s |
+| 150 cards, 300 connections | 2.9 s | |
+| 300 cards, 450 connections | 0.46 s | |
+
+Only the first row has a limit.
+Up to 150 cards and 300 connections every variation of a layout is tried, and beyond that only the plain one, which is why 300 cards are quicker than 150.
+"Force" at 150 cards is the slowest choice, and the bar says that it is working meanwhile.
+
 ## One target is missed
 
 A model of 10,000 nodes in layers of 500, opened from an address on a first visit, takes about 253 ms (the top) and 237 ms (a layer) after the server's answer begins, against 200 ms.
@@ -154,6 +173,9 @@ The two were measured apart from the tables above, and do not add up to their fi
 The way under the target would be to send the open layer first.
 
 The limits are unchanged, so `npm run perf` fails on this case.
+
+On 2026-12-27, on the same machine with a load average between 3 and 5, two more limits were missed, by the version before "Arrange" (commit a2db7c3) as much as with it.
+Opening 500 nodes took 205 to 208 ms, and going up to a layer of 500 took 220 to 232 ms, both against 200 ms.
 
 ## What limits a model of 10,000 nodes
 

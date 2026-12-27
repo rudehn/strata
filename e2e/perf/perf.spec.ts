@@ -5,7 +5,7 @@ import { layerView } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerId, Operation } from "@strata/core";
 import type { Browser, CDPSession, Page } from "@playwright/test";
 import { expect, test, zoomToFit } from "../fixtures.ts";
-import { idOf, seeded } from "./seed.ts";
+import { idOf, layerToArrange, seeded } from "./seed.ts";
 
 // For a machine slower than the one the limits were set on.
 const SLACK = Number(process.env.PERF_SLACK ?? 1);
@@ -511,3 +511,85 @@ test("search in 10,000 nodes and 20,000 edges", async ({ page, seed }) => {
   expect.soft(median(first), "the first search, ms").toBeLessThan(100 * SLACK);
   expect.soft(median(letter), "a one-letter search, ms").toBeLessThan(100 * SLACK);
 });
+
+/**
+ * From a key going down, or a button lifting, to where the preview of an arrangement has come to rest: the chosen layout
+ * shown, the cards there and the view still.
+ */
+async function toRest(page: Page, type: "keydown" | "pointerup", act: () => Promise<void>): Promise<number> {
+  await page.evaluate((type) => {
+    const state = window as unknown as { rested?: number };
+    delete state.rested;
+    const timed = (event: Event) => {
+      window.removeEventListener(type, timed, { capture: true });
+      let since = 0;
+      let still = 0;
+      let last: string | undefined;
+      const look = (now: number) => {
+        const view = document.querySelector<HTMLElement>(".react-flow__viewport")!.style.transform;
+        // Keep is the one button that says whether it is off, and it is on once what is shown is what was chosen.
+        const shown = document.querySelector('[data-arrange-bar] button[aria-disabled="false"]');
+        if (shown && !document.querySelector("[data-sliding]") && view === last) still += 1;
+        else [since, still] = [now, 0];
+        last = view;
+        // Long enough for the view to have started to move, if it was going to.
+        if (still < 10) return void requestAnimationFrame(look);
+        state.rested = since - event.timeStamp;
+      };
+      requestAnimationFrame(look);
+    };
+    window.addEventListener(type, timed, { capture: true });
+  }, type);
+  await act();
+  await page.waitForFunction(() => (window as { rested?: number }).rested !== undefined, null, { timeout: 120_000 });
+  return page.evaluate(() => (window as unknown as { rested: number }).rested);
+}
+
+/** Times Suggested on a layer, and Force too where asked, with the engine loaded before the first of the runs. */
+async function arranging(page: Page, seed: Parameters<Parameters<typeof test>[2]>[0]["seed"], cards: number, connections: number, force = false) {
+  const { layer, operations } = layerToArrange(cards, connections);
+  const { id } = await seed.model(`Arranging ${cards}`);
+  await seed.change(id, operations);
+  await page.goto(`/models/${id}/${layer}`);
+  await expect(page.locator(".react-flow__node").first()).toBeVisible({ timeout: 60_000 });
+  await zoomToFit(page);
+  const bar = page.locator("[data-arrange-bar]");
+  async function ended(): Promise<void> {
+    await page.keyboard.press("Escape");
+    await expect(bar).toHaveCount(0);
+    // The view is on its way back.
+    await page.waitForTimeout(600);
+  }
+  await toRest(page, "keydown", () => page.keyboard.press("l"));
+  await ended();
+
+  const suggested: number[] = [];
+  const forced: number[] = [];
+  for (let run = 0; run < RUNS; run++) {
+    suggested.push(await toRest(page, "keydown", () => page.keyboard.press("l")));
+    if (force) forced.push(await toRest(page, "pointerup", () => page.getByRole("radio", { name: "Force" }).click()));
+    await ended();
+  }
+  const what = `arranging ${cards} cards and ${connections} connections`;
+  record(`${what}, Suggested to cards at rest`, suggested);
+  if (force) record(`${what}, Force to cards at rest`, forced);
+  return median(suggested);
+}
+
+test("Arrange, on a layer of 20 cards, 30 connections and 6 outside cards", async ({ page, seed }) => {
+  const took = await arranging(page, seed, 20, 30);
+
+  expect.soft(took, "Suggested on 20 cards, ms").toBeLessThan(1000 * SLACK);
+});
+
+// Recorded, with no limit. From more than 150 cards, or 300 connections, only the plain variation is tried.
+for (const [cards, connections, force] of [
+  [100, 150, false],
+  [150, 225, true],
+  [150, 300, false],
+  [300, 450, false],
+] as const) {
+  test(`Arrange, on a layer of ${cards} cards and ${connections} connections`, async ({ page, seed }) => {
+    await arranging(page, seed, cards, connections, force);
+  });
+}

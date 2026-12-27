@@ -74,6 +74,25 @@ Several connections between the same two cards are one line, counted by type: "w
 The five most used types each get a color and a pattern of their own, any connection can be given others, and the "Connections" list is the key.
 A line bends round a card in its way, or else passes under it with a gap, so that it is not taken to belong to it.
 
+## Arrange
+
+"Arrange" in the toolbar, or `L`, suggests where the cards of the open layer might stand, and nothing is saved until you choose "Keep".
+
+- "Suggested" is columns from left to right, with loose cards in a grid.
+  "Left to right", "Radial", "Force" and "Grid" are one press away, each shown on the real cards.
+- "Keep" saves the new places as one change, which one undo takes back.
+  "Cancel", `Escape` or `L` again puts the cards and the view back.
+- A preview is only for looking at: pan, zoom and "Zoom to fit" work, and nothing is edited or selected.
+  `U` ends it and goes up a layer.
+- A layout that could not be worked out is said on the bar, with "Try again".
+  Choosing that layout again tries it again too.
+- On a phone the choices are a sheet at the bottom, and the panel is put away until the preview ends.
+
+It works on the open layer only, on all of it, and runs in your browser.
+"Suggested", "Left to right" and "Force" use [ELK](https://eclipse.dev/elk/), the Eclipse Layout Kernel, as [elkjs](https://github.com/kieler/elkjs), which is offered under the [Eclipse Public License 2.0](https://www.eclipse.org/legal/epl-2.0/) or the GPL 3.0 or later.
+It is downloaded the first time you press "Arrange".
+The [design](docs/superpowers/specs/2026-12-26-arrange-design.md) has the details.
+
 ## What it does
 
 - Create, rename, duplicate and delete models.
@@ -99,10 +118,11 @@ The editor exists, with layers, search, hiding connections by type and the chat.
 The chat has been tested with a scripted language model only: the [trial](docs/trial.md) with a real one is still to be done.
 A history panel is not built.
 
-There is no MCP server for agents outside Strata, no automatic layout and no live updating between windows.
+There is no MCP server for agents outside Strata, and no live updating between windows.
+Agents, the chat among them, cannot arrange a layer.
 The REST API that the web app uses is the only programmatic way in.
 
-The [design](docs/superpowers/specs/2026-12-21-strata-design.md) describes all of it, [layers](docs/superpowers/specs/2026-12-22-layers-design.md) the second version, and [agent chat](docs/superpowers/specs/2026-12-23-agent-chat-design.md) the chat.
+The [design](docs/superpowers/specs/2026-12-21-strata-design.md) describes all of it, [layers](docs/superpowers/specs/2026-12-22-layers-design.md) the second version, [agent chat](docs/superpowers/specs/2026-12-23-agent-chat-design.md) the chat, and [arrange](docs/superpowers/specs/2026-12-26-arrange-design.md) the layouts.
 
 ## Security
 
@@ -234,9 +254,10 @@ On Linux, `host.docker.internal` is known only with this under the `app` service
 | `C` | Connect the selected node to any other |
 | `M` | Move the selected nodes into another node, or to the top |
 | `⌘D` | Duplicate the selected nodes, with what is inside them |
+| `L` | Arrange the layer, or end the preview of an arrangement |
 | `E` | Edit details of the selection, or of the open node or the model |
 | `A` | Open the chat and ask, where there is a chat |
-| `Enter` | Name the selected node or connection, or open a stand-in |
+| `Enter` | Name the selected node or connection, or open a stand-in; keep the arrangement that is previewed |
 | `Space` | Select the node or connection that has the focus |
 | `Tab`, `Shift+Tab` | Move the focus between nodes and connections |
 | Arrow keys | Move the selected nodes; with `Shift`, further |
@@ -245,7 +266,7 @@ On Linux, `host.docker.internal` is known only with this under the `app` service
 | `⌘A` | Select everything |
 | `Shift+1` | Zoom to fit |
 | `O` | Open the selected node |
-| `U` | Go up a layer |
+| `U` | Go up a layer, which ends a preview |
 | `Shift+F10` | Open the menu of actions |
 | `Escape` | Cancel a drag or what is being typed, then clear the selection |
 | `?` | List the shortcuts |

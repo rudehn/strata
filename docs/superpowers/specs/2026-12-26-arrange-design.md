@@ -83,6 +83,7 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 - Keep changes only cards whose place differs. With none, it saves nothing and says "Already arranged this way".
 - Cancel, Escape or pressing Arrange again puts the cards and the view back.
 - Going to another layer or to something found in this one, or closing the page, cancels.
+  `U` ends the preview and goes up.
 - If the layer changes meanwhile, from another tab or because a save was refused, the layout shown is worked out again. If too few cards are left, the preview ends.
 
 **Keyboard and screen readers**
@@ -94,11 +95,12 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 **On a phone**
 - The bar is a sheet at the bottom: the layouts in two rows, then Cancel and Keep. Each is at least 44 px high.
 - The button joins the toolbar's one row.
+- The panel is made unseen rather than closed, so that its scroll and tab are as they were, and the chat's button is off meanwhile.
 
 **Waiting and failing**
 - The layout engine loads the first time Arrange is pressed. If a layout takes over 200 ms, the bar shows that it is working, and Cancel still works.
 - A choice made while another is being worked out replaces it.
-- If the engine cannot be loaded or fails, the cards stay as they are, and a message says so and offers to try again. Grid does not need the engine.
+- If the engine cannot be loaded or fails, the cards stay as they are, and the bar says so for as long as that holds, with "Try again". Choosing the failed layout again tries it again too. Grid does not need the engine.
 
 ## How a layout is worked out
 

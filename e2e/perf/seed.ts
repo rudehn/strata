@@ -83,3 +83,41 @@ export function seeded(nodes: number, edges: number, layer = nodes): Operation[]
   }
   return operations;
 }
+
+/**
+ * One layer to arrange, inside a node of its own: `cards` of them, and `connections` of which one goes to each of
+ * `outside` nodes beside it. Every card is joined to an earlier one, and the rest of the connections are between any two,
+ * so that there are loops.
+ */
+export function layerToArrange(cards: number, connections: number, outside = 6): { layer: string; operations: Operation[] } {
+  const next = random(cards * 31 + connections);
+  const below = (count: number) => Math.floor(next() * count);
+  const layer = idOf("node", 100_000);
+  const columns = Math.ceil(Math.sqrt(cards * 0.8));
+  const node = (id: string, name: string, parentId: string | null, x: number, y: number): Operation => ({
+    op: "addNode",
+    node: { id, parentId, type: TYPES[below(TYPES.length)]!, name, description: "", properties: {}, x, y, width: 184, height: 64 },
+  });
+  const operations: Operation[] = [node(layer, "The layer", null, 0, 0)];
+  for (let i = 0; i < cards; i++) {
+    operations.push(node(idOf("node", i), `${PARTS[below(PARTS.length)]!} ${KINDS[below(KINDS.length)]!} ${i}`, layer, (i % columns) * COLUMN, Math.floor(i / columns) * ROW));
+  }
+  for (let i = 0; i < outside; i++) operations.push(node(idOf("node", 200_000 + i), `Outside ${i}`, null, 400, i * ROW));
+  const edge = (index: number, sourceId: string, targetId: string): Operation => ({
+    op: "addEdge",
+    edge: { id: idOf("edge", index), sourceId, targetId, type: LINKS[index % LINKS.length]!, name: "", color: null, pattern: null, properties: {} },
+  });
+  const pairs = new Set<string>();
+  const ends: [number, number][] = [];
+  const join = (a: number, b: number) => {
+    const pair = `${Math.min(a, b)} ${Math.max(a, b)}`;
+    if (a === b || pairs.has(pair)) return;
+    pairs.add(pair);
+    ends.push([a, b]);
+  };
+  for (let i = 1; i < cards && ends.length < connections - outside; i++) join(below(i), i);
+  while (ends.length < connections - outside) join(below(cards), below(cards));
+  operations.push(...ends.map(([a, b], i) => edge(i, idOf("node", a), idOf("node", b))));
+  for (let i = 0; i < outside; i++) operations.push(edge(ends.length + i, idOf("node", 200_000 + i), idOf("node", below(cards))));
+  return { layer, operations };
+}
