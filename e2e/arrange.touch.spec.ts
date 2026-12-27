@@ -1,0 +1,53 @@
+// Panning and zooming a preview with real touch input: the browser makes of it what it would of fingers.
+import { devices } from "@playwright/test";
+import type { Locator } from "@playwright/test";
+import { button, canvasCard, open, places, saved, shown, still } from "./arranging.ts";
+import { finger } from "./finger.ts";
+import { expect, test } from "./fixtures.ts";
+
+test.use(devices["Pixel 7"]);
+
+const box = async (locator: Locator) => (await locator.boundingBox())!;
+
+for (const width of [390, 360]) {
+  test(`at ${width} px one finger pans from a card, and two zoom`, async ({ page, seed }) => {
+    await page.setViewportSize({ width, height: 700 });
+      const model = await open(page, seed);
+    await button(page).tap();
+    await shown(page);
+    const drawn = await places(page);
+    const touch = await finger(page);
+    const middle = async () => {
+      const { x, y, width, height } = await box(canvasCard(page, "Switch"));
+      return { x: x + width / 2, y: y + height / 2 };
+    };
+
+    const from = await middle();
+    const to = { x: from.x + 40, y: from.y - 30 };
+    await touch.down(from);
+    await touch.move(from, to);
+    await touch.up();
+    await still(page);
+
+    // The view went, and the card with it, rather than the card across it.
+    const after = await middle();
+    expect(Math.abs(after.x - to.x)).toBeLessThanOrEqual(12);
+    expect(Math.abs(after.y - to.y)).toBeLessThanOrEqual(12);
+    expect(await places(page)).toEqual(drawn);
+    await expect(page.locator(".react-flow__node.selected")).toHaveCount(0);
+
+    const scale = () => page.locator(".react-flow__viewport").evaluate((it) => new DOMMatrix(getComputedStyle(it).transform).a);
+    const before = await scale();
+    const cdp = await page.context().newCDPSession(page);
+    const at = await middle();
+    const pair = (apart: number) => [{ x: at.x - apart, y: at.y }, { x: at.x + apart, y: at.y }];
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: pair(30) });
+    for (let apart = 40; apart <= 90; apart += 10) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: pair(apart) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await still(page);
+
+    expect(await scale()).toBeGreaterThan(before * 1.3);
+    expect(await places(page)).toEqual(drawn);
+    expect((await saved(seed, model)).revision).toBe(1);
+  });
+}

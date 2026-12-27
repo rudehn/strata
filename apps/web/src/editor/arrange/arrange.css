@@ -17,6 +17,17 @@
     bottom: calc(var(--arrange-bar) + var(--space-2));
   }
 
+  /* What the panel shows of one thing takes no edits during a preview, and its fields and buttons look it, as disabled
+     ones do. */
+  [data-off] :is(input, textarea, select, button, a, [role="checkbox"], [role="switch"], [role="group"]:has(> [role="combobox"])) {
+    opacity: 0.5;
+    cursor: default;
+  }
+  /* A field that is one box around what is typed in and its button is faded as a whole, and no part of it twice. */
+  [data-off] [role="group"]:has(> [role="combobox"]) > * {
+    opacity: 1;
+  }
+
   /* Only while cards are on their way, on the attribute that useSlide sets. Lines and names are not seen meanwhile, as
      they are drawn for where the cards will rest. Faded out rather than hidden, so that a line can still be given the
      keyboard. */

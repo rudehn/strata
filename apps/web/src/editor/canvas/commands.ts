@@ -463,7 +463,8 @@ export function useCommands() {
      * @returns whether there is a chat to show.
      */
     function ask(): boolean {
-      if (!chatSettings.getState().chat || ui.getState().drag) return false;
+      // On a phone there is nowhere to show the chat during a preview, where the panel is put away.
+      if (!chatSettings.getState().chat || ui.getState().drag || (previewing() && isPhone())) return false;
       settle();
       // Until the field is there, what is typed is meant for it, and means nothing to the canvas.
       document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });

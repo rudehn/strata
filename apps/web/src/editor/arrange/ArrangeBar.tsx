@@ -172,19 +172,24 @@ function Bar({ arranging }: { arranging: Arranging }) {
   }, [focusChosen]);
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-2">
+    // On a phone it is a sheet as wide as the screen, as the panel it stands in for is.
+    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-2 max-sm:bottom-0 max-sm:px-0">
       <div
         ref={bar}
         data-arrange-bar
         role="group"
         aria-label="Arrange"
-        className="pointer-events-auto relative flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card p-1.5 shadow-md"
+        className="pointer-events-auto relative flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card p-1.5 shadow-md max-sm:w-full max-sm:flex-col max-sm:items-stretch max-sm:gap-2 max-sm:rounded-t-xl max-sm:rounded-b-none max-sm:border-x-0 max-sm:border-b-0 max-sm:p-3 max-sm:pb-[calc(var(--space-3)+env(safe-area-inset-bottom))] max-sm:shadow-lg"
       >
-        <div data-arrange-status className="absolute bottom-full left-1/2 mb-2 w-max max-w-[calc(100vw-1rem)] -translate-x-1/2">
+        <div
+          data-arrange-status
+          // A failure on a phone is as wide as the buttons of the sheet, which its own button then lines up with.
+          className={cn("absolute bottom-full left-1/2 mb-2 w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 text-balance", failed && "max-sm:w-[calc(100vw-1.5rem)]")}
+        >
           <div
             className={cn(
               (slow || failed) && "flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground shadow-md",
-              failed && "py-0.5 pr-0.5 text-foreground max-sm:text-sm",
+              failed && "py-0.5 pr-0.5 text-foreground max-sm:justify-between max-sm:text-sm",
             )}
           >
             {/* There before there is anything to say, or it would not be announced. */}
@@ -213,7 +218,8 @@ function Bar({ arranging }: { arranging: Arranging }) {
           aria-label="Layout"
           value={kind}
           onValueChange={commands.pickLayout}
-          className="flex flex-wrap justify-center gap-0.5"
+          // Two rows in the sheet: the two of columns, then the others.
+          className="flex flex-wrap justify-center gap-0.5 max-sm:grid max-sm:grid-cols-6 max-sm:gap-2"
         >
           {offered.map(({ kind, name, reason }) => (
             <Radio.Root
@@ -224,7 +230,7 @@ function Bar({ arranging }: { arranging: Arranging }) {
               onClick={() => commands.pickLayout(kind)}
               title={reason ?? undefined}
               aria-describedby={reason ? `${why}${kind}` : undefined}
-              className="inline-flex h-(--control-height-compact) cursor-pointer items-center rounded-md border border-transparent px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring not-data-checked:not-data-disabled:hover:bg-secondary-hover not-data-checked:not-data-disabled:hover:text-foreground data-checked:border-input data-checked:bg-secondary-hover data-checked:text-foreground data-disabled:cursor-default data-disabled:text-[color:color-mix(in_srgb,var(--foreground)_50%,var(--background))]"
+              className="inline-flex h-(--control-height-compact) cursor-pointer items-center justify-center rounded-md border border-transparent px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground max-sm:col-span-2 max-sm:h-11 max-sm:border-border max-sm:data-disabled:border-[color:color-mix(in_srgb,var(--border)_50%,transparent)] max-sm:text-control max-sm:[&:nth-of-type(-n+2)]:col-span-3 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring not-data-checked:not-data-disabled:hover:bg-secondary-hover not-data-checked:not-data-disabled:hover:text-foreground data-checked:border-input data-checked:bg-secondary-hover data-checked:text-foreground data-disabled:cursor-default data-disabled:text-[color:color-mix(in_srgb,var(--foreground)_50%,var(--background))]"
             >
               {name}
             </Radio.Root>
@@ -238,11 +244,11 @@ function Bar({ arranging }: { arranging: Arranging }) {
               </span>
             ),
         )}
-        <div className="flex gap-1 border-border pl-3 sm:border-l max-sm:pl-0">
-          <Button variant="ghost" size="sm" onClick={commands.cancelArranging}>
+        <div className="flex gap-1 border-border sm:border-l sm:pl-3 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2 max-sm:border-t max-sm:pt-2">
+          <Button variant="ghost" size="sm" className="max-sm:h-11 max-sm:[--button-edge:var(--input)]" onClick={commands.cancelArranging}>
             Cancel
           </Button>
-          <Button variant="primary" size="sm" aria-disabled={!ready} onClick={commands.keepArrangement}>
+          <Button variant="primary" size="sm" className="max-sm:h-11" aria-disabled={!ready} onClick={commands.keepArrangement}>
             Keep
           </Button>
         </div>

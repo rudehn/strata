@@ -3,6 +3,7 @@ import { Check, CloudAlert, CloudOff, LoaderCircle, Maximize, MessageSquare, Net
 import { useMemo } from "react";
 import { Link } from "react-router";
 import { useStore } from "zustand";
+import { usePhone } from "../lib/phone.ts";
 import { Mark } from "../shell/Mark.tsx";
 import { cannotArrange } from "./arrange/preview.ts";
 import { Breadcrumbs } from "./Breadcrumbs.tsx";
@@ -35,6 +36,8 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
   const proposal = useProposal(modelId);
   const waiting = proposal !== null;
   const arranging = useStore(ui, (state) => state.arranging !== null);
+  // There is nowhere to show the chat during a preview on a phone, where the panel is put away.
+  const noChat = usePhone() && arranging;
   // Looked into only when the nodes change, as it goes through them all and the store changes far more often.
   const nodes = useStore(store, (state) => state.graph.nodes);
   const cannot = useMemo(() => cannotArrange({ nodes }, layer, proposal), [nodes, layer, proposal]);
@@ -57,6 +60,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
 
   /** Goes to the chat, or closes it if it shows, and the panel with it. */
   function toggleChat() {
+    if (noChat) return;
     if (ui.getState().tab !== "chat") return void commands.ask();
     // During a preview the selection is kept as it was.
     if (arranging) return void ui.setState({ tab: "details" });
@@ -141,7 +145,7 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
           </Tooltip>
           {chat && (
             <Tooltip content={chatName} shortcut={shortcut("ask")} side="bottom">
-              <Button variant="ghost" size="icon" aria-label={chatName} className="relative" onClick={toggleChat}>
+              <Button variant="ghost" size="icon" aria-label={chatName} aria-disabled={noChat} className="relative" onClick={toggleChat}>
                 <MessageSquare aria-hidden="true" />
                 {/* A dot where there was none, on the corner of the sign. */}
                 {waiting && (

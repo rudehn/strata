@@ -15,8 +15,11 @@ function subscribeTo(media: string) {
 
 const matches = (media: string) => window.matchMedia?.(media).matches ?? false;
 const whenCramped = subscribeTo(CRAMPED);
+const whenPhone = subscribeTo(PHONE);
 
 export const isPhone = () => matches(PHONE);
 const isCramped = () => matches(CRAMPED);
 /** Whether there is no height to spare, drawn again when that changes. */
 export const useCramped = () => useSyncExternalStore(whenCramped, isCramped);
+/** Whether this is a phone, drawn again when that changes. */
+export const usePhone = () => useSyncExternalStore(whenPhone, isPhone);

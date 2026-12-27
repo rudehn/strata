@@ -363,6 +363,8 @@ function Content({ about, children }: { about: string; children: ReactNode }) {
     <div
       ref={ref}
       inert={previewing}
+      // Faded, as what cannot be used is: see arrange.css.
+      data-off={previewing || undefined}
       onMouseDownCapture={(event) => {
         if (event.detail === 1) clicked.current = true;
         else if (stray(event)) {
@@ -411,6 +413,9 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const chat = useChatSettings();
   const tab = useStore(ui, (state) => state.tab);
   const chatting = chat !== null && tab === "chat";
+  // On a phone the panel and the bar of a preview are both at the bottom. It is made unseen rather than closed, so that
+  // its scroll and its side are as they were afterwards.
+  const putAway = useStore(ui, (state) => state.arranging !== null) && "max-sm:invisible";
   const open = usePanelOpen(chatting || subject !== null, chatting || entering || arrived);
   const room = useKeyboardRoom(open && chatting);
   const kind = subject?.kind;
@@ -582,7 +587,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
         onKeyDown={onKeyDown}
         onScrollCapture={onScroll}
         data-no-letters
-        className={cn("strata-panel max-sm:max-h-[45dvh]", cut && "[&>div:first-child>h2]:line-clamp-2")}
+        className={cn("strata-panel max-sm:max-h-[45dvh]", cut && "[&>div:first-child>h2]:line-clamp-2", putAway)}
       >
         {content}
       </SidePanel>
@@ -613,6 +618,7 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
                 "max-sm:has-data-[proposal]:h-[75dvh] max-sm:has-data-[proposal]:max-h-[75dvh]",
               )
             : "max-sm:max-h-[45dvh]",
+          putAway,
         )}
       >
         <TabsList aria-label="Panel" className="sticky top-0 z-[5] min-h-12 shrink-0 items-end bg-card px-2">

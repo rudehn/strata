@@ -88,7 +88,9 @@ export function roomOnCanvas(element: HTMLElement): Size {
 function inSight(): { box: DOMRect; top: number; bottom: number } | undefined {
   const box = canvas()?.getBoundingClientRect();
   if (!box) return undefined;
-  const panel = document.querySelector('[data-slot="side-panel"]')?.getBoundingClientRect();
+  // One that is put away, as on a phone during a preview, covers nothing.
+  const sheet = document.querySelector('[data-slot="side-panel"]');
+  const panel = sheet && getComputedStyle(sheet).visibility !== "hidden" ? sheet.getBoundingClientRect() : undefined;
   const above = panel && panel.left < box.right && panel.top < box.bottom ? panel.top : box.bottom;
   const bar = document.querySelector("[data-arrange-bar]")?.getBoundingClientRect();
   return { box, top: box.top + coveredTop(), bottom: Math.min(above, bar?.top ?? above) };

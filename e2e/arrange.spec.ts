@@ -1,5 +1,5 @@
 // Arranging a layer on a wide screen: the preview of a layout, and keeping it or not.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
 import { arrange, bar, button, cancel, canvasCard, ID, INSIDE, keep, LAYER, layout, note, OFFICE, open, panel, places, saved, shown, still, view } from "./arranging.ts";
 import { expect, expectAccessible, test } from "./fixtures.ts";
@@ -533,6 +533,58 @@ test("the panel is as it was after going from the chat to the details in a previ
   await expect(bar(page)).toBeHidden();
   await expect(panel(page)).toBeHidden();
 });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`${colorScheme}, what the panel shows looks off during a preview, and what still works does not`, async ({ page, seed }) => {
+    await page.emulateMedia({ colorScheme });
+    await open(page, seed);
+    const details = panel(page);
+    const working = [
+      page.getByRole("tab", { name: "Details" }),
+      page.getByRole("tab", { name: "Chat" }),
+      details.getByRole("button", { name: "Close" }),
+    ];
+    /** That these are faded during a preview and not before or after it, and the panel's own never. */
+    async function off(...controls: Locator[]): Promise<void> {
+      for (const each of [...controls, ...working]) await expect(each).toHaveCSS("opacity", "1");
+      // Not from a field, in which L is a letter.
+      await page.locator("[data-canvas]").focus();
+      await arrange(page);
+      for (const each of controls) await expect(each).toHaveCSS("opacity", "0.5");
+      for (const each of working) await expect(each).toHaveCSS("opacity", "1");
+      await expectAccessible(page);
+      await page.keyboard.press("Escape");
+      await expect(bar(page)).toBeHidden();
+      for (const each of controls) await expect(each).toHaveCSS("opacity", "1");
+    }
+
+    // A node.
+    await canvasCard(page, "Switch").click();
+    await off(
+      details.getByRole("textbox", { name: "Name" }),
+      // The whole of the field, whose border is around what is typed in.
+      details.getByRole("combobox", { name: "Type" }).locator(".."),
+      details.getByRole("button", { name: "Delete" }),
+      details.getByRole("button", { name: "Duplicate" }),
+      details.getByRole("button", { name: /^From Gateway/ }),
+    );
+
+    // A connection.
+    await page.getByRole("group", { name: "Connection from Gateway to Switch" }).focus();
+    await page.keyboard.press("Space");
+    await off(
+      details.getByRole("textbox", { name: "Name" }),
+      details.getByRole("button", { name: "Delete" }),
+      details.getByRole("button", { name: "Swap ends" }),
+    );
+
+    // Nothing selected, which shows the open node.
+    await page.locator("[data-canvas]").focus();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Details", exact: true }).click();
+    await off(details.getByRole("textbox", { name: "Name" }), details.getByRole("button", { name: "Add property" }));
+  });
+}
 
 for (const colorScheme of ["light", "dark"] as const) {
   test(`the bar is accessible in the ${colorScheme} theme`, async ({ page, seed }) => {
