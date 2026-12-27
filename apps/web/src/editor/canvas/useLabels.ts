@@ -1,9 +1,9 @@
 import type { Point, Rect } from "@strata/core";
 import { useEffect, useMemo, useState } from "react";
-import type { Routes } from "@strata/core/drawing";
+import { Labeller } from "@strata/core/drawing";
+import type { Label, Named, Routes } from "@strata/core/drawing";
 import type { LineEdge } from "./elements.ts";
-import { hasLabelFont, Labeller, loadLabelFont } from "./labels.ts";
-import type { Label, Named } from "./labels.ts";
+import { hasLabelFont, loadLabelFont, measureLabel } from "./labelFont.ts";
 import { rectOfArea, useViewArea } from "./useViewArea.ts";
 import type { Opening } from "./useViewArea.ts";
 
@@ -50,7 +50,7 @@ export function useLabels(
   useEffect(() => {
     if (!font) void loadLabelFont().then(() => setFont(true));
   }, [font]);
-  const labeller = useMemo(() => ({ font, of: new Labeller() }), [font]);
+  const labeller = useMemo(() => ({ font, of: new Labeller(measureLabel) }), [font]);
 
   const { area, readable } = useViewArea(
     opening,

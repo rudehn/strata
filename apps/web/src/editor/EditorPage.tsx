@@ -18,7 +18,7 @@ import { ConnectDialog } from "./canvas/ConnectDialog.tsx";
 import { DeleteDialog } from "./canvas/DeleteDialog.tsx";
 import { LayerNotes } from "./canvas/LayerNotes.tsx";
 import { MoveDialog } from "./canvas/MoveDialog.tsx";
-import { loadLabelFont } from "./canvas/labels.ts";
+import { loadLabelFont } from "./canvas/labelFont.ts";
 import { broughtIntoView, createUi, EditorContext, resting, useEditor } from "./canvas/ui.ts";
 import { EditorToolbar } from "./EditorToolbar.tsx";
 import { KeysDialog } from "./KeysDialog.tsx";

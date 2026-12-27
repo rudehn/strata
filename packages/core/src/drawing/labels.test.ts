@@ -1,8 +1,13 @@
-import type { Rect } from "@strata/core";
+import type { Rect } from "../geometry.ts";
 import { describe, expect, it } from "vitest";
-import { edgePath, routeLines } from "@strata/core/drawing";
-import { LABEL_HEIGHT, Labeller, placeLabels, TWO_ROWS } from "./labels.ts";
+import { edgePath } from "./edgePaths.ts";
+import { LABEL_HEIGHT, Labeller, placeLabels as placed, TWO_ROWS } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
+import { routeLines } from "./routes.ts";
+
+// A generous guess, as nothing here can measure a font.
+const measure = (text: string) => text.length * 6.6;
+const placeLabels = (nodes: ReadonlyMap<string, Rect>, edges: readonly Named[]) => placed(nodes, edges, measure);
 
 const rect = (x: number, y: number): Rect => ({ x, y, width: 184, height: 64 });
 
@@ -171,7 +176,7 @@ describe("a loop's name", () => {
 
 describe("a loop's name, after a change", () => {
   it("moves aside when a line is dragged across it", () => {
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     const loop = named("1", "a", "a", "retries later");
     const edges = [loop, named("2", "high", "low", "")];
     const at = (x: number) =>
@@ -203,7 +208,7 @@ describe("after a change", () => {
   const moved = (at: Map<string, Rect>, id: string, x: number, y: number) => new Map(at).set(id, rect(x, y));
 
   it("only the names near it are placed again", () => {
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     const before = labeller.update(nodes(), edges, VIEW);
 
     const after = labeller.update(moved(nodes(), "b", 600, 40), edges, VIEW);
@@ -213,7 +218,7 @@ describe("after a change", () => {
   });
 
   it("moves a name out from under a node that lands on it", () => {
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     const all = nodes().set("e", rect(2000, 2000));
     const label = labeller.update(all, edges, VIEW).get("1")!;
 
@@ -226,7 +231,7 @@ describe("after a change", () => {
   });
 
   it("keeps a name where it is while that still covers nothing, so it does not jump", () => {
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     // Pushed along its line by a card, which then goes.
     const blocked = nodes().set("e", rect(250, 0));
     const pushed = labeller.update(blocked, edges, VIEW).get("1")!;
@@ -238,7 +243,7 @@ describe("after a change", () => {
   });
 
   it("places names as their lines come into view, and none where nothing can be read", () => {
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     const top = { x: -100, y: -100, width: 900, height: 300 };
 
     expect([...labeller.update(nodes(), edges, top).keys()]).toEqual(["1"]);
@@ -247,7 +252,7 @@ describe("after a change", () => {
   });
 
   it("places a new edge's name and forgets one that has gone", () => {
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     labeller.update(nodes(), edges, VIEW);
 
     const labels = labeller.update(nodes(), [edges[1]!, named("3", "a", "c", "asks")], VIEW);
@@ -309,7 +314,7 @@ describe("where there is little room", () => {
   });
 
   it("keeps a name where it is for a place that is only a little better", () => {
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     const nodes = new Map([
       ["a", rect(0, 0)],
       ["b", rect(800, 0)],
@@ -326,7 +331,7 @@ describe("where there is little room", () => {
   });
 
   it("gives the place a renamed or cleared name leaves to one that had to cover something", () => {
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     const nodes = new Map([
       ["a", rect(0, 0)],
       ["b", rect(600, 0)],
@@ -347,7 +352,7 @@ describe("where there is little room", () => {
   });
 
   it("names the lines of a node again when it leaves and comes back with the same edges", () => {
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     const nodes = new Map([
       ["a", rect(0, 0)],
       ["b", rect(600, 0)],
@@ -425,7 +430,7 @@ describe("a second row, for where a line really ends", () => {
   });
 
   it("comes back when there is room again", () => {
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     const edges = [deep("uplink", "to Rack server 12")];
     expect(labeller.update(pair(106), edges, ALL).get("1")!.ends).toBe(false);
 
@@ -498,7 +503,7 @@ describe("a type that stands in for a name", () => {
   });
 
   it("comes back when there is room again", () => {
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     const edges = [typed("1", "a", "b", type)];
     expect(labeller.update(pair(100), edges, ALL).get("1")!.width).toBe(0);
 
@@ -545,7 +550,7 @@ describe("a name on a routed line", () => {
     const edges = [named("1", "a", "b", "reads")];
     const routes = routeLines(lines(edges), nodes);
 
-    const label = new Labeller().update(nodes, edges, ALL, routes).get("1")!;
+    const label = new Labeller(measure).update(nodes, edges, ALL, routes).get("1")!;
 
     const { at } = edgePath(nodes.get("a")!, nodes.get("b")!, 0, false, routes.get("1")!.bend);
     const box = boxOf(label);
@@ -561,7 +566,7 @@ describe("a name on a routed line", () => {
     const edges = [named("1", "a", "b", "reads")];
     const routes = routeLines(lines(edges), nodes);
 
-    const label = new Labeller().update(nodes, edges, ALL, routes).get("1")!;
+    const label = new Labeller(measure).update(nodes, edges, ALL, routes).get("1")!;
 
     const path = edgePath(nodes.get("a")!, nodes.get("b")!, 0);
     const [[from, to]] = routes.get("1")!.gaps as [readonly [number, number]];
@@ -573,7 +578,7 @@ describe("a name on a routed line", () => {
   it("is placed again when the route of its line changes, and left alone when it does not", () => {
     const nodes = new Map([["a", rect(0, 0)], ["b", rect(640, 0)], ["in", rect(320, 16)]]);
     const edges = [named("1", "a", "b", "reads")];
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     const straight = labeller.update(nodes, edges, ALL, new Map());
     const routes = routeLines(lines(edges), nodes);
 
@@ -595,11 +600,11 @@ describe("while no name can be read", () => {
       },
     });
 
-    expect(new Labeller().update(nodes, untouchable, null).size).toBe(0);
+    expect(new Labeller(measure).update(nodes, untouchable, null).size).toBe(0);
   });
 
   it("and the labeller says whether there are names to place in a view", () => {
-    const labeller = new Labeller();
+    const labeller = new Labeller(measure);
     expect(labeller.wants(ALL)).toBe(true);
 
     labeller.update(nodes, edges, { x: 5000, y: 5000, width: 100, height: 100 });

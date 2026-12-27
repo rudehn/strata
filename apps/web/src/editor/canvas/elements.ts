@@ -4,12 +4,11 @@ import type { Graph, GraphEdge, GraphNode, LayerLine, LayerView, Look, MoreCard,
 import { Position } from "@xyflow/react";
 import type { Edge, Node } from "@xyflow/react";
 import { fanOut, STRAIGHT, STAND_IN } from "@strata/core/drawing";
-import type { Route, Routes } from "@strata/core/drawing";
+import type { Label, Route, Routes } from "@strata/core/drawing";
 import { nameOf } from "../actions.ts";
 import { ranksOf } from "../ranks.ts";
 import type { Selection } from "../store.ts";
 import { descriptionOf } from "./description.ts";
-import type { Label } from "./labels.ts";
 import { lineText } from "./lineWords.ts";
 import type { LineText } from "./lineWords.ts";
 import type { Mark, ProposedCard } from "./proposed.ts";

@@ -1,8 +1,10 @@
 // Where each edge's name goes, so that names keep clear of the cards, of one another and of other lines.
-import type { Point, Rect } from "@strata/core";
-import { Grid, overlaps } from "@strata/core";
-import { edgePath, loopBox, loopHeight, loopMiddle, STRAIGHT } from "@strata/core/drawing";
-import type { EdgePath, Route, Routes } from "@strata/core/drawing";
+import type { Point, Rect } from "../geometry.ts";
+import { Grid, overlaps } from "../grid.ts";
+import { edgePath, loopBox, loopHeight, loopMiddle } from "./edgePaths.ts";
+import type { EdgePath } from "./edgePaths.ts";
+import { STRAIGHT } from "./routes.ts";
+import type { Route, Routes } from "./routes.ts";
 
 export interface Named {
   id: string;
@@ -60,34 +62,13 @@ const PLACES = [0.5, 0.38, 0.62, 0.28, 0.72, 0.2, 0.8];
 // For a line with a card across all but the gap next to one of its ends. Tried only after every other place, on the
 // line and beside it.
 const ENDS = [0.13, 0.87, 0.08, 0.92];
-const FONT = '12px "IBM Plex Sans Variable", sans-serif';
-const measured = new Map<string, number>();
-let context: OffscreenCanvasRenderingContext2D | null | undefined;
+/** How wide a text is in the labels' font, 12 px of IBM Plex Sans. What draws the names measures it as it draws it. */
+export type Measure = (text: string) => number;
 
 /** How wide a row is, in the labels' font or the smaller one of a second row. */
-function textWidth(text: string, small = false): number {
+function textWidth(measure: Measure, text: string, small = false): number {
   // And a pixel to spare, so that rounding cuts no name short.
   return Math.ceil(measure(text) * (small ? SMALL : 1)) + 1;
-}
-
-function measure(name: string): number {
-  let width = measured.get(name);
-  if (width !== undefined) return width;
-  context ??= typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1, 1).getContext("2d");
-  if (context) context.font = FONT;
-  // Where nothing can measure it, a generous guess.
-  width = context ? context.measureText(name).width : name.length * 6.6;
-  // One made in another font, while this one is on its way, is not worth keeping.
-  if (typeof document === "undefined" || document.fonts?.check(FONT) !== false) measured.set(name, width);
-  return width;
-}
-
-/** Whether names can be measured as they will be drawn. */
-export const hasLabelFont = (): boolean => typeof document === "undefined" || document.fonts?.check(FONT) !== false;
-
-/** Loads the labels' font. Names placed before it came were measured in another, so are to be placed again. */
-export async function loadLabelFont(): Promise<void> {
-  await document.fonts?.load(FONT);
 }
 
 const heightOf = ({ lines, ends }: Pick<Label, "lines" | "ends">) => (ends ? TWO_ROWS : LABEL_HEIGHT * lines);
@@ -103,14 +84,14 @@ const boxAt = (label: Label): Rect => ({
  * Lines a name is given in a box of this width. A second takes up what the first cannot, but only where no word is so
  * long that it would be broken in the middle.
  */
-function linesFor(name: string, width: number): 1 | 2 {
-  const fits = (text: string) => textWidth(text) + PADDING <= width;
+function linesFor(measure: Measure, name: string, width: number): 1 | 2 {
+  const fits = (text: string) => textWidth(measure, text) + PADDING <= width;
   return !fits(name) && name.includes(" ") && name.split(" ").every(fits) ? 2 : 1;
 }
 
 /** Whether all of a name shows in a box of this width, on one line or on the two it may take. */
-function wholeIn(name: string, width: number): boolean {
-  const fits = (text: string) => textWidth(text) + PADDING <= width;
+function wholeIn(measure: Measure, name: string, width: number): boolean {
+  const fits = (text: string) => textWidth(measure, text) + PADDING <= width;
   let [lines, line] = [1, ""];
   for (const word of name.split(" ")) {
     const longer = line ? `${line} ${word}` : word;
@@ -243,10 +224,10 @@ function between(gaps: Route["gaps"]): [number, number][] {
 }
 
 /** The places for a label along a line, the best first. */
-function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
+function candidates(measure: Measure, { edge, source, loops, path, route }: Line): Candidate[] {
   const { name, ends, named, small, offset, sign } = edge;
   const extra = sign ? SIGN : 0;
-  const full = textWidth(name, small) + PADDING + extra;
+  const full = textWidth(measure, name, small) + PADDING + extra;
   const widest = Math.min(WIDEST, full);
   // A type says less than a name, so is left out rather than cut short or put on top of something.
   const type = !named && !small;
@@ -283,8 +264,8 @@ function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
   const on: Size[] = [];
   const off: Size[] = [];
   // Not where the second row would have a name cut that shows whole without it.
-  if (ends && (full <= WIDEST || !wholeIn(name, Math.max(inline, beside) - extra))) {
-    const width = Math.min(WIDEST, Math.max(full, textWidth(ends, true) + PADDING + extra));
+  if (ends && (full <= WIDEST || !wholeIn(measure, name, Math.max(inline, beside) - extra))) {
+    const width = Math.min(WIDEST, Math.max(full, textWidth(measure, ends, true) + PADDING + extra));
     const both = { width, lines: 1, ends: true, form: 0, spare: true } as const;
     if (room(path.chord, TWO_ROWS) >= width) on.push({ ...both, dx: 0, dy: 0 });
     if (besideUpTo(width) >= width) off.push(...bothSides(both));
@@ -293,7 +274,7 @@ function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
   const narrowest = Math.min(NARROWEST, full);
   const first = (width: number) => {
     // Where a line ends is never wrapped: each of its two ends is cut on its own.
-    const lines = small ? 1 : linesFor(name, width - extra);
+    const lines = small ? 1 : linesFor(measure, name, width - extra);
     const form: Form = width < widest && lines === 1 ? 2 : 1;
     return { width, lines, ends: false, form, spare: droppable };
   };
@@ -349,6 +330,7 @@ const UNROUTED: Pick<Routes, "get"> = new Map<string, Route>();
  * near.
  */
 export class Labeller {
+  readonly #measure: Measure;
   readonly #boxes = new Map<string, Rect>();
   readonly #lines = new Map<string, Line>();
   /** The lines that end on each node. */
@@ -368,6 +350,10 @@ export class Labeller {
   // What has come and gone since names were last looked over.
   #come: { box?: Rect; line?: Line }[] = [];
   #gone: Rect[] = [];
+
+  constructor(measure: Measure) {
+    this.#measure = measure;
+  }
 
   /**
    * @param edges The same array as last time where no edge has changed, which saves looking at each of them.
@@ -650,7 +636,7 @@ export class Labeller {
   }
 
   #put(line: Line): void {
-    const places = candidates(line);
+    const places = candidates(this.#measure, line);
     const [best, least] = this.#choose(line, places);
     const chosen = places[best];
     if (chosen) {
@@ -694,6 +680,11 @@ export class Labeller {
 const EVERYWHERE: Rect = { x: -1e12, y: -1e12, width: 2e12, height: 2e12 };
 
 /** Every name, placed at once. The same input gives the same answer. */
-export function placeLabels(nodes: ReadonlyMap<string, Rect>, edges: readonly Named[]): Map<string, Label> {
-  return new Map(new Labeller().update(nodes, edges, EVERYWHERE));
+export function placeLabels(
+  nodes: ReadonlyMap<string, Rect>,
+  edges: readonly Named[],
+  measure: Measure,
+  routes?: Pick<Routes, "get">,
+): Map<string, Label> {
+  return new Map(new Labeller(measure).update(nodes, edges, EVERYWHERE, routes));
 }
