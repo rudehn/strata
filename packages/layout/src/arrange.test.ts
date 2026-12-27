@@ -209,6 +209,30 @@ describe("a layer whose lines have names", () => {
     },
     SLOW,
   );
+
+  /** Named lines between cards in pairs, four pairs of them, among this many cards. */
+  const namedPairs = (cards: number, linesEach: number) =>
+    inputOf({
+      cards: Array.from({ length: cards }, () => ({})),
+      links: Array.from({ length: 4 }, (_, pair) =>
+        Array.from({ length: linesEach }, (): [number, number, string] => [pair * 2, pair * 2 + 1, "reads"]),
+      ).flat(),
+    });
+
+  it.each([
+    ["over 100 cards", namedPairs(101, 1), 24],
+    ["over 200 lines", namedPairs(8, 51), 24],
+    ["of 100 cards and 200 lines", namedPairs(100, 50), 24 + 32],
+  ])(
+    "%s is laid out wider only while it is small enough to be quick",
+    async (_, input, calls) => {
+      const engine = watched();
+      await arrange(input, "right", engine);
+
+      expect(engine.graphs).toHaveLength(calls);
+    },
+    SLOW,
+  );
 });
 
 describe("an answer no longer wanted", { timeout: SLOW }, () => {

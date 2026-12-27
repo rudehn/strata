@@ -183,19 +183,27 @@ interface Line {
 const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /** How much of the line from a to b is in the box. */
-export function lengthInside(box: Rect, a: Point, b: Point): number {
-  let [from, to] = [0, 1];
+export function lengthInside({ x, y, width, height }: Rect, a: Point, b: Point): number {
+  const [right, bottom] = [x + width, y + height];
+  // Most steps are wholly to one side of the box, which is quick to tell. This is asked millions of times where a layer
+  // is large, so nothing is made along the way.
+  if ((a.x < x && b.x < x) || (a.x > right && b.x > right) || (a.y < y && b.y < y) || (a.y > bottom && b.y > bottom)) {
+    return 0;
+  }
   const [dx, dy] = [b.x - a.x, b.y - a.y];
-  for (const [p, q] of [
-    [-dx, a.x - box.x],
-    [dx, box.x + box.width - a.x],
-    [-dy, a.y - box.y],
-    [dy, box.y + box.height - a.y],
-  ] as const) {
-    if (p === 0) {
-      if (q < 0) return 0;
-    } else if (p < 0) from = Math.max(from, q / p);
-    else to = Math.min(to, q / p);
+  let from = 0;
+  let to = 1;
+  if (dx !== 0) {
+    const one = (x - a.x) / dx;
+    const other = (right - a.x) / dx;
+    from = Math.max(from, Math.min(one, other));
+    to = Math.min(to, Math.max(one, other));
+  }
+  if (dy !== 0) {
+    const one = (y - a.y) / dy;
+    const other = (bottom - a.y) / dy;
+    from = Math.max(from, Math.min(one, other));
+    to = Math.min(to, Math.max(one, other));
   }
   return to > from ? (to - from) * Math.hypot(dx, dy) : 0;
 }

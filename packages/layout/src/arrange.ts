@@ -13,6 +13,9 @@ const WIDENED = 4;
 // The most cards and lines for which every variation is tried. Work is limited by size alone, as a limit by the clock
 // would give a slow computer another result than a fast one.
 const MANY = { cards: 150, lines: 300 };
+// The most for which the best are laid out again with wider columns. Judging names takes long where there are many, and
+// eight layouts more would leave too little of the 5 seconds that the largest layer tried in full may take.
+const ROOMY = { cards: 100, lines: 200 };
 
 // In Node as in a browser. Declared here, as the package asks for the types of neither.
 declare const MessageChannel: new () => {
@@ -105,7 +108,8 @@ export async function arrange(
 
   if (!(await tryAll(variations))) return null;
   // Room between the columns is only wanted for names. Not every variation again, which would double the work.
-  if (!large && input.lines.some(({ says }) => says)) {
+  const roomy = input.cards.length <= ROOMY.cards && input.lines.length <= ROOMY.lines;
+  if (roomy && input.lines.some(({ says }) => says)) {
     const best = byScore().slice(0, WIDENED);
     if (!(await tryAll(best.flatMap(({ wider }) => wider?.() ?? [])))) return null;
   }
