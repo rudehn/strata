@@ -2,6 +2,7 @@
 import type { LayerId, MoreId, Point } from "@strata/core";
 import { createContext, useContext } from "react";
 import { createStore } from "zustand/vanilla";
+import type { Arranging } from "../arrange/preview.ts";
 import type { hiddenTypes } from "../hiddenTypes.ts";
 import type { Memory, Scrolled, Step } from "../layer.ts";
 import type { EditorStore, Selection } from "../store.ts";
@@ -46,6 +47,8 @@ export interface CanvasUi {
   restored: Step | null;
   /** A connection just made, both ends of which are to be brought into view once the panel has taken its room. */
   made: string | null;
+  /** The preview of an arrangement, while there is one. */
+  arranging: Arranging | null;
   /** Whether the list of shortcuts is open. */
   showingKeys: boolean;
   /** The edge that has the keyboard's focus. */
@@ -86,6 +89,7 @@ export const resting = (): CanvasUi => ({
   scrolled: null,
   restored: null,
   made: null,
+  arranging: null,
   showingKeys: false,
   focusedEdge: null,
   target: null,
