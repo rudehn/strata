@@ -91,7 +91,8 @@ A line bends round a card in its way, or else passes under it with a gap, so tha
 It works on the open layer only, on all of it, and runs in your browser.
 "Suggested", "Left to right" and "Force" use [ELK](https://eclipse.dev/elk/), the Eclipse Layout Kernel, as [elkjs](https://github.com/kieler/elkjs), which is offered under the [Eclipse Public License 2.0](https://www.eclipse.org/legal/epl-2.0/) or the GPL 3.0 or later.
 It is downloaded the first time you press "Arrange".
-The names, versions and licenses of the libraries shipped to the browser, with their texts, are in `licenses.txt`, which the server serves at `/licenses.txt`.
+The names, versions and licenses of the libraries shipped to the browser are in `licenses.txt`, which the server serves at `/licenses.txt`.
+It has the license text of each library that publishes one.
 The [design](docs/superpowers/specs/2026-12-26-arrange-design.md) has the details.
 
 ## What it does

@@ -120,7 +120,8 @@ for (const [width, height] of [
         await context.setOffline(false);
 
         await seed.change(id, [{ op: "updateNode", id: DISK, set: { name: "Tape" } }]);
-        await button(page, "Accept").tap();
+        // The page may hear of the change first, and then there is no "Accept" left to refuse. Either way it asks anew.
+        await button(page, "Accept").tap({ timeout: 2000 }).catch(() => undefined);
         await expect(button(page, "Accept anyway")).toBeVisible();
         for (const name of ["Accept anyway", "Ask again", "Discard"]) await wholly(button(page, name));
         const tops = await Promise.all(["Accept anyway", "Discard"].map(async (name) => (await button(page, name).boundingBox())!.y));
