@@ -1,0 +1,239 @@
+import { arrange } from "@strata/layout";
+import type { LayoutInput } from "@strata/layout";
+import { id } from "@strata/core/testFixtures";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { createLayoutClient } from "./layoutClient.ts";
+import type { Answer, Message } from "./layoutWorker.ts";
+
+/** A worker that keeps what it is told, and answers when the test says. */
+class FakeWorker {
+  told: Message[] = [];
+  ended = false;
+  onmessage: ((event: { data: Answer }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  postMessage(message: Message) {
+    this.told.push(message);
+  }
+  terminate() {
+    this.ended = true;
+  }
+  /** The ids of the runs it was told of. */
+  get runs(): number[] {
+    return this.told.flatMap((message) => ("id" in message ? [message.id] : []));
+  }
+  answer(answer: Answer) {
+    this.onmessage?.({ data: answer });
+  }
+  fail() {
+    this.onerror?.();
+  }
+}
+
+let workers: FakeWorker[];
+const start = () => {
+  const worker = new FakeWorker();
+  workers.push(worker);
+  return worker as unknown as Worker;
+};
+beforeEach(() => {
+  workers = [];
+});
+
+const card = (n: number) => ({ id: id(n), type: "service", name: `Node ${n}`, width: 184, height: 64 });
+/** Two cards and a line between them, which Suggested needs the engine for. */
+const input: LayoutInput = {
+  cards: [card(1), card(2)],
+  lines: [{ id: id(3), sourceId: id(1), targetId: id(2) }],
+  outside: [],
+  corner: { x: 0, y: 0 },
+};
+const placesAt = (x: number) => new Map([[id(1), { x, y: 0 }]]);
+
+/** The worker at this place among those started, and the id of the last run it was told of. */
+const lastRunOf = (at = 0) => ({ worker: workers[at]!, id: workers[at]!.runs.at(-1)! });
+
+describe("without the engine", () => {
+  test("Grid and Radial are worked out on the page, with no worker started", async () => {
+    const client = createLayoutClient(start);
+    for (const kind of ["grid", "radial"] as const) {
+      await expect(client.run(input, kind)).resolves.toEqual(await arrange(input, kind, null));
+    }
+    expect(workers).toEqual([]);
+  });
+
+  test("of two quick runs on the page, only the second gets places", async () => {
+    const client = createLayoutClient(start);
+    const first = client.run(input, "grid");
+    const second = client.run(input, "radial");
+    await expect(first).resolves.toBeNull();
+    await expect(second).resolves.toEqual(await arrange(input, "radial", null));
+  });
+});
+
+describe("with the engine", () => {
+  test("the worker is sent the run, and is kept for the next one", async () => {
+    const client = createLayoutClient(start);
+    const first = client.run(input, "suggested");
+    const { worker } = lastRunOf();
+    expect(worker.told).toEqual([{ id: lastRunOf().id, input, kind: "suggested" }]);
+    worker.answer({ id: lastRunOf().id, places: placesAt(8) });
+    await expect(first).resolves.toEqual(placesAt(8));
+
+    const second = client.run(input, "force");
+    worker.answer({ id: lastRunOf().id, places: placesAt(16) });
+    await expect(second).resolves.toEqual(placesAt(16));
+    expect(workers).toHaveLength(1);
+  });
+
+  test("of two quick runs, the first gives null and the second its places", async () => {
+    const client = createLayoutClient(start);
+    const first = client.run(input, "suggested");
+    const second = client.run(input, "right");
+    await expect(first).resolves.toBeNull();
+
+    const worker = workers[0]!;
+    worker.answer({ id: worker.runs[0]!, places: placesAt(8) });
+    worker.answer({ id: worker.runs[1]!, places: placesAt(16) });
+    await expect(second).resolves.toEqual(placesAt(16));
+  });
+
+  test("a worker that cannot be loaded rejects the run, and the next one starts another", async () => {
+    const client = createLayoutClient(start);
+    const first = client.run(input, "suggested");
+    workers[0]!.fail();
+    await expect(first).rejects.toThrow("The layout engine could not be loaded, or stopped");
+    expect(workers[0]!.ended).toBe(true);
+
+    const second = client.run(input, "suggested");
+    expect(workers).toHaveLength(2);
+    workers[1]!.answer({ id: lastRunOf(1).id, places: placesAt(8) });
+    await expect(second).resolves.toEqual(placesAt(8));
+  });
+
+  test("a run that throws in the worker rejects, and the worker is kept", async () => {
+    const client = createLayoutClient(start);
+    const first = client.run(input, "suggested");
+    workers[0]!.answer({ id: lastRunOf().id, error: "Error: no room" });
+    await expect(first).rejects.toThrow("Error: no room");
+
+    void client.run(input, "suggested");
+    expect(workers).toHaveLength(1);
+    expect(workers[0]!.ended).toBe(false);
+  });
+
+  test("a worker that cannot be started rejects the run, and the next one tries again", async () => {
+    const refused = vi.fn<() => Worker>(() => {
+      throw new Error("Not allowed");
+    });
+    const client = createLayoutClient(refused);
+    await expect(client.run(input, "suggested")).rejects.toThrow("Not allowed");
+    await expect(client.run(input, "suggested")).rejects.toThrow("Not allowed");
+    expect(refused).toHaveBeenCalledTimes(2);
+  });
+
+  test("stop gives null, tells the worker, and an answer after it is ignored", async () => {
+    const client = createLayoutClient(start);
+    const run = client.run(input, "suggested");
+    const { worker, id: ran } = lastRunOf();
+    client.stop();
+    expect(worker.told.at(-1)).toEqual({ stop: true });
+    worker.answer({ id: ran, places: placesAt(8) });
+    await expect(run).resolves.toBeNull();
+  });
+
+  test("a failing worker does not reject a run that is worked out on the page", async () => {
+    const client = createLayoutClient(start);
+    void client.run(input, "suggested");
+    const run = client.run(input, "grid");
+    workers[0]!.fail();
+    await expect(run).resolves.toEqual(await arrange(input, "grid", null));
+  });
+});
+
+describe("a worker too busy to hear that its run is no longer wanted", () => {
+  beforeEach(() => vi.useFakeTimers());
+
+  test("is ended after 300 ms, and the wanted run goes to a new one", async () => {
+    const client = createLayoutClient(start);
+    void client.run(input, "suggested");
+    const second = client.run(input, "force");
+    vi.advanceTimersByTime(299);
+    expect(workers).toHaveLength(1);
+    expect(workers[0]!.ended).toBe(false);
+
+    vi.advanceTimersByTime(1);
+    expect(workers[0]!.ended).toBe(true);
+    expect(workers).toHaveLength(2);
+    expect(workers[1]!.told).toEqual([{ id: workers[0]!.runs[1], input, kind: "force" }]);
+    workers[1]!.answer({ id: lastRunOf(1).id, places: placesAt(8) });
+    await expect(second).resolves.toEqual(placesAt(8));
+  });
+
+  test("is kept if it answers the stale run in time", () => {
+    const client = createLayoutClient(start);
+    void client.run(input, "suggested");
+    void client.run(input, "force");
+    vi.advanceTimersByTime(299);
+    workers[0]!.answer({ id: workers[0]!.runs[0]!, places: null });
+    vi.advanceTimersByTime(10_000);
+    expect(workers).toHaveLength(1);
+    expect(workers[0]!.ended).toBe(false);
+  });
+
+  test("is not given longer by each further run", () => {
+    const client = createLayoutClient(start);
+    void client.run(input, "suggested");
+    for (let pressed = 0; pressed < 3; pressed += 1) {
+      void client.run(input, "force");
+      vi.advanceTimersByTime(100);
+    }
+    expect(workers[0]!.ended).toBe(true);
+    expect(workers[1]!.runs).toEqual([workers[0]!.runs.at(-1)]);
+  });
+
+  test("is not ended for the run that is wanted, however long it takes", () => {
+    const client = createLayoutClient(start);
+    void client.run(input, "suggested");
+    vi.advanceTimersByTime(60_000);
+    expect(workers[0]!.ended).toBe(false);
+  });
+
+  test.each([
+    ["stop", (client: ReturnType<typeof createLayoutClient>) => client.stop()],
+    ["a run on the page", (client: ReturnType<typeof createLayoutClient>) => void client.run(input, "grid")],
+  ])("is ended after %s too, and no other is started until one is asked for", (_, leave) => {
+    const client = createLayoutClient(start);
+    void client.run(input, "suggested");
+    leave(client);
+    expect(workers[0]!.told.at(-1)).toEqual({ stop: true });
+    vi.advanceTimersByTime(300);
+    expect(workers[0]!.ended).toBe(true);
+    expect(workers).toHaveLength(1);
+
+    void client.run(input, "suggested");
+    expect(workers).toHaveLength(2);
+  });
+
+  test("is no longer heard once ended", async () => {
+    const client = createLayoutClient(start);
+    void client.run(input, "suggested");
+    const second = client.run(input, "force");
+    vi.advanceTimersByTime(300);
+    workers[0]!.fail();
+    workers[0]!.answer({ id: workers[0]!.runs[1]!, places: placesAt(8) });
+    workers[1]!.answer({ id: lastRunOf(1).id, places: placesAt(16) });
+    await expect(second).resolves.toEqual(placesAt(16));
+  });
+
+  test("rejects the wanted run if the new one cannot be started", async () => {
+    let started = 0;
+    const client = createLayoutClient(() => {
+      if (started++ > 0) throw new Error("Not allowed");
+      return start();
+    });
+    void client.run(input, "suggested");
+    const second = expect(client.run(input, "force")).rejects.toThrow("Not allowed");
+    vi.advanceTimersByTime(300);
+    await second;
+  });
+});

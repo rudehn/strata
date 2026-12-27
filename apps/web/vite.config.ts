@@ -7,10 +7,16 @@ import type { Plugin } from "vite";
 // The chat's own code and what only it uses: nothing of it is to be downloaded before the chat is opened.
 const CHAT_ONLY = /[\\/]src[\\/]chat[\\/]|node_modules[\\/](ai|@ai-sdk|react-markdown|remark-[a-z-]+|micromark[a-z-]*|mdast-[a-z-]+)[\\/]/;
 
-/** Fails the build if the chat's code would be downloaded with the page. */
-function chatApart(): Plugin {
+// What is fetched only once it is asked for. ELK, the layout engine, is large, and only its worker is to hold it.
+const LATER = [
+  { what: "The chat's code", test: CHAT_ONLY },
+  { what: "ELK", test: /node_modules[\\/]elkjs[\\/]/ },
+];
+
+/** Fails the build if any of that would be downloaded with the page. */
+function fetchedLater(): Plugin {
   return {
-    name: "chat-apart",
+    name: "fetched-later",
     apply: "build",
     generateBundle(_, bundle) {
       const chunks = new Map(Object.values(bundle).flatMap((each) => (each.type === "chunk" ? [[each.fileName, each]] : [])));
@@ -22,8 +28,10 @@ function chatApart(): Plugin {
           if (next && !fetched.includes(next)) fetched.push(next);
         }
       }
-      const found = fetched.flatMap(({ moduleIds }) => moduleIds.filter((id) => CHAT_ONLY.test(id)));
-      if (found.length > 0) this.error(`The chat's code would be downloaded with the page:\n${found.join("\n")}`);
+      for (const { what, test } of LATER) {
+        const found = fetched.flatMap(({ moduleIds }) => moduleIds.filter((id) => test.test(id)));
+        if (found.length > 0) this.error(`${what} would be downloaded with the page:\n${found.join("\n")}`);
+      }
     },
   };
 }
@@ -37,8 +45,10 @@ export default defineConfig({
     },
     react(),
     tailwindcss(),
-    chatApart(),
+    fetchedLater(),
   ],
+  // As the worker is started: a module.
+  worker: { format: "es" },
   // The content security policy allows no data: URLs for fonts or scripts, so nothing is inlined as one.
   build: {
     assetsInlineLimit: 0,
