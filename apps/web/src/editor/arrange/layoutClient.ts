@@ -29,31 +29,32 @@ export function createLayoutClient(start: () => Worker = startWorker): LayoutCli
   let ready = false;
   let wanted: Wanted | undefined;
   let lastId = 0;
-  /** The runs the worker has been sent and not answered. */
-  const unanswered = new Set<number>();
-  let ending: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * The runs the worker has been sent and not answered, each with the timer that ends the worker over it, once it is no
+   * longer wanted. Each has one of its own, as the patience with a run is counted from when that one was given up.
+   */
+  const unanswered = new Map<number, ReturnType<typeof setTimeout> | undefined>();
 
   /** Ends the worker, if there is one. */
   function end() {
     worker?.terminate();
     worker = undefined;
     ready = false;
+    for (const ending of unanswered.values()) clearTimeout(ending);
     unanswered.clear();
-    watch();
+  }
+
+  function overdue() {
+    const waiting = wanted && unanswered.has(wanted.message.id) ? wanted : undefined;
+    end();
+    if (waiting) send(waiting);
   }
 
   /** Has the worker ended if, once loaded, it stays busy with what is no longer wanted. */
   function watch() {
-    const busy = ready && [...unanswered].some((id) => id !== wanted?.message.id);
-    if (!busy) {
-      clearTimeout(ending);
-      ending = undefined;
-    } else {
-      ending ??= setTimeout(() => {
-        const waiting = wanted && unanswered.has(wanted.message.id) ? wanted : undefined;
-        end();
-        if (waiting) send(waiting);
-      }, PATIENCE);
+    if (!ready) return;
+    for (const [id, ending] of unanswered) {
+      if (id !== wanted?.message.id && ending === undefined) unanswered.set(id, setTimeout(overdue, PATIENCE));
     }
   }
 
@@ -65,6 +66,7 @@ export function createLayoutClient(start: () => Worker = startWorker): LayoutCli
       if ("ready" in data) {
         ready = true;
       } else {
+        clearTimeout(unanswered.get(data.id));
         unanswered.delete(data.id);
         if (data.id === wanted?.message.id) {
           if ("error" in data) wanted.reject(new Error(data.error));
@@ -88,7 +90,7 @@ export function createLayoutClient(start: () => Worker = startWorker): LayoutCli
     try {
       worker ??= started();
       worker.postMessage(message);
-      unanswered.add(message.id);
+      unanswered.set(message.id, undefined);
     } catch (error) {
       reject(error);
     }

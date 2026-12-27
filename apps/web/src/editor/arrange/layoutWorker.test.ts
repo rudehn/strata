@@ -69,5 +69,5 @@ test("a run that fails is answered with what went wrong", async () => {
   engine.broken = true;
   tell({ id: 1, input, kind: "force" });
   await answers(1);
-  expect(sent).toEqual([{ id: 1, error: "Error: no room" }]);
+  expect(sent).toEqual([{ id: 1, error: "no room" }]);
 });

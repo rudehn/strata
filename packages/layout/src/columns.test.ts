@@ -153,7 +153,8 @@ describe("the variations of columns", { timeout: SLOW }, () => {
 
 describe("the places of columns", { timeout: SLOW }, () => {
   it("leave room between the cards where the engine does not", async () => {
-    // Found by trying random layers: placed by network simplex, "b" and "d" come out 21 px apart for the 32 asked.
+    // Found by trying random layers: with outside cards counted, linear segments and the compact Brandes-Koepf
+    // placement put "b" and "d" 21 px apart for the 32 asked.
     const input = inputOf({
       cards: [
         { name: "a", width: 271, height: 94 },

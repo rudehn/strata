@@ -28,7 +28,7 @@ self.onmessage = ({ data }: MessageEvent<Message>) => {
   wanted = id;
   arrange(input, kind, engine, () => wanted !== id).then(
     (places) => answer({ id, places }),
-    (error: unknown) => answer({ id, error: String(error) }),
+    (error: unknown) => answer({ id, error: error instanceof Error ? error.message : String(error) }),
   );
 };
 

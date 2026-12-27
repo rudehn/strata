@@ -1,7 +1,7 @@
 import { arrange } from "@strata/layout";
 import type { LayoutInput } from "@strata/layout";
 import { id } from "@strata/core/testFixtures";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createLayoutClient } from "./layoutClient.ts";
 import type { Answer, Message } from "./layoutWorker.ts";
 
@@ -41,6 +41,9 @@ const start = () => {
 };
 beforeEach(() => {
   workers = [];
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 const card = (n: number) => ({ id: id(n), type: "service", name: `Node ${n}`, width: 184, height: 64 });
@@ -196,6 +199,22 @@ describe("a worker too busy to hear that its run is no longer wanted", () => {
       void client.run(input, "force");
       vi.advanceTimersByTime(100);
     }
+    expect(workers[0]!.ended).toBe(true);
+    expect(workers[1]!.runs).toEqual([workers[0]!.runs.at(-1)]);
+  });
+
+  test("has 300 ms from when its run was no longer wanted, whatever was so before it", () => {
+    const { client } = busy();
+    // The first run is stale from the start, the second from 250 ms, and the first is answered at 260 ms.
+    void client.run(input, "force");
+    vi.advanceTimersByTime(250);
+    void client.run(input, "right");
+    vi.advanceTimersByTime(10);
+    workers[0]!.answer({ id: workers[0]!.runs[0]!, places: null });
+    vi.advanceTimersByTime(289);
+    expect(workers[0]!.ended).toBe(false);
+
+    vi.advanceTimersByTime(1);
     expect(workers[0]!.ended).toBe(true);
     expect(workers[1]!.runs).toEqual([workers[0]!.runs.at(-1)]);
   });
