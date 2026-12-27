@@ -1,5 +1,6 @@
 import { Button, cn, Toolbar, Tooltip, TooltipProvider } from "@rudehn/ui";
 import { Check, CloudAlert, CloudOff, LoaderCircle, Maximize, MessageSquare, Network, PanelRight, Plus, Redo2, Search, Undo2 } from "lucide-react";
+import { useMemo } from "react";
 import { Link } from "react-router";
 import { useStore } from "zustand";
 import { Mark } from "../shell/Mark.tsx";
@@ -34,7 +35,9 @@ export function EditorToolbar({ commands }: { commands: Commands }) {
   const proposal = useProposal(modelId);
   const waiting = proposal !== null;
   const arranging = useStore(ui, (state) => state.arranging !== null);
-  const cannot = useStore(store, (state) => cannotArrange(state.graph, layer, proposal));
+  // Looked into only when the nodes change, as it goes through them all and the store changes far more often.
+  const nodes = useStore(store, (state) => state.graph.nodes);
+  const cannot = useMemo(() => cannotArrange({ nodes }, layer, proposal), [nodes, layer, proposal]);
   // Once it is on, the button is what ends it, whatever has happened to the layer since.
   const whyNot = arranging ? null : cannot;
   const chatName = waiting ? "Chat, a proposal is waiting" : "Chat";

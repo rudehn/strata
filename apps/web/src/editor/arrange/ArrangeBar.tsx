@@ -144,7 +144,7 @@ function Bar({ arranging }: { arranging: Arranging }) {
               disabled={reason !== null}
               title={reason ?? undefined}
               aria-describedby={reason ? `${why}${kind}` : undefined}
-              className="inline-flex h-(--control-height-compact) cursor-pointer items-center rounded-md border border-transparent px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring not-data-checked:not-data-disabled:hover:bg-secondary-hover not-data-checked:not-data-disabled:hover:text-foreground data-checked:border-input data-checked:bg-secondary-hover data-checked:text-foreground data-disabled:cursor-default data-disabled:text-[color:color-mix(in_srgb,var(--foreground)_45%,var(--background))]"
+              className="inline-flex h-(--control-height-compact) cursor-pointer items-center rounded-md border border-transparent px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring not-data-checked:not-data-disabled:hover:bg-secondary-hover not-data-checked:not-data-disabled:hover:text-foreground data-checked:border-input data-checked:bg-secondary-hover data-checked:text-foreground data-disabled:cursor-default data-disabled:text-[color:color-mix(in_srgb,var(--foreground)_50%,var(--background))]"
             >
               {name}
             </Radio.Root>

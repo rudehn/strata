@@ -579,6 +579,39 @@ test("cards slide to their places, with lines out of sight meanwhile, and not wh
   expect((await still).sliding).toBe(0);
 });
 
+test("a drag begun right after Cancel is not slowed by the slide back", async ({ page, seed }) => {
+  // The cards and the view go back at once, so that the card is where it will be taken hold of.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, seed);
+  const box = (await canvasCard(page, "Mail").boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await arrange(page);
+  await page.mouse.move(at.x, at.y);
+
+  await page.keyboard.press("Escape");
+  await page.mouse.down();
+  await page.mouse.move(at.x + 40, at.y + 24, { steps: 2 });
+
+  // Asked at once, as the mark goes by itself in time.
+  expect(await page.locator("[data-sliding]").count()).toBe(0);
+  await page.mouse.up();
+});
+
+test("the panel is as it was after going from the chat to the details in a preview with nothing selected", async ({ page, seed }) => {
+  await open(page, seed);
+  await arrange(page);
+  await page.keyboard.press("a");
+  await expect(panel(page).getByRole("textbox", { name: "Message" })).toBeFocused();
+
+  await panel(page).getByRole("tab", { name: "Details" }).click();
+
+  await expect(panel(page)).toBeHidden();
+  await expect(page.locator("[data-canvas]")).toBeFocused();
+  await cancel(page).click();
+  await expect(bar(page)).toBeHidden();
+  await expect(panel(page)).toBeHidden();
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`the bar is accessible in the ${colorScheme} theme`, async ({ page, seed }) => {
     await page.emulateMedia({ colorScheme });

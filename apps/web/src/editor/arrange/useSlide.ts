@@ -16,6 +16,7 @@ const moved = (before: ReadonlyMap<string, Point>, now: ReadonlyMap<string, Poin
 /**
  * Marks the element `data-sliding` while cards are on their way. Only then, so that nothing else that moves a card, a drag
  * above all, is slowed by it.
+ * @param inHand Whether cards are being moved by hand, which ends the slide at once.
  * @param preview The places of the preview: cards slide only as these come, change or go.
  * @param drawn Where each card is drawn.
  */
@@ -23,6 +24,7 @@ export function useSlide(
   element: RefObject<HTMLElement | null>,
   preview: Places | undefined,
   drawn: ReadonlyMap<string, Point>,
+  inHand: boolean,
 ): void {
   const last = useRef({ preview, drawn });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -36,5 +38,10 @@ export function useSlide(
     clearTimeout(timer.current);
     timer.current = setTimeout(() => element.current?.removeAttribute("data-sliding"), SLIDE);
   }, [element, preview, drawn]);
+  useLayoutEffect(() => {
+    if (!inHand) return;
+    clearTimeout(timer.current);
+    element.current?.removeAttribute("data-sliding");
+  }, [element, inHand]);
   useEffect(() => () => clearTimeout(timer.current), []);
 }

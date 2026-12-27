@@ -26,7 +26,7 @@ export function previewed(view: LayerView, places: Places | undefined): LayerVie
 }
 
 /** Why this layer cannot be arranged, or null. */
-export function cannotArrange(graph: Graph, layer: LayerId, proposal: Proposal | null): string | null {
+export function cannotArrange(graph: Pick<Graph, "nodes">, layer: LayerId, proposal: Proposal | null): string | null {
   if (layer !== null && !graph.nodes.has(layer)) return "This layer is only proposed";
   if (proposal) return "Accept or discard the proposal first";
   let cards = 0;

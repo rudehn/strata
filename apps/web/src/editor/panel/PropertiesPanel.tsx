@@ -543,8 +543,13 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
 
   /** The other side of the panel. With nothing selected, the details are the model's or the open node's. */
   function pick(value: string): void {
-    if (value === "chat") ui.setState({ tab: "chat" });
-    else ui.setState({ tab: "details", ...(nothingSelected && looking === null && { details: true }) });
+    if (value === "chat") return void ui.setState({ tab: "chat" });
+    const empty = nothingSelected && looking === null;
+    // During a preview nothing comes to the panel, so with nothing to show it closes, and the keyboard goes to the
+    // canvas, as it would else go nowhere.
+    const previewing = ui.getState().arranging !== null;
+    ui.setState({ tab: "details", ...(empty && !previewing && { details: true }) });
+    if (empty && previewing && !details) document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true });
   }
 
   const ends = useStore(store, (state) =>

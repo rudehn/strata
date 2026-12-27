@@ -196,7 +196,6 @@ export function Canvas() {
   );
   // The room there is, which how the model is first shown depends on.
   const room = useRef<HTMLDivElement>(null);
-  useSlide(room, preview, boxes);
   const [mounted, setMounted] = useState(false);
   const attach = useCallback((element: HTMLDivElement | null) => {
     room.current = element;
@@ -255,6 +254,7 @@ export function Canvas() {
   const routes = useRoutes(ends, allBoxes, moving, opening);
   const labels = useLabels(lines, allBoxes, moving, opening, routes);
   const lead = useStore(ui, (state) => state.drag?.lead ?? null);
+  useSlide(room, preview, boxes, lead !== null || moving.size > 0);
   const [focusedNode, setFocusedNode] = useState<string | null>(null);
   const focusedEdge = useStore(ui, (state) => state.focusedEdge);
   useLayoutEffect(() => {
