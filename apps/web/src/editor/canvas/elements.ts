@@ -1,11 +1,12 @@
 // The model as React Flow draws it.
-import { lineLook, positionOf } from "@strata/core";
+import { DEFAULT_NODE_SIZE, lineLook, positionOf } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode, LayerLine, LayerView, Look, MoreCard, MoreId, Point, Rect } from "@strata/core";
 import { Position } from "@xyflow/react";
 import type { Edge, Node } from "@xyflow/react";
 import { nameOf } from "../actions.ts";
 import { ranksOf } from "../ranks.ts";
 import type { Selection } from "../store.ts";
+import { descriptionOf } from "./description.ts";
 import { fanOut } from "./edgePaths.ts";
 import type { Label } from "./labels.ts";
 import { lineText } from "./lineWords.ts";
@@ -163,6 +164,12 @@ export function insideEach(nodes: Graph["nodes"], of: readonly GraphNode[], open
 const labelOf = (node: GraphNode, more: string | undefined) =>
   [nameOf(node), node.type, more].filter(Boolean).join(", ");
 
+/** With its description, where the card is tall enough to show that. */
+function cardLabel(node: GraphNode, more: string | undefined): string {
+  const description = node.height > DEFAULT_NODE_SIZE.height ? descriptionOf(node) : "";
+  return description ? `${labelOf(node, more)}. ${description}` : labelOf(node, more);
+}
+
 export interface CardState {
   selection: Selection;
   places: ReadonlyMap<string, Point>;
@@ -237,7 +244,7 @@ export function cardsOf(view: LayerView, state: CardState): CardNode[] {
       const holds = inside ? `${inside} inside` : proposedInside && `${proposedInside} proposed inside`;
       return card(node, {
         type: "card",
-        label: labelOf(node, [holds, said].filter(Boolean).join(", ")),
+        label: cardLabel(node, [holds, said].filter(Boolean).join(", ")),
         proposedInside,
         mark,
         out: mark === "moved" && !proposed?.copied.has(node.id),
@@ -469,7 +476,7 @@ export function ghostCards(
       kind === "outside"
         ? [outside, why].filter(Boolean).join(", ")
         : [inside ? `${inside} inside` : undefined, GHOST_SAYS[kind]].filter(Boolean).join(", ");
-    const label = labelOf(node, said);
+    const label = kind === "outside" ? labelOf(node, said) : cardLabel(node, said);
     const last = ghosts.get(node);
     const was = last?.data.ghost;
     if (

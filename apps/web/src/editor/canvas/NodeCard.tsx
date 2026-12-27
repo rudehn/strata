@@ -9,6 +9,8 @@ import { nameOf, renameNode } from "../actions.ts";
 import { useDraft } from "../panel/useDraft.ts";
 import { SIDES } from "./elements.ts";
 import { useArrivalFocus, useKeptKeys } from "./focus.ts";
+import { CardDescription, useCardDescription } from "./CardDescription.tsx";
+import { NAME_CLASS } from "./description.ts";
 import { InsideButton } from "./InsideButton.tsx";
 import { CardSign } from "./ProposedCard.tsx";
 import type { CardNode } from "./elements.ts";
@@ -82,6 +84,8 @@ export const NodeCard = memo(function NodeCard({ id, data, selected }: NodeProps
   const target = useStore(ui, (state) => state.target === id);
   const card = useRef<HTMLDivElement>(null);
   useArrivalFocus(card, (target) => "node" in target && target.node === id);
+  const row = Boolean(node?.type || data.inside || data.proposedInside);
+  const { measureName, nameLines, text, lines } = useCardDescription(node, row);
   if (!node) return null;
   const { mark } = data;
   const removed = mark === "removed";
@@ -109,12 +113,18 @@ export const NodeCard = memo(function NodeCard({ id, data, selected }: NodeProps
           removed && "bg-background text-muted-foreground shadow-none",
         )}
       >
-        {naming ? (
+        {naming && lines > 0 ? (
+          // In the room the name had, so that the description under it stays where it was.
+          <span className={cn("flex shrink-0 items-center", nameLines === 2 ? "h-9" : "h-4.5")}>
+            <NameField name={node.name} rename={rename} onDone={done} />
+          </span>
+        ) : naming ? (
           <NameField name={node.name} rename={rename} onDone={done} />
         ) : (
           <span
+            ref={measureName}
             className={cn(
-              "line-clamp-2 text-sm leading-[1.125rem] font-medium wrap-anywhere",
+              NAME_CLASS,
               !node.name.trim() && "text-muted-foreground italic",
               removed && "line-through",
             )}
@@ -122,7 +132,7 @@ export const NodeCard = memo(function NodeCard({ id, data, selected }: NodeProps
             {node.name.trim() ? node.name : nameOf(node)}
           </span>
         )}
-        {(node.type || data.inside || data.proposedInside) && (
+        {row && (
           <span className="flex gap-2 text-xs leading-4 text-muted-foreground">
             {node.type && <span className="truncate">{node.type}</span>}
             {data.inside && <InsideButton count={data.inside} />}
@@ -141,6 +151,7 @@ export const NodeCard = memo(function NodeCard({ id, data, selected }: NodeProps
             )}
           </span>
         )}
+        <CardDescription text={text} lines={lines} />
       </div>
       {mark && <CardSign sign={mark === "moved" && data.out ? "out" : mark} />}
       {SIDES.map((side) => (
