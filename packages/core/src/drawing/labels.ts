@@ -6,10 +6,8 @@ import type { EdgePath } from "./edgePaths.ts";
 import { STRAIGHT } from "./routes.ts";
 import type { Route, Routes } from "./routes.ts";
 
-export interface Named {
-  id: string;
-  sourceId: string;
-  targetId: string;
+/** What a label says, in its rows. */
+export interface Rows {
   /** The first row, or "" for no label at all. */
   name: string;
   /** The second row, or "" for none. */
@@ -18,6 +16,23 @@ export interface Named {
   named: boolean;
   /** Whether `name` is where the line ends, there being nothing else to say, and so in the second row's smaller text. */
   small: boolean;
+}
+
+/**
+ * The rows of what a line says, as the canvas and whatever judges a layout are both to have them.
+ * @param main What the line is called, or "".
+ * @param ends Which things it really joins, or "".
+ * @param named Whether `main` is a name or a count.
+ */
+export function rowsOf(main: string, ends: string, named: boolean): Rows {
+  // Where there is nothing but where the line ends, that is the first row, in its own smaller text.
+  return main ? { name: main, ends, named, small: false } : { name: ends, ends: "", named, small: ends !== "" };
+}
+
+export interface Named extends Rows {
+  id: string;
+  sourceId: string;
+  targetId: string;
   /** As given by fanOut. */
   offset: number;
   /** Whether a sign stands before the name, which there is then room to be made for, also with no name. */

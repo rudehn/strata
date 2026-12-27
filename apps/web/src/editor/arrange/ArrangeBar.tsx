@@ -136,7 +136,7 @@ function Bar({ arranging }: { arranging: Arranging }) {
   const flow = useReactFlow();
   const graph = useStore(store, (state) => state.graph);
   const unseen = useStore(hidden, (state) => state.types);
-  const now = useMemo(() => inputOf(viewOf(graph, layer, unseen), memory.places), [graph, layer, unseen, memory]);
+  const now = useMemo(() => inputOf(graph, viewOf(graph, layer, unseen), memory.places), [graph, layer, unseen, memory]);
   // The same object for as long as it says the same, so that only a change that matters to a layout has it run again.
   const [input, setInput] = useState(now);
   if (input !== now && !sameInput(input, now)) setInput(now);

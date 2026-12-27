@@ -3,7 +3,8 @@
 import * as fc from "fast-check";
 import { expect } from "vitest";
 import { emptyGraph, layerView, overlaps, SNAP } from "@strata/core";
-import type { Graph, Rect } from "@strata/core";
+import type { Graph, LayerLine, Rect } from "@strata/core";
+import { rowsOf } from "@strata/core/drawing";
 import { edge, id, node } from "@strata/core/testFixtures";
 import { layoutInput } from "./input.ts";
 import type { LayoutInput, Places } from "./input.ts";
@@ -12,8 +13,8 @@ export interface Described {
   cards: { type?: string; name?: string; x?: number; y?: number; width?: number; height?: number }[];
   /** The names of nodes outside the layer. */
   outside?: string[];
-  /** Connections, by where an end is in the cards followed by the outside nodes. */
-  links?: [number, number][];
+  /** Connections, by where an end is in the cards followed by the outside nodes, and their names. */
+  links?: [number, number, string?][];
 }
 
 /** Long enough for a test that runs the engine, on a busy machine. */
@@ -24,6 +25,8 @@ const LAYER = 1;
 export const cardId = (index: number) => id(100 + index);
 export const outsideId = (index: number) => id(200 + index);
 const linkId = (index: number) => 1000 + index;
+/** What the canvas writes on a line: its name, or how many connections it stands for. */
+export const saidOn = ({ edges }: LayerLine) => rowsOf(edges.length > 1 ? `${edges.length} connections` : edges[0]!.name, "", true);
 
 /** @param keys The order the model's nodes and connections are read in: by these, taken round and round. */
 export function layerOf({ cards, outside = [], links = [] }: Described, keys: readonly number[] = [0]) {
@@ -38,7 +41,9 @@ export function layerOf({ cards, outside = [], links = [] }: Described, keys: re
     ...cards.map((fields, i) => node(100 + i, { parentId: id(LAYER), ...fields })),
     ...outside.map((name, i) => node(200 + i, { name })),
   ];
-  const edges = links.map(([source, target], i) => edge(linkId(i), numberOf(source), numberOf(target)));
+  const edges = links.map(([source, target, name = ""], i) =>
+    edge(linkId(i), numberOf(source), numberOf(target), { name }),
+  );
   const graph: Graph = {
     ...emptyGraph("Test"),
     nodes: new Map(shuffled(nodes).map((each) => [each.id, each])),
@@ -51,7 +56,7 @@ export function layerOf({ cards, outside = [], links = [] }: Described, keys: re
 
 export function inputOf(described: Described, keys?: readonly number[]): LayoutInput {
   const { view, boxes } = layerOf(described, keys);
-  return layoutInput(view, boxes);
+  return layoutInput(view, boxes, saidOn);
 }
 
 // Never on the 8 px grid, which what a person sizes by hand need not be.

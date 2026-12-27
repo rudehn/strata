@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { layoutInput, unavailable } from "./input.ts";
-import { cardId, inputOf, layerOf, outsideId, randomLayers, randomOrders } from "./testLayers.ts";
+import { cardId, inputOf, layerOf, outsideId, randomLayers, randomOrders, saidOn } from "./testLayers.ts";
 
 describe("the input of a layout", () => {
   it("is the same in whatever order the model's nodes and connections are read", async () => {
@@ -29,6 +29,12 @@ describe("the input of a layout", () => {
     expect(input.outside).toEqual([{ id: outsideId(0), side: "left", name: "Clerk" }]);
   });
 
+  it("has what each line says, and nothing of one that says nothing", () => {
+    const input = inputOf({ cards: [{}, {}, {}], links: [[0, 1, "reads"], [1, 2]] });
+
+    expect(input.lines.map(({ says }) => says)).toEqual([{ name: "reads", ends: "", named: true, small: false }, undefined]);
+  });
+
   it("leaves out a card's connection to itself", () => {
     const input = inputOf({ cards: [{}, {}], links: [[0, 0], [0, 1]] });
 
@@ -41,7 +47,12 @@ describe("the input of a layout", () => {
 
     expect(input.outside).toHaveLength(12);
     expect(input.outside).toContainEqual({ id: "more:left", side: "left", name: "" });
-    expect(input.lines).toContainEqual({ id: `more:left>${cardId(0)}`, sourceId: "more:left", targetId: cardId(0) });
+    expect(input.lines).toContainEqual({
+      id: `more:left>${cardId(0)}`,
+      sourceId: "more:left",
+      targetId: cardId(0),
+      says: { name: "3 connections", ends: "", named: true, small: false },
+    });
   });
 
   it("has the top left of the arrangement there is, on the grid", () => {
@@ -49,7 +60,7 @@ describe("the input of a layout", () => {
     // Where an outside card stands has no say.
     boxes.set(outsideId(0), { x: -900, y: -900, width: 184, height: 64 });
 
-    expect(layoutInput(view, boxes).corner).toEqual({ x: 104, y: -24 });
+    expect(layoutInput(view, boxes, saidOn).corner).toEqual({ x: 104, y: -24 });
   });
 
   it("has a corner just short of 0 at 0, and not at -0", () => {

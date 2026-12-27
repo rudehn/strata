@@ -1,6 +1,6 @@
 import type { Point, Rect } from "@strata/core";
 import { useEffect, useMemo, useState } from "react";
-import { Labeller } from "@strata/core/drawing";
+import { Labeller, rowsOf } from "@strata/core/drawing";
 import type { Label, Named, Routes } from "@strata/core/drawing";
 import type { LineEdge } from "./elements.ts";
 import { hasLabelFont, loadLabelFont, measureLabel } from "./labelFont.ts";
@@ -9,11 +9,9 @@ import type { Opening } from "./useViewArea.ts";
 
 function namedOf({ id, source, target, data }: LineEdge): Named {
   const { words, offset, mark } = data!;
-  // Where there is nothing but where the line ends, that is the first row, in its own smaller text.
-  const { main, ends, named } = words;
-  const rows = main ? { name: main, ends, small: false } : { name: ends, ends: "", small: ends !== "" };
+  const rows = rowsOf(words.main, words.ends, words.named);
   // A marked line has its place for the sign, as a named one does.
-  return { id, sourceId: source, targetId: target, ...rows, named: named || mark !== undefined, offset, sign: mark !== undefined };
+  return { id, sourceId: source, targetId: target, ...rows, named: rows.named || mark !== undefined, offset, sign: mark !== undefined };
 }
 
 /** Whether the labeller would be told the same of both, which selecting leaves so. */

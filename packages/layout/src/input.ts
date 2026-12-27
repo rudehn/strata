@@ -1,7 +1,7 @@
 // What a layout goes by: plain data, taken from what the canvas draws of a layer.
 import { snap } from "@strata/core";
-import type { LayerView, Point, Rect, Side } from "@strata/core";
-import type { LineEnds } from "@strata/core/drawing";
+import type { LayerLine, LayerView, Point, Rect, Side } from "@strata/core";
+import type { LineEnds, Rows } from "@strata/core/drawing";
 
 export type LayoutKind = "suggested" | "right" | "radial" | "force" | "grid";
 
@@ -13,11 +13,16 @@ export interface Card {
   height: number;
 }
 
+export interface Line extends LineEnds {
+  /** What it says on the canvas, or absent where it says nothing. */
+  says?: Rows;
+}
+
 /** Plain data, for a worker, and in one order whatever the view's was: all lists are by id. */
 export interface LayoutInput {
   cards: Card[];
   /** Without those from a card to itself. */
-  lines: LineEnds[];
+  lines: Line[];
   outside: { id: string; side: Side; name: string }[];
   /** The top left of the arrangement there is, which the new one keeps, on the grid. */
   corner: Point;
@@ -28,8 +33,15 @@ export type Places = ReadonlyMap<string, Point>;
 
 const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
 
-/** @param boxes Where the nodes of the layer are. */
-export function layoutInput(view: LayerView, boxes: ReadonlyMap<string, Rect>): LayoutInput {
+/**
+ * @param boxes Where the nodes of the layer are.
+ * @param says What the canvas writes on a line.
+ */
+export function layoutInput(
+  view: LayerView,
+  boxes: ReadonlyMap<string, Rect>,
+  says: (line: LayerLine) => Rows,
+): LayoutInput {
   const standing = view.nodes.map(({ id }) => boxes.get(id)!);
   const cards = view.nodes.map(({ id, type, name }) => {
     const { width, height } = boxes.get(id)!;
@@ -37,7 +49,11 @@ export function layoutInput(view: LayerView, boxes: ReadonlyMap<string, Rect>): 
   });
   const lines = view.lines
     .filter(({ sourceId, targetId }) => sourceId !== targetId)
-    .map(({ id, sourceId, targetId }) => ({ id, sourceId, targetId }));
+    .map((line): Line => {
+      const { id, sourceId, targetId } = line;
+      const rows = says(line);
+      return rows.name === "" ? { id, sourceId, targetId } : { id, sourceId, targetId, says: rows };
+    });
   // The card for the rest has no name, and needs none: it is always the last of its column.
   const outside = [...view.standIns, ...view.more.map(({ id }) => ({ id, name: "" }))].map(({ id, name }) => ({
     id,

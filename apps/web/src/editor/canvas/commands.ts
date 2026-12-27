@@ -577,7 +577,7 @@ export function useCommands() {
     /** Saves the arrangement that is shown, if it is the one chosen and of the layer as it is now. */
     function keepArrangement(): void {
       const { arranging } = ui.getState();
-      if (!arranging?.shown || !canKeep(arranging, inputOf(viewAt(here()), memory.places))) return;
+      if (!arranging?.shown || !canKeep(arranging, inputOf(store.getState().graph, viewAt(here()), memory.places))) return;
       const { graph } = store.getState();
       const kept = arrangeNodes(store, here(), arranging.shown.places);
       if (typeof kept === "object") return refused(kept.refused);
