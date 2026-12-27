@@ -50,6 +50,9 @@ export const view = (page: Page) => page.locator(".react-flow__viewport").getAtt
 export const panel = (page: Page) => page.getByRole("complementary");
 export const canvasCard = (page: Page, name: string) => page.locator(".react-flow__node", { hasText: name }).first();
 
+/** Has the page look for what has been changed elsewhere, as coming back to its tab does. */
+export const refresh = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
 /** Where every card on the canvas is, in the model's pixels, by its name. */
 export const places = (page: Page) =>
   page.locator(".react-flow__node").evaluateAll((all) =>

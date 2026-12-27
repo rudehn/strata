@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
-import { arrange, bar, button, canvasCard, cancel, ID, INSIDE, keep, LAYER, layout, note, OFFICE, open, places, saved, shown, still, view } from "./arranging.ts";
+import { arrange, bar, button, canvasCard, cancel, ID, INSIDE, keep, LAYER, layout, note, OFFICE, open, places, saved, refresh, shown, still, view } from "./arranging.ts";
 import { ask, field, open as openWorkshop } from "./chatting.ts";
 import { atRest, expect, test, zoomToFit } from "./fixtures.ts";
 import type { Language } from "./language.ts";
@@ -15,7 +15,6 @@ const FAILED = "The layout could not be worked out.";
 const AGAIN = `${FAILED} Reload the page if this keeps happening.`;
 
 /** Has the page look again for what has changed elsewhere, as coming back to its window does. */
-const refresh = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
 /** That no two cards of the canvas lie on each other. */
 async function expectApart(page: Page): Promise<void> {
