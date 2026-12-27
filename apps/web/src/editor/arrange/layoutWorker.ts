@@ -7,8 +7,11 @@ import { createEngine } from "@strata/layout/engine";
 
 /** What the worker is told: a run, which makes the one before it stale, or that no run is wanted. */
 export type Message = { id: number; input: LayoutInput; kind: LayoutKind } | { stop: true };
-/** What it answers each run with. The places are null for a stale one, which says that the worker is free of it. */
-export type Answer = { id: number; places: Places | null } | { id: number; error: string };
+/**
+ * What it says once it has loaded and hears what it is told, and what it answers each run with. The places are null for
+ * a stale one, which says that the worker is free of it.
+ */
+export type Answer = { ready: true } | { id: number; places: Places | null } | { id: number; error: string };
 
 const engine = createEngine();
 let wanted: number | undefined;
@@ -28,3 +31,5 @@ self.onmessage = ({ data }: MessageEvent<Message>) => {
     (error: unknown) => answer({ id, error: String(error) }),
   );
 };
+
+answer({ ready: true });

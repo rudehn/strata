@@ -26,16 +26,23 @@ const input: LayoutInput = {
 
 // In a test there is no worker: what the file sets on `self` is set on the window, and what it sends is kept here.
 const sent: Answer[] = [];
+const keep = () => vi.spyOn(self, "postMessage").mockImplementation((answer: Answer) => void sent.push(answer));
+keep();
 await import("./layoutWorker.ts");
+const onLoading = [...sent];
 const tell = (message: Message) => (self.onmessage as (event: { data: Message }) => void)({ data: message });
 
 beforeEach(() => {
   sent.length = 0;
   engine.broken = false;
-  vi.spyOn(self, "postMessage").mockImplementation((answer: Answer) => void sent.push(answer));
+  keep();
 });
 
 const answers = (count: number) => vi.waitFor(() => expect(sent).toHaveLength(count));
+
+test("it says when it is ready for runs", () => {
+  expect(onLoading).toEqual([{ ready: true }]);
+});
 
 test("a run is answered with its places", async () => {
   tell({ id: 1, input, kind: "force" });

@@ -9,8 +9,9 @@ export interface LayoutClient {
   stop(): void;
 }
 
-// How long the worker has to answer for a run that is no longer wanted before it is ended: a call of the engine cannot
-// be interrupted, and a new worker is sooner than a long one.
+// How long a loaded worker has to answer for a run that is no longer wanted before it is ended: a call of the engine
+// cannot be interrupted, and a new worker is sooner than a long one. One that is still loading is waited for, as ending
+// it would start the download of the engine over.
 const PATIENCE = 300;
 
 /** The last run asked for, and how its promise is settled. Settling it a second time does nothing. */
@@ -24,6 +25,8 @@ const startWorker = () => new Worker(new URL("./layoutWorker.ts", import.meta.ur
 
 export function createLayoutClient(start: () => Worker = startWorker): LayoutClient {
   let worker: Worker | undefined;
+  /** Whether it has said that it has loaded. */
+  let ready = false;
   let wanted: Wanted | undefined;
   let lastId = 0;
   /** The runs the worker has been sent and not answered. */
@@ -34,13 +37,14 @@ export function createLayoutClient(start: () => Worker = startWorker): LayoutCli
   function end() {
     worker?.terminate();
     worker = undefined;
+    ready = false;
     unanswered.clear();
     watch();
   }
 
-  /** Has the worker ended if it stays busy with what is no longer wanted. */
+  /** Has the worker ended if, once loaded, it stays busy with what is no longer wanted. */
   function watch() {
-    const busy = [...unanswered].some((id) => id !== wanted?.message.id);
+    const busy = ready && [...unanswered].some((id) => id !== wanted?.message.id);
     if (!busy) {
       clearTimeout(ending);
       ending = undefined;
@@ -58,10 +62,14 @@ export function createLayoutClient(start: () => Worker = startWorker): LayoutCli
     own.onmessage = ({ data }: MessageEvent<Answer>) => {
       // What an ended worker had already sent may still arrive.
       if (own !== worker) return;
-      unanswered.delete(data.id);
-      if (data.id === wanted?.message.id) {
-        if ("error" in data) wanted.reject(new Error(data.error));
-        else wanted.resolve(data.places);
+      if ("ready" in data) {
+        ready = true;
+      } else {
+        unanswered.delete(data.id);
+        if (data.id === wanted?.message.id) {
+          if ("error" in data) wanted.reject(new Error(data.error));
+          else wanted.resolve(data.places);
+        }
       }
       watch();
     };

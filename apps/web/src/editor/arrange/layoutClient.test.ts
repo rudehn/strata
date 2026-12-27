@@ -24,6 +24,10 @@ class FakeWorker {
   answer(answer: Answer) {
     this.onmessage?.({ data: answer });
   }
+  /** Says that it has loaded. */
+  load() {
+    this.answer({ ready: true });
+  }
   fail() {
     this.onerror?.();
   }
@@ -48,6 +52,14 @@ const input: LayoutInput = {
   corner: { x: 0, y: 0 },
 };
 const placesAt = (x: number) => new Map([[id(1), { x, y: 0 }]]);
+
+/** A client whose worker has loaded, and is at a Suggested run. */
+function busy() {
+  const client = createLayoutClient(start);
+  const first = client.run(input, "suggested");
+  workers[0]!.load();
+  return { client, first };
+}
 
 /** The worker at this place among those started, and the id of the last run it was told of. */
 const lastRunOf = (at = 0) => ({ worker: workers[at]!, id: workers[at]!.runs.at(-1)! });
@@ -154,8 +166,7 @@ describe("a worker too busy to hear that its run is no longer wanted", () => {
   beforeEach(() => vi.useFakeTimers());
 
   test("is ended after 300 ms, and the wanted run goes to a new one", async () => {
-    const client = createLayoutClient(start);
-    void client.run(input, "suggested");
+    const { client } = busy();
     const second = client.run(input, "force");
     vi.advanceTimersByTime(299);
     expect(workers).toHaveLength(1);
@@ -170,8 +181,7 @@ describe("a worker too busy to hear that its run is no longer wanted", () => {
   });
 
   test("is kept if it answers the stale run in time", () => {
-    const client = createLayoutClient(start);
-    void client.run(input, "suggested");
+    const { client } = busy();
     void client.run(input, "force");
     vi.advanceTimersByTime(299);
     workers[0]!.answer({ id: workers[0]!.runs[0]!, places: null });
@@ -181,8 +191,7 @@ describe("a worker too busy to hear that its run is no longer wanted", () => {
   });
 
   test("is not given longer by each further run", () => {
-    const client = createLayoutClient(start);
-    void client.run(input, "suggested");
+    const { client } = busy();
     for (let pressed = 0; pressed < 3; pressed += 1) {
       void client.run(input, "force");
       vi.advanceTimersByTime(100);
@@ -192,8 +201,7 @@ describe("a worker too busy to hear that its run is no longer wanted", () => {
   });
 
   test("is not ended for the run that is wanted, however long it takes", () => {
-    const client = createLayoutClient(start);
-    void client.run(input, "suggested");
+    busy();
     vi.advanceTimersByTime(60_000);
     expect(workers[0]!.ended).toBe(false);
   });
@@ -202,8 +210,7 @@ describe("a worker too busy to hear that its run is no longer wanted", () => {
     ["stop", (client: ReturnType<typeof createLayoutClient>) => client.stop()],
     ["a run on the page", (client: ReturnType<typeof createLayoutClient>) => void client.run(input, "grid")],
   ])("is ended after %s too, and no other is started until one is asked for", (_, leave) => {
-    const client = createLayoutClient(start);
-    void client.run(input, "suggested");
+    const { client } = busy();
     leave(client);
     expect(workers[0]!.told.at(-1)).toEqual({ stop: true });
     vi.advanceTimersByTime(300);
@@ -215,8 +222,7 @@ describe("a worker too busy to hear that its run is no longer wanted", () => {
   });
 
   test("is no longer heard once ended", async () => {
-    const client = createLayoutClient(start);
-    void client.run(input, "suggested");
+    const { client } = busy();
     const second = client.run(input, "force");
     vi.advanceTimersByTime(300);
     workers[0]!.fail();
@@ -232,8 +238,57 @@ describe("a worker too busy to hear that its run is no longer wanted", () => {
       return start();
     });
     void client.run(input, "suggested");
+    workers[0]!.load();
     const second = expect(client.run(input, "force")).rejects.toThrow("Not allowed");
     vi.advanceTimersByTime(300);
     await second;
+  });
+});
+
+describe("a worker that is still loading", () => {
+  beforeEach(() => vi.useFakeTimers());
+
+  test("is never ended for being slow, and the wanted run waits for it", async () => {
+    const client = createLayoutClient(start);
+    void client.run(input, "suggested");
+    const second = client.run(input, "force");
+    vi.advanceTimersByTime(60_000);
+    expect(workers).toHaveLength(1);
+    expect(workers[0]!.ended).toBe(false);
+
+    workers[0]!.load();
+    workers[0]!.answer({ id: workers[0]!.runs[0]!, places: null });
+    workers[0]!.answer({ id: workers[0]!.runs[1]!, places: placesAt(8) });
+    await expect(second).resolves.toEqual(placesAt(8));
+  });
+
+  test("has its 300 ms from when it has loaded", () => {
+    const client = createLayoutClient(start);
+    void client.run(input, "suggested");
+    void client.run(input, "force");
+    vi.advanceTimersByTime(10_000);
+    workers[0]!.load();
+    vi.advanceTimersByTime(299);
+    expect(workers[0]!.ended).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(workers[0]!.ended).toBe(true);
+  });
+
+  test("is so again when it took the place of one that was ended", () => {
+    const { client } = busy();
+    void client.run(input, "force");
+    vi.advanceTimersByTime(300);
+    void client.run(input, "right");
+    vi.advanceTimersByTime(60_000);
+    expect(workers).toHaveLength(2);
+    expect(workers[1]!.ended).toBe(false);
+  });
+
+  test("is not ended after stop either", () => {
+    const client = createLayoutClient(start);
+    void client.run(input, "suggested");
+    client.stop();
+    vi.advanceTimersByTime(60_000);
+    expect(workers[0]!.ended).toBe(false);
   });
 });
