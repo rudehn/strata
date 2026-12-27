@@ -9,6 +9,7 @@ WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 COPY packages/agent/package.json packages/agent/
 COPY packages/core/package.json packages/core/
+COPY packages/layout/package.json packages/layout/
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY e2e/package.json e2e/
@@ -20,6 +21,7 @@ RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN,required=true npm ci --
 COPY tsconfig.base.json ./
 COPY packages/agent packages/agent
 COPY packages/core packages/core
+COPY packages/layout packages/layout
 COPY apps/web apps/web
 RUN npm run build --workspace @strata/web
 

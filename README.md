@@ -361,4 +361,4 @@ STRATA_IMAGE=strata:local npm run e2e --workspace @strata/e2e
 The chat needs a language model in development too: set it in `.env`, as [`.env.example`](.env.example) shows.
 The tests use a scripted one, and need no key.
 
-The code is in `packages/core` (the model, the operations that change it, and where lines and outside cards are drawn), `packages/agent` (the only part that knows which language model is asked), `apps/server` (the REST API and the chat's tools, which also serves the web app) and `apps/web` (the editor).
+The code is in `packages/core` (the model, the operations that change it, and where lines and outside cards are drawn), `packages/layout` (arranges the cards of a layer), `packages/agent` (the only part that knows which language model is asked), `apps/server` (the REST API and the chat's tools, which also serves the web app) and `apps/web` (the editor).
