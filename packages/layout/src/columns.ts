@@ -18,7 +18,8 @@ const OPTIONS = {
   "elk.layered.crossingMinimization.thoroughness": "40",
   "elk.layered.nodePlacement.bk.fixedAlignment": "BALANCED",
 };
-// The ways of placing cards within a column, and the room between them, the plain one of each first.
+// The ways of placing cards within a column, and the room between them, the plain one of each first. ELK does not always
+// keep the room it is asked to, so the cards are pushed apart after it.
 const PLACEMENTS = ["BRANDES_KOEPF", "NETWORK_SIMPLEX"];
 const GAPS = [32, 56];
 // From how many cards with no other line on a card is a hub.
@@ -77,8 +78,6 @@ function directions(input: LayoutInput, links: readonly Link[], outer: readonly 
     ...(both.size > half.size && both.size > away.size ? [both] : []),
   ];
 }
-
-// ELK does not always keep the room it is asked to between the nodes of a column, so its cards are pushed apart after.
 
 /** Outside cards not counted: each group on its own. */
 const apartFromOutside = (input: LayoutInput, engine: Engine, links: readonly Link[], options: Record<string, string>) =>

@@ -21,7 +21,8 @@ function joins(lines: readonly LineEnds[]): Map<string, string> {
 }
 
 /**
- * Cards of one size, in one column, with the same lines to the same cards could swap places without changing the drawing.
+ * Cards of one size, in one column, with the same lines to the same cards could swap places and leave the drawing much the
+ * same: not wholly, as the way a line bends goes by ids, so now and then a crossing comes or goes.
  * The places that such cards hold together go to them from the top down by type and then name, as in the grid.
  * @param lines All lines of the layer, those to outside cards included.
  */
