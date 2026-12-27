@@ -17,6 +17,7 @@ import { focusNode, useKeptKeys, useKeptRow } from "../canvas/focus.ts";
 import { useEditor } from "../canvas/ui.ts";
 import { viewOf } from "../layer.ts";
 import type { EditorState, Selection } from "../store.ts";
+import { DescriptionSwitch } from "./DescriptionSwitch.tsx";
 import { DescriptionField, NameField, TypeField } from "./fields.tsx";
 import { LookFields } from "./LookFields.tsx";
 import { PropertyList } from "./PropertyList.tsx";
@@ -160,6 +161,7 @@ function NodeDetails({ store, id }: { store: StoreApi<EditorState>; id: string }
         what={`The description of ${name}`}
         parse={field("description", `Describe ${name}`)}
       />
+      <DescriptionSwitch store={store} ids={[id]} />
       <PropertyList
         of={name}
         properties={node.properties}
@@ -330,6 +332,7 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
           <Selected store={store} />
         </>
       )}
+      {nodes > 0 && <DescriptionSwitch store={store} ids={[...selection.nodes]} />}
       <div className="flex flex-wrap gap-2">
         {nodes > 0 && <NodeActions />}
         <DeleteButton />

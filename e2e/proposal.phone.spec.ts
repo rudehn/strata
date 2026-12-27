@@ -117,7 +117,11 @@ for (const [width, height] of [
         await wholly(button(page, "Accept"));
         await wholly(button(page, "Discard"));
         await shot("unreachable");
+        // Back online the model is read again. Changed before that read, the card would offer "Accept anyway" by the time
+        // of the tap that is to be refused.
+        const reread = page.waitForResponse((response) => response.url().endsWith(`/api/models/${id}`));
         await context.setOffline(false);
+        await reread;
 
         await seed.change(id, [{ op: "updateNode", id: DISK, set: { name: "Tape" } }]);
         await button(page, "Accept").tap();

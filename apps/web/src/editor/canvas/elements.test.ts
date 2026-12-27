@@ -1,7 +1,7 @@
 import { layerView } from "@strata/core";
 import type { Graph, GraphEdge, GraphNode } from "@strata/core";
 import { describe, expect, it } from "vitest";
-import { boxesOf, linesOf } from "./elements.ts";
+import { boxesOf, cardsOf, linesOf } from "./elements.ts";
 
 const node = (id: string, name: string, x: number): GraphNode =>
   ({ id, parentId: null, type: "", name, description: "", properties: {}, x, y: 0, width: 184, height: 64 });
@@ -79,5 +79,30 @@ describe("what an edit does not change is kept", () => {
     expect([held!.data!.holds, held!.selected]).toEqual([true, false]);
     expect([all!.data!.holds, all!.selected]).toEqual([false, true]);
     expect([none!.data!.holds, none!.selected]).toEqual([false, false]);
+  });
+});
+
+describe("what a card is called", () => {
+  const described = { ...node("a", "Web", 0), description: "Serves\nthe pages." };
+  const label = (drawn: GraphNode) =>
+    cardsOf(layerView({ ...graphOf(drawn), edges: new Map() }, null), {
+      selection: nothing,
+      places: new Map(),
+      listing: null,
+      looking: null,
+      outsideInside: new Map(),
+      standIns: new Map(),
+      open: undefined,
+      moving: new Map(),
+      naming: null,
+      onlySelectedDrag: false,
+    })[0]!.ariaLabel;
+
+  it("takes in the description where the card is tall enough to show it", () => {
+    expect(label({ ...described, height: 98 })).toBe("Web. Serves the pages.");
+  });
+
+  it("leaves it out on a card of the default height", () => {
+    expect(label(described)).toBe("Web");
   });
 });
