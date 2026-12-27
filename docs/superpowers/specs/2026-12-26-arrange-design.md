@@ -100,7 +100,9 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 **Waiting and failing**
 - The layout engine loads the first time Arrange is pressed. If a layout takes over 200 ms, the bar shows that it is working, and Cancel still works.
 - A choice made while another is being worked out replaces it.
-- If the engine cannot be loaded or fails, the cards stay as they are, and the bar says so for as long as that holds, with "Try again". Choosing the failed layout again tries it again too. Grid does not need the engine.
+- If the engine cannot be loaded or fails, the cards stay as they are, and the bar says so for as long as that holds, with "Try again".
+  Choosing the failed layout again tries it again too.
+  Grid does not need the engine.
 
 ## How a layout is worked out
 

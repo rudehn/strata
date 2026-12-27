@@ -145,13 +145,13 @@ An opening is timed to the frame that shows all that was asked for.
 
 ### Arrange
 
-Measured on 2026-12-27 on the same machine, with a load average between 4 and 7, the layout engine loaded.
+Measured on 2026-12-27 on the same machine, with a load average between 1 and 4, the layout engine loaded.
 The time runs from the key `L`, or the click on "Force", to the cards and the view at rest, and so includes the slide of 250 ms.
 Each layer has 6 outside cards, and its connections include one to each.
 
 | Layer | Suggested | Force |
 | --- | --- | --- |
-| 20 cards, 30 connections | 0.37 s | |
+| 20 cards, 30 connections | 0.38 s | |
 | 100 cards, 150 connections | 1.1 s | |
 | 150 cards, 225 connections | 1.6 s | 6.9 s |
 | 150 cards, 300 connections | 2.9 s | |
