@@ -23,7 +23,7 @@ export const WEIGHTS = {
   cards: 3,
   names: 3,
   heads: 1,
-  through: 1.5,
+  through: 1,
   near: 0.5,
 };
 // The screen that an arrangement is to fit, and the room left round it.
