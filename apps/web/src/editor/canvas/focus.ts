@@ -96,6 +96,9 @@ export function sinkKeys(): void {
   document.querySelector<HTMLElement>("[data-key-sink]")?.focus({ preventScroll: true });
 }
 
+/** The radio of the layout that a preview shows, which is where the keyboard starts in one. */
+export const chosenLayout = () => document.querySelector<HTMLElement>("[data-arrange-layouts] [aria-checked=true]");
+
 /**
  * For a dialog's final focus. A dialog gives the focus back only once it has faded out, by which time the person may be
  * elsewhere, and then it stays with them. It is moved here rather than by the dialog, which would take an element that

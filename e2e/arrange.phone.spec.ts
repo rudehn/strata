@@ -266,3 +266,47 @@ test("“Try again”, tapped, leaves the keyboard on the chosen layout", async 
   await shown(page);
   await expect(layout(page, "Suggested")).toBeFocused();
 });
+
+/** That every card is on the canvas and above the bar, whichever shape the bar has. */
+async function expectOnCanvas(page: Page): Promise<void> {
+  const canvas = await box(page.locator("[data-canvas]"));
+  const sheet = await box(bar(page));
+  for (const each of await page.locator(".react-flow__node").all()) {
+    const { x, y, width, height } = await box(each);
+    expect(x).toBeGreaterThanOrEqual(canvas.x);
+    expect(x + width).toBeLessThanOrEqual(canvas.x + canvas.width);
+    expect(y).toBeGreaterThanOrEqual(canvas.y);
+    expect(y + height).toBeLessThanOrEqual(sheet.y);
+  }
+}
+
+test("turning the phone in a preview brings every card into sight again, and turning it back too", async ({ page, seed }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await open(page, seed);
+  await tapArrange(page);
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await atRest(page);
+  await still(page);
+  await expectOnCanvas(page);
+
+  await page.setViewportSize({ width: 390, height: 760 });
+  await atRest(page);
+  await still(page);
+  await expectInSight(page);
+});
+
+test("as the window narrows to a phone’s, the keyboard in the chat goes to the chosen layout, not to nothing", async ({ page, seed }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await open(page, seed);
+  await page.getByRole("button", { name: "Chat", exact: true }).tap();
+  await tapArrange(page);
+  const message = panel(page).getByRole("textbox", { name: "Message" });
+  await message.tap();
+  await expect(message).toBeFocused();
+
+  await page.setViewportSize({ width: 390, height: 760 });
+
+  await expect(panel(page)).toBeHidden();
+  await expect(layout(page, "Suggested")).toBeFocused();
+});

@@ -13,8 +13,8 @@ Run it on a quiet machine, and check the load with `uptime` first.
 The machine has to stay awake throughout: on a Mac, `caffeinate -di npm run perf` with the lid open.
 Each line it prints gives the median and the range of the repeated runs.
 
-`npm run perf` fails for now, on the case of layers of 500: opening the top, or a layer, from its address takes longer than its limit.
-[One target is missed](#one-target-is-missed) says by how much.
+`npm run perf` fails for now: opening a layer of 500 from its address takes longer than its limit, and on some runs two more cases do.
+[Targets that are missed](#targets-that-are-missed) says by how much.
 
 ## Limits
 
@@ -161,18 +161,18 @@ Only the first row has a limit.
 Up to 150 cards and 300 connections every variation of a layout is tried, and beyond that only the plain one, which is why 300 cards are quicker than 150.
 "Force" at 150 cards is the slowest choice, and the bar says that it is working meanwhile.
 
-## One target is missed
+## Targets that are missed
 
 A model of 10,000 nodes in layers of 500, opened from an address on a first visit, takes about 253 ms (the top) and 237 ms (a layer) after the server's answer begins, against 200 ms.
 With the server's part it takes about 330 and 315 ms.
-Moving between layers, by key or going back up, is within the target.
+Moving between layers, by key or going back up, was within the target when this was measured.
 
 About 194 ms is drawing a layer of 500 cards and over 1,000 lines.
 About 74 ms grows with the whole model, as measured by comparing with a cut-down model.
 The two were measured apart from the tables above, and do not add up to their figures exactly.
 The way under the target would be to send the open layer first.
 
-The limits are unchanged, so `npm run perf` fails on this case.
+The limits are unchanged, so `npm run perf` fails on these cases.
 
 On 2026-12-27, on the same machine with a load average between 3 and 5, two more limits were missed, by the version before "Arrange" (commit a2db7c3) as much as with it.
 Opening 500 nodes took 205 to 208 ms, and going up to a layer of 500 took 220 to 232 ms, both against 200 ms.

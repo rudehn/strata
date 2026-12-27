@@ -864,3 +864,26 @@ test.describe("with a finger", () => {
     await expect(bar(page)).toBeVisible();
   });
 });
+
+test("the line beside Cancel is drawn only where there is something beside it", async ({ page, seed }) => {
+  await open(page, seed);
+  await canvasCard(page, "Switch").click();
+  await arrange(page);
+  const ends = page.locator("[data-arrange-ends]");
+  const line = () => ends.evaluate((it) => getComputedStyle(it).borderLeftColor);
+  const top = async (locator: Locator) => (await locator.boundingBox())!.y;
+  const onOneRow = async () => Math.abs((await top(ends)) - (await top(layout(page, "Suggested")))) < 16;
+  expect(await onOneRow()).toBe(true);
+  expect(await line()).not.toBe("rgba(0, 0, 0, 0)");
+
+  // A phone held sideways: too narrow beside the panel for the bar to be one row.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(onOneRow).toBe(false);
+  await expect.poll(line).toBe("rgba(0, 0, 0, 0)");
+  const [bars, group] = [(await bar(page).boundingBox())!, (await ends.boundingBox())!];
+  expect(Math.abs(group.x + group.width / 2 - bars.x - bars.width / 2)).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect.poll(onOneRow).toBe(true);
+  await expect.poll(line).not.toBe("rgba(0, 0, 0, 0)");
+});

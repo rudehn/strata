@@ -492,6 +492,25 @@ test("when a new try takes “Try again” away, the keyboard goes to the chosen
   await expect(layout(page, "Suggested")).toBeFocused();
 });
 
+test("closing the list of keys, opened from a “Try again” that has gone since, goes to the chosen layout", async ({ page, seed, problems }) => {
+  const model = await open(page, seed);
+  await breakEngine(page, problems);
+  await page.keyboard.press("l");
+  await again(page).focus();
+  await page.keyboard.press("?");
+  const keys = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(keys).toBeVisible();
+
+  await mendEngine(page);
+  await seed.change(model, [{ op: "updateNode", id: INSIDE.files, set: { x: -800, y: -400 } }]);
+  await refresh(page);
+  await expect(again(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await expect(keys).toHaveCount(0);
+  await expect(layout(page, "Suggested")).toBeFocused();
+});
+
 for (const [what, opened, dialog] of [
   ["the list of keys", "?", "Keyboard shortcuts"],
   ["search", "ControlOrMeta+k", "Search"],

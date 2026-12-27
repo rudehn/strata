@@ -10,7 +10,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { RefObject } from "react";
 import { useStore } from "zustand";
 import { useCommands } from "../canvas/commands.ts";
+import { chosenLayout } from "../canvas/focus.ts";
 import { useEditor } from "../canvas/ui.ts";
+import { usePhone } from "../../lib/phone.ts";
 import { viewOf } from "../layer.ts";
 import { fitAll } from "../panel/usePanelPlacement.ts";
 import { useProposal } from "../proposals.ts";
@@ -95,6 +97,25 @@ function useRoomForMessages(bar: RefObject<HTMLElement | null>): void {
   }, [bar]);
 }
 
+/**
+ * Marks the end of the bar, Cancel and Keep, while it has wrapped onto a row of its own, where the line at its side
+ * would stand beside nothing. The mark changes no width, so that it cannot change what wraps.
+ */
+function useLineBesideOnly(bar: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const element = bar.current!;
+    const ends = element.querySelector<HTMLElement>("[data-arrange-ends]")!;
+    const say = () => {
+      const layouts = element.querySelector<HTMLElement>("[data-arrange-layouts]")!;
+      ends.toggleAttribute("data-wrapped", ends.offsetTop >= layouts.offsetTop + layouts.offsetHeight);
+    };
+    say();
+    const sizes = new ResizeObserver(say);
+    sizes.observe(element);
+    return () => sizes.disconnect();
+  }, [bar]);
+}
+
 /** Ends the preview, with the reason said, once there is one to give. */
 function useClosed(why: string | null): void {
   const { closeArranging } = useCommands();
@@ -122,13 +143,11 @@ function Bar({ arranging }: { arranging: Arranging }) {
   const offered = LAYOUTS.map((layout) => ({ ...layout, reason: unavailable(input, layout.kind) }));
   const layouts = useRef<HTMLDivElement>(null);
   // A frame on, by when the group knows its radios: one focused before that is not the one the arrows start from.
-  const focusChosen = useCallback(
-    () => requestAnimationFrame(() => layouts.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus({ preventScroll: true })),
-    [],
-  );
+  const focusChosen = useCallback(() => requestAnimationFrame(() => chosenLayout()?.focus({ preventScroll: true })), []);
   const why = useId();
   const bar = useRef<HTMLDivElement>(null);
   useRoomForMessages(bar);
+  useLineBesideOnly(bar);
 
   const proposal = useProposal(modelId);
   useClosed(proposal ? PROPOSED : input.cards.length < 2 ? TOO_FEW : null);
@@ -160,14 +179,21 @@ function Bar({ arranging }: { arranging: Arranging }) {
   }, [ui, input, kind, asked, unoffered]);
   useEffect(() => () => client.stop(), []);
 
-  // Zooms to fit as a layout that was chosen is first shown, not as it is worked out again.
+  // On a phone the panel is put away, and what had the keyboard in it, such as the chat's field, loses it.
+  const phone = usePhone();
+  useLayoutEffect(() => {
+    if (phone && document.activeElement?.closest('[data-slot="side-panel"]')) focusChosen();
+  }, [phone, focusChosen]);
+
+  // Zooms to fit as a layout that was chosen is first shown, not as it is worked out again. Also as the bar turns from
+  // a sheet into a bar or back, as when a phone is turned, which leaves another room for the cards.
   const answered = shown?.asked;
   useEffect(() => {
     if (answered === undefined) return;
     // Once the canvas has the cards in their new places.
     const frame = requestAnimationFrame(() => fitAll(flow));
     return () => cancelAnimationFrame(frame);
-  }, [answered, flow]);
+  }, [answered, phone, flow]);
 
   useEffect(() => {
     const frame = focusChosen();
@@ -255,7 +281,7 @@ function Bar({ arranging }: { arranging: Arranging }) {
               </span>
             ),
         )}
-        <div className="flex gap-1 border-border sm:border-l sm:pl-3 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2 max-sm:border-t max-sm:pt-2">
+        <div data-arrange-ends className="flex gap-1 border-border sm:border-l sm:pl-3 sm:data-wrapped:border-transparent sm:data-wrapped:px-1.5 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2 max-sm:border-t max-sm:pt-2">
           <Button variant="ghost" size="sm" className="max-sm:h-11 max-sm:[--button-edge:var(--input)]" onClick={commands.cancelArranging}>
             Cancel
           </Button>
