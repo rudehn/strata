@@ -1,9 +1,10 @@
 // Radial: rings about the card with the most neighbors, wider than high, as cards are.
+import { shortOf } from "./apart.ts";
 import type { Variation } from "./arrange.ts";
 import { inGroups, linksOf, neighborsOf } from "./groups.ts";
 import type { Link } from "./groups.ts";
 import type { Card, LayoutInput, Places } from "./input.ts";
-import { BETWEEN, byTypeAndName } from "./pack.ts";
+import { byTypeAndName } from "./pack.ts";
 
 // How high the rings are for their width, the plain one first.
 const SHAPES = [0.68, 0.5, 0.85];
@@ -50,13 +51,11 @@ function tree(group: readonly Card[], links: readonly Link[]) {
 
 /** Whether there is room between every two cards, one way or the other. */
 function clear(cards: readonly Card[], places: Places): boolean {
-  return cards.every((a, i) =>
-    cards.slice(i + 1).every((b) => {
-      const [one, other] = [places.get(a.id)!, places.get(b.id)!];
-      return (
-        Math.max(other.x - one.x - a.width, one.x - other.x - b.width) >= BETWEEN ||
-        Math.max(other.y - one.y - a.height, one.y - other.y - b.height) >= BETWEEN
-      );
+  const boxes = cards.map((card) => ({ ...card, ...places.get(card.id)! }));
+  return boxes.every((a, i) =>
+    boxes.slice(i + 1).every((b) => {
+      const { shortX, shortY } = shortOf(a, b);
+      return shortX <= 0 || shortY <= 0;
     }),
   );
 }

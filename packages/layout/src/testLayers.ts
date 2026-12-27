@@ -16,6 +16,9 @@ export interface Described {
   links?: [number, number][];
 }
 
+/** Long enough for a test that runs the engine, on a busy machine. */
+export const SLOW = 120_000;
+
 const LAYER = 1;
 /** The id of the card at this place in `cards`, and of the outside node at this place in `outside`. */
 export const cardId = (index: number) => id(100 + index);

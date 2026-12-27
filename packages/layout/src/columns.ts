@@ -1,8 +1,8 @@
 // Left to right and Suggested: ELK's layered layout, in columns that lines lead through from left to right.
 import { STAND_IN } from "@strata/core/drawing";
 import type { LineEnds } from "@strata/core/drawing";
-import type { ElkNode } from "elkjs/lib/elk-api.js";
 import { apart } from "./apart.ts";
+import { askEngine, childOf } from "./ask.ts";
 import type { Engine, Variation } from "./arrange.ts";
 import { inGroups, linksOf, looseBlock, neighborsOf } from "./groups.ts";
 import type { Link } from "./groups.ts";
@@ -22,9 +22,6 @@ const PLACEMENTS = ["BRANDES_KOEPF", "NETWORK_SIMPLEX"];
 const GAPS = [32, 56];
 // From how many cards with no other line on a card is a hub.
 const HUB = 6;
-
-/** A node of ELK's graph. */
-type Child = NonNullable<ElkNode["children"]>[number];
 
 /** The lines between a card and a card outside, which all run the same way in ELK: rightwards from its side. */
 function outsideLinks({ cards, lines, outside }: LayoutInput): Link[] {
@@ -80,26 +77,11 @@ function directions(input: LayoutInput, links: readonly Link[], outer: readonly 
   ];
 }
 
-/**
- * Runs ELK on these nodes and links, and gives where it put each node. It does not always keep the room it is asked to
- * between the nodes of a column, so its cards are to be pushed apart after.
- */
-async function run(
-  engine: Engine,
-  children: Child[],
-  links: readonly Link[],
-  layoutOptions: Record<string, string>,
-): Promise<Places> {
-  const edges = links.map(({ from, to }, at) => ({ id: `e${at}`, sources: [from], targets: [to] }));
-  const found = await engine.layout({ id: "root", layoutOptions, children, edges });
-  return new Map(found.children!.map(({ id, x, y }) => [id, { x: x!, y: y! }]));
-}
-
-const childOf = ({ id, width, height }: Card): Child => ({ id, width, height });
+// ELK does not always keep the room it is asked to between the nodes of a column, so its cards are pushed apart after.
 
 /** Outside cards not counted: each group on its own. */
 const apartFromOutside = (input: LayoutInput, engine: Engine, links: readonly Link[], options: Record<string, string>) =>
-  inGroups(input.cards, links, async (group, own) => apart(group, await run(engine, group.map(childOf), own, options)));
+  inGroups(input.cards, links, async (group, own) => apart(group, await askEngine(engine, group.map(childOf), own, options)));
 
 /** Outside cards counted: one run for all cards with a line, with the outside cards held in the first or last column. */
 async function withOutside(
@@ -120,7 +102,7 @@ async function withOutside(
       ...STAND_IN,
       layoutOptions: { "elk.layered.layering.layerConstraint": side === "left" ? "FIRST" : "LAST" },
     }));
-  const places = await run(engine, [...joined.map(childOf), ...beside], all, {
+  const places = await askEngine(engine, [...joined.map(childOf), ...beside], all, {
     ...options,
     "elk.separateConnectedComponents": "false",
   });
@@ -142,7 +124,7 @@ export function columns(input: LayoutInput, engine: Engine, turning: boolean): V
   const counting = outer.length > 0 ? [false, true] : [false];
   return counting.flatMap((counted) =>
     ways.flatMap((way) => {
-      const run = links.map((link) => (way.has(link) ? { ...link, from: link.to, to: link.from } : link));
+      const oriented = links.map((link) => (way.has(link) ? { ...link, from: link.to, to: link.from } : link));
       const turned = [...way].reduce((sum, { count }) => sum + count, 0);
       return PLACEMENTS.flatMap((placement) =>
         GAPS.map((gap): Variation => {
@@ -152,8 +134,8 @@ export function columns(input: LayoutInput, engine: Engine, turning: boolean): V
             "elk.spacing.nodeNode": String(gap),
           };
           const lay = counted
-            ? () => withOutside(input, engine, run, outer, options)
-            : () => apartFromOutside(input, engine, run, options);
+            ? () => withOutside(input, engine, oriented, outer, options)
+            : () => apartFromOutside(input, engine, oriented, options);
           return { lay, turned };
         }),
       );

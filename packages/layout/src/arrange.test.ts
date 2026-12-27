@@ -6,15 +6,12 @@ import { scoreOf, boxesOf } from "./score.ts";
 import { arrange, atCorner, needsEngine, variationsOf } from "./arrange.ts";
 import { createEngine } from "./engine.ts";
 import type { LayoutInput, LayoutKind, Places } from "./input.ts";
-import { cardId, holdsRules, inputOf, inventedLayers, randomLayers, randomOrders } from "./testLayers.ts";
+import { cardId, holdsRules, inputOf, inventedLayers, randomLayers, randomOrders, SLOW } from "./testLayers.ts";
 
 declare const MessageChannel: new () => {
   port1: { onmessage: (() => void) | null; close(): void };
   port2: { postMessage(message: null): void };
 };
-
-// Long enough for the engine on a busy machine.
-const SLOW = 120_000;
 
 const grid = async (input: LayoutInput) => (await arrange(input, "grid", null))!;
 /** How many cards stand in the top row. */
@@ -150,7 +147,7 @@ describe("the other layouts", () => {
     SLOW,
   );
 
-  it("need the engine where there are lines, but for Radial", async () => {
+  it("need the engine where there are lines, but for Radial", { timeout: SLOW }, async () => {
     expect(needsEngine(input, "suggested")).toBe(true);
     expect(needsEngine(input, "right")).toBe(true);
     expect(needsEngine(input, "force")).toBe(true);
@@ -195,7 +192,7 @@ describe("a large layer", () => {
   }, SLOW);
 });
 
-describe("an answer no longer wanted", () => {
+describe("an answer no longer wanted", { timeout: SLOW }, () => {
   it("is given up after the first variation, without asking the engine again", async () => {
     const engine = watched();
     const stale = vi.fn(() => stale.mock.calls.length > 1);
@@ -280,14 +277,14 @@ describe("the invented layers", () => {
     SLOW,
   );
 
-  it("have a chain go from left to right", async () => {
+  it("have a chain go from left to right", { timeout: SLOW }, async () => {
     const places = await laid(inputOf(inventedLayers.chain), "right");
     const lefts = [0, 1, 2, 3, 4].map((index) => places.get(cardId(index))!.x);
 
     expect(lefts).toEqual([...new Set(lefts)].sort((a, b) => a - b));
   });
 
-  it("have a hub with some of its cards on each side in Suggested", async () => {
+  it("have a hub with some of its cards on each side in Suggested", { timeout: SLOW }, async () => {
     const places = await laid(inputOf(inventedLayers.hub), "suggested");
     const middle = places.get(cardId(0))!.x;
     const others = inventedLayers.hub.cards.slice(1).map((_, index) => places.get(cardId(index + 1))!.x);
@@ -296,7 +293,7 @@ describe("the invented layers", () => {
     expect(others.some((x) => x > middle)).toBe(true);
   });
 
-  it("have no line under a card in Suggested of the layer with cards outside", async () => {
+  it("have no line under a card in Suggested of the layer with cards outside", { timeout: SLOW }, async () => {
     const input = inputOf(inventedLayers.outside);
 
     expect(under(input, await laid(input, "suggested"))).toBe(0);

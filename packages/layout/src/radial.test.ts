@@ -40,22 +40,23 @@ describe("rings", () => {
   });
 
   it("give each branch a slice as wide as its number of end cards", async () => {
-    // Two branches, of which the first ends in three cards and the second is one.
+    // "m" has four neighbors, "n" among them, which has three end cards beyond it. "n" has as many neighbors, and "m"
+    // comes first by name, so it is the middle.
     const [places] = await all({
-      cards: names("m", "a", "b", "p", "q", "r"),
-      links: [[0, 1], [0, 2], [1, 3], [1, 4], [1, 5], [0, 2]],
+      cards: names("m", "n", "o", "p", "q", "x", "y", "z"),
+      links: [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [1, 6], [1, 7]],
     });
+    /** In degrees, on a ring taken back to a circle: 0 is to the right of the middle, and 90 below it. */
     const angle = (index: number) => {
-      const { x, y } = from(places!, 1, index);
-      return Math.atan2(y, x);
+      const { x, y } = from(places!, 0, index);
+      // With 0 added, as an angle just short of 0 rounds to -0.
+      return Math.round((Math.atan2(y / 0.68, x) * 180) / Math.PI) + 0;
     };
-    // "a" has the most neighbors and is the middle: "m", with "b" beyond it, ends in one card, and so do p, q and r.
-    // Each has a quarter of the way round, in the order m, p, q, r from the top.
-    const quarters = [0, 3, 4, 5].map((index) => {
-      const turn = (angle(index) + Math.PI / 2 + Math.PI * 2) % (Math.PI * 2);
-      return Math.floor(turn / (Math.PI / 2));
-    });
-    expect(quarters).toEqual([0, 1, 2, 3]);
+
+    // Of the six end cards three are beyond "n", which has half the way round from the top, and the others a sixth each.
+    expect([1, 2, 3, 4].map(angle)).toEqual([0, 120, 180, -120]);
+    // The end cards share their branch's half.
+    expect([5, 6, 7].map(angle)).toEqual([-60, 0, 60]);
   });
 
   it("grow until the cards are apart, however many there are", async () => {

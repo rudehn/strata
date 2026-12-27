@@ -4,7 +4,7 @@ import { atCorner } from "./arrange.ts";
 import { columns } from "./columns.ts";
 import { createEngine } from "./engine.ts";
 import type { LayoutInput } from "./input.ts";
-import { cardId, holdsRules, inputOf, inventedLayers, outsideId } from "./testLayers.ts";
+import { cardId, holdsRules, inputOf, inventedLayers, outsideId, SLOW } from "./testLayers.ts";
 import type { Described } from "./testLayers.ts";
 
 /** What the engine is asked, in each variation, and how many lines that variation turns. */
@@ -37,7 +37,7 @@ const options = ({ layoutOptions }: ElkNode) => [
   layoutOptions!["elk.spacing.nodeNode"],
 ];
 
-describe("the variations of columns", () => {
+describe("the variations of columns", { timeout: SLOW }, () => {
   it("are the two ways of placing and the two gaps, the plain one first", async () => {
     const found = await asked(inventedLayers.chain, false);
 
@@ -137,7 +137,7 @@ describe("the variations of columns", () => {
   });
 });
 
-describe("the places of columns", () => {
+describe("the places of columns", { timeout: SLOW }, () => {
   it("leave room between the cards where the engine does not", async () => {
     // Found by trying random layers: placed by network simplex, "b" and "d" come out 21 px apart for the 32 asked.
     const input = inputOf({
