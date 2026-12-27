@@ -17,6 +17,9 @@ const OPTIONS = {
   "elk.layered.spacing.nodeNodeBetweenLayers": "136",
   "elk.layered.crossingMinimization.thoroughness": "40",
   "elk.layered.nodePlacement.bk.fixedAlignment": "BALANCED",
+  // What ELK is given is one connected part, or all to be placed together. It would still look for the parts, by walking
+  // from card to card one call inside another, which overflows the stack of a worker in WebKit along a long chain.
+  "elk.separateConnectedComponents": "false",
 };
 // The ways of placing cards within a column, the plain one first: each as what it changes of the options. ELK's network
 // simplex placement is left out, though it scores as well: it recurses once for every card and every column a line
@@ -110,10 +113,7 @@ async function withOutside(
       ...STAND_IN,
       layoutOptions: { "elk.layered.layering.layerConstraint": side === "left" ? "FIRST" : "LAST" },
     }));
-  const places = await askEngine(engine, [...joined.map(childOf), ...beside], all, {
-    ...options,
-    "elk.separateConnectedComponents": "false",
-  });
+  const places = await askEngine(engine, [...joined.map(childOf), ...beside], all, options);
   const loose = sorted.filter(({ id }) => !linked.has(id));
   // The places of the outside cards are left behind: they find their own beside the cards.
   return pack([{ cards: joined, places: apart(joined, places) }, ...(loose.length > 0 ? [looseBlock(loose)] : [])]);

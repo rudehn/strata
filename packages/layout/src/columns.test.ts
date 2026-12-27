@@ -108,6 +108,15 @@ describe("the variations of columns", { timeout: SLOW }, () => {
     expect(turned).toHaveLength(12);
   });
 
+  // Looking for the parts, ELK walks from card to card one call inside another, which overflows the stack of a worker in
+  // WebKit along a long chain.
+  it("never have the engine look for the connected parts of what it is given", async () => {
+    const found = [...(await asked(inventedLayers.groups, false)), ...(await asked(inventedLayers.outside, true))];
+    const split = found.flatMap(({ graphs }) => graphs.map((g) => g.layoutOptions!["elk.separateConnectedComponents"]));
+
+    expect(new Set(split)).toEqual(new Set(["false"]));
+  });
+
   it("count outside cards in one run, held at the side they are on", async () => {
     const found = await asked(
       { cards: [{ name: "a" }, { name: "b" }, { name: "c" }], outside: ["in", "out"], links: [[3, 0], [1, 4]] },
