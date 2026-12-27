@@ -4,6 +4,10 @@
 /** How lately a press must have lifted to still be the one that did something. */
 const JUST = 450;
 
+// The second press of something that the first took away lands on whatever is there instead. Three guards keep it from
+// doing anything: `clickedHere` in canvas/Canvas.tsx, `stray` in panel/PropertiesPanel.tsx, and the shield that the same
+// panel lays over itself as it comes back on a phone, where clicks are not counted the same way by every browser.
+
 /** Two taps of a finger this near in time are a double tap. */
 export const BETWEEN_TAPS = 400;
 

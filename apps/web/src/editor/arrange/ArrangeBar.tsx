@@ -27,6 +27,8 @@ const PATIENCE = 200;
 const PROPOSED = "The chat made a proposal, so the preview was closed.";
 const TOO_FEW = "This layer has fewer than two cards now, so the preview was closed.";
 const FAILED = "The layout could not be worked out.";
+// A tab left open over a deploy asks for a layout engine that is gone, however often it is tried.
+const AGAIN = `${FAILED} Reload the page if this keeps happening.`;
 
 // One for the page, as its worker, with the engine in it, is kept from one preview to the next.
 const client = createLayoutClient();
@@ -159,7 +161,9 @@ function Bar({ arranging }: { arranging: Arranging }) {
     if (!unoffered || !arranging) return;
     // Its radio is off now, and the keyboard goes on to the one that is chosen in its place.
     const within = layouts.current?.contains(document.activeElement);
-    ui.setState({ arranging: { ...arranging, kind: "suggested", replaced: arranging.replaced + 1, failed: false } });
+    // Everything moves, so it counts as a choice, after which the view is fitted.
+    const { asked, replaced } = arranging;
+    ui.setState({ arranging: { ...arranging, kind: "suggested", asked: asked + 1, replaced: replaced + 1, failed: false } });
     if (within) focusChosen();
   }, [ui, unoffered, focusChosen]);
 
@@ -174,7 +178,7 @@ function Bar({ arranging }: { arranging: Arranging }) {
     client.run(input, kind).then(
       (places) => places && settle({ shown: { kind, places, input, asked }, failed: false }),
       // The cards stay where they are, and the preview open.
-      () => settle({ failed: true }),
+      () => settle({ failed: client.failures > 1 ? "again" : "once" }),
     );
   }, [ui, input, kind, asked, unoffered]);
   useEffect(() => () => client.stop(), []);
@@ -232,7 +236,7 @@ function Bar({ arranging }: { arranging: Arranging }) {
               {failed && (
                 <span className="flex items-center gap-1.5">
                   <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-destructive-text" />
-                  {FAILED}
+                  {failed === "again" ? AGAIN : FAILED}
                 </span>
               )}
             </p>

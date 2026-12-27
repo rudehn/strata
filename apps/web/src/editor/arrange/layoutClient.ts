@@ -7,6 +7,8 @@ export interface LayoutClient {
   /** Null once another has been asked for or `stop` called. Rejects if the engine cannot be loaded or fails. */
   run(input: LayoutInput, kind: LayoutKind): Promise<Places | null>;
   stop(): void;
+  /** How many runs that needed the engine have failed since one of them last came through. */
+  readonly failures: number;
 }
 
 // How long a loaded worker has to answer for a run that is no longer wanted before it is ended: a call of the engine
@@ -18,7 +20,7 @@ const PATIENCE = 300;
 interface Wanted {
   message: Extract<Message, { id: number }>;
   resolve: (places: Places | null) => void;
-  reject: (error: unknown) => void;
+  reject: (error: Error) => void;
 }
 
 const startWorker = () => new Worker(new URL("./layoutWorker.ts", import.meta.url), { type: "module" });
@@ -29,6 +31,7 @@ export function createLayoutClient(start: () => Worker = startWorker): LayoutCli
   let ready = false;
   let wanted: Wanted | undefined;
   let lastId = 0;
+  let failures = 0;
   /**
    * The runs the worker has been sent and not answered, each with the timer that ends the worker over it, once it is no
    * longer wanted. Each has one of its own, as the patience with a run is counted from when that one was given up.
@@ -92,7 +95,7 @@ export function createLayoutClient(start: () => Worker = startWorker): LayoutCli
       worker.postMessage(message);
       unanswered.set(message.id, undefined);
     } catch (error) {
-      reject(error);
+      reject(error instanceof Error ? error : new Error(String(error)));
     }
     watch();
   }
@@ -113,6 +116,16 @@ export function createLayoutClient(start: () => Worker = startWorker): LayoutCli
         const run: Wanted = { message: { id, input, kind }, resolve, reject };
         wanted = run;
         if (needsEngine(input, kind)) {
+          // Counted here, where it is known which runs the engine was asked for. Null is a run given up, which tells
+          // nothing of the engine.
+          run.resolve = (places) => {
+            if (places) failures = 0;
+            resolve(places);
+          };
+          run.reject = (error) => {
+            failures += 1;
+            reject(error);
+          };
           send(run);
           return;
         }
@@ -125,6 +138,9 @@ export function createLayoutClient(start: () => Worker = startWorker): LayoutCli
       giveUp();
       tellToStop();
       watch();
+    },
+    get failures() {
+      return failures;
     },
   };
 }

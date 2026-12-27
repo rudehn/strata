@@ -61,6 +61,7 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 - A note at the top left says "Preview - nothing is saved yet", in the look of the note for a proposed layer.
 - A bar at the bottom middle holds Suggested, Left to right, Radial, Force and Grid, then Cancel and Keep. The one shown is marked.
 - Panning, zooming and "Zoom to fit" work. Nothing can be selected, dragged, opened, edited, undone or redone, and those buttons are off.
+- The note of the open node's own connections is off too.
 - The selection is kept as it was. The panel stays as it was, but its details take no edits.
 - On a phone the panel is put away while the preview lasts, as both are at the bottom, and is back as it was afterwards.
 - The chat still works, except on a phone, where there is no room for it. If it makes a proposal, or one arrives from another tab, the preview ends as by Cancel and a message says why.
@@ -76,6 +77,7 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 | Grid | Rows, by type and then name | Always there |
 
 - One that is not to be had is off, and says why.
+- If the layout shown is no longer to be had, Suggested takes its place, and the view is fitted to it as when a layout is chosen.
 - Suggested and Left to right may come out the same. That is not hidden.
 
 **Ending**
@@ -102,6 +104,7 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 - A choice made while another is being worked out replaces it.
 - If the engine cannot be loaded or fails, the cards stay as they are, and the bar says so for as long as that holds, with "Try again".
   Choosing the failed layout again tries it again too.
+  After a second failure of the engine in a row, the bar also says to reload the page if this keeps happening, as a page left open over a deploy asks for an engine that is gone.
   Grid does not need the engine.
 
 ## How a layout is worked out

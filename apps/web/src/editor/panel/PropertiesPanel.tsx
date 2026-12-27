@@ -441,7 +441,10 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const previewing = useStore(ui, (state) => state.arranging !== null);
   const putAway = previewing && "max-sm:invisible";
   // Over the whole panel as it comes back, taking the presses and doing nothing with them.
-  const shield = useJustReturned(previewing) && <div data-panel-shield="" className="absolute inset-0 z-20" />;
+  // Nor taking the keyboard from where ending the preview put it.
+  const shield = useJustReturned(previewing) && (
+    <div data-panel-shield="" className="absolute inset-0 z-20" onMouseDown={(event) => event.preventDefault()} />
+  );
   const open = usePanelOpen(chatting || subject !== null, chatting || entering || arrived);
   const room = useKeyboardRoom(open && chatting);
   const kind = subject?.kind;

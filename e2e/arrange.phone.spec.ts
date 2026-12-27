@@ -1,7 +1,7 @@
 // Arranging on a phone, by touch: the bar as a sheet at the bottom, and the panel put away meanwhile.
 import { devices } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
-import { bar, button, canvasCard, cancel, deleteUnder, keep, layout, note, open, panel, saved, shown, still, view } from "./arranging.ts";
+import { bar, button, canvasCard, cancel, deleteUnder, holdClock, keep, layout, note, open, panel, saved, shown, still, view } from "./arranging.ts";
 import { atRest, expect, expectAccessible, test } from "./fixtures.ts";
 import { card } from "./rack.ts";
 
@@ -108,6 +108,7 @@ for (const width of [390, 360, 320]) {
 
 for (const [name, end] of [["Cancel", cancel], ["Keep", keep]] as const) {
   test(`an open panel, scrolled down, is out of sight in the preview and back as it was after ${name}`, async ({ page, seed }) => {
+    await page.clock.install();
     await open(page, seed);
     await canvasCard(page, "Switch").tap();
     const body = page.locator('[data-slot="side-panel-body"]');
@@ -133,7 +134,7 @@ for (const [name, end] of [["Cancel", cancel], ["Keep", keep]] as const) {
     await still(page);
     // Its return moves nothing: the view is that of before, or of the preview that was kept.
     const rested = await view(page);
-    await page.waitForTimeout(600);
+    await page.clock.runFor(600);
     expect(await view(page)).toBe(rested);
     if (name === "Cancel") expect(rested).toBe(looked);
   });
@@ -186,6 +187,9 @@ async function doubleTap(page: Page, locator: Locator): Promise<void> {
   await page.touchscreen.tap(x + width / 2, y + height / 2);
 }
 
+/** What lies over a panel that has only just come back. */
+const shield = (page: Page) => page.locator("[data-panel-shield]");
+
 /** That no node was added and nothing opened. */
 async function expectNothingMore(page: Page, url: string): Promise<void> {
   await expect(page.locator(".react-flow__node input")).toHaveCount(0);
@@ -230,22 +234,25 @@ for (const [name, end, revision] of [["Cancel", cancel, 1], ["Keep", keep, 2]] a
   for (const width of [390, 360]) {
     test(`at ${width} px a second tap on ${name} does not press what the panel brings back under it`, async ({ page, seed }) => {
       await page.setViewportSize({ width, height: 700 });
+      await page.clock.install();
       const model = await open(page, seed);
       await canvasCard(page, "Scanner").tap();
       const at = await deleteUnder(page, end);
       await tapArrange(page);
+      await holdClock(page);
 
       await page.touchscreen.tap(at.x, at.y);
-      await page.waitForTimeout(120);
+      await expect(shield(page)).toHaveCount(1);
       await page.touchscreen.tap(at.x, at.y);
 
+      await page.clock.resume();
       await expect(bar(page)).toBeHidden();
       await expect(page.getByText("Saved", { exact: true })).toBeVisible();
       await expect(card(page, "Scanner")).toBeVisible();
       expect((await saved(seed, model)).revision).toBe(revision);
 
       // A tap meant for it, once the two are too far apart to be a double tap, does what it says.
-      await page.waitForTimeout(450);
+      await expect(shield(page)).toHaveCount(0);
       await page.touchscreen.tap(at.x, at.y);
       await expect(card(page, "Scanner")).toHaveCount(0);
     });
@@ -265,6 +272,31 @@ test("“Try again”, tapped, leaves the keyboard on the chosen layout", async 
 
   await shown(page);
   await expect(layout(page, "Suggested")).toBeFocused();
+});
+
+test("at 320 px, what is said after a second failure, and its button, fit on the sheet’s width", async ({ page, seed, problems }) => {
+  problems.allow(/Failed to load resource/);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page, seed);
+  await page.context().route("**/layoutWorker-*.js", (route) => route.abort("connectionreset"));
+  await button(page).tap();
+  const again = bar(page).getByRole("button", { name: "Try again" });
+  await again.tap();
+
+  const state = bar(page).getByRole("status");
+  await expect(state).toHaveText("The layout could not be worked out. Reload the page if this keeps happening.");
+  await atRest(page);
+  const said = await box(state.locator(".."));
+  const sheet = await box(bar(page));
+  expect(said.x).toBeGreaterThanOrEqual(0);
+  expect(said.x + said.width).toBeLessThanOrEqual(320);
+  expect(said.y).toBeGreaterThanOrEqual(0);
+  expect(said.y + said.height).toBeLessThanOrEqual(sheet.y);
+  const tried = await box(again);
+  expect(tried.x + tried.width).toBeLessThanOrEqual(said.x + said.width);
+  expect(tried.height).toBeGreaterThanOrEqual(TARGET);
+  expect(await state.evaluate((it) => it.scrollWidth <= it.clientWidth)).toBe(true);
+  await expectAccessible(page);
 });
 
 /** That every card is on the canvas and above the bar, whichever shape the bar has. */

@@ -271,14 +271,16 @@ export function useCommands() {
 
     /** As goTo, for a message's button, whose target may have been deleted since. */
     function goThere(to: LayerId, target?: Target): void {
-      giveWay();
       const { graph } = store.getState();
       const there = (of: Target) => ("node" in of ? graph.nodes.has(of.node) : "edge" in of && graph.edges.has(of.edge));
       if (target && !there(target)) return gone();
       goTo(to, target);
     }
 
-    const gone = () => void toast.show({ title: "It is no longer there." });
+    function gone(): void {
+      giveWay();
+      toast.show({ title: "It is no longer there." });
+    }
 
     /**
      * Says what has been done out of view, and offers to go there, until something else is done.
@@ -293,7 +295,6 @@ export function useCommands() {
           label: "Go there",
           onClick: () => {
             said.close();
-            giveWay();
             const there = find();
             if (there) goThere(...there);
             else gone();
@@ -373,7 +374,6 @@ export function useCommands() {
 
     /** Goes to the layer that holds a node, with it selected. */
     function showWhere(id: string): void {
-      giveWay();
       const { graph } = store.getState();
       if (!graph.nodes.has(id)) return gone();
       goTo(layerOf(graph, id), { node: id });

@@ -28,6 +28,8 @@ const NOTE =
 export function LayerNotes() {
   const { store, ui, layer, hidden } = useEditor();
   const kind = useStore(ui, (state) => state.arranging?.kind);
+  // Nothing is listed during a preview, and the note of the open node's own connections looks it.
+  const previewing = kind !== undefined;
   const layout = LAYOUTS.find((each) => each.kind === kind);
   const proposed = useStore(store, (state) => layer !== null && !state.graph.nodes.has(layer));
   const commands = useCommands();
@@ -82,8 +84,10 @@ export function LayerNotes() {
             <button
               type="button"
               data-own-note
+              // Not `disabled`, which would take the keyboard off it.
+              aria-disabled={previewing || undefined}
               onClick={() => commands.list("own")}
-              className={`${NOTE} cursor-pointer gap-1 pr-1 text-left hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring`}
+              className={`${NOTE} cursor-pointer gap-1 pr-1 text-left not-aria-disabled:hover:text-foreground not-aria-disabled:hover:underline focus-visible:outline-2 focus-visible:outline-ring aria-disabled:cursor-default aria-disabled:opacity-50`}
             >
               <span className="min-w-0 wrap-anywhere">
                 {own} {own === 1 ? "connection" : "connections"} of {nameOf(graph.nodes.get(layer!))} itself{" "}

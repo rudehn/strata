@@ -165,6 +165,38 @@ describe("with the engine", () => {
   });
 });
 
+describe("the failures of the engine in a row", () => {
+  test("are counted over every way it fails, and a run that it answers ends the row", async () => {
+    const client = createLayoutClient(start);
+    expect(client.failures).toBe(0);
+    const first = client.run(input, "suggested");
+    workers[0]!.fail();
+    await expect(first).rejects.toThrow();
+    expect(client.failures).toBe(1);
+
+    const second = client.run(input, "suggested");
+    workers[1]!.answer({ id: lastRunOf(1).id, error: "Error: no room" });
+    await expect(second).rejects.toThrow();
+    expect(client.failures).toBe(2);
+
+    const third = client.run(input, "suggested");
+    workers[1]!.answer({ id: lastRunOf(1).id, places: placesAt(8) });
+    await third;
+    expect(client.failures).toBe(0);
+  });
+
+  test("are not ended by a layout that needs no engine", async () => {
+    const client = createLayoutClient(start);
+    const first = client.run(input, "suggested");
+    workers[0]!.fail();
+    await expect(first).rejects.toThrow();
+
+    await client.run(input, "grid");
+
+    expect(client.failures).toBe(1);
+  });
+});
+
 describe("a worker too busy to hear that its run is no longer wanted", () => {
   beforeEach(() => vi.useFakeTimers());
 

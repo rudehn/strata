@@ -1,7 +1,7 @@
 // Panning and zooming a preview with real touch input: the browser makes of it what it would of fingers.
 import { devices } from "@playwright/test";
 import type { Locator } from "@playwright/test";
-import { bar, button, canvasCard, cancel, deleteUnder, keep, open, panel, places, saved, shown, still } from "./arranging.ts";
+import { bar, button, canvasCard, cancel, deleteUnder, holdClock, keep, keyboardAt, open, panel, places, saved, shown, still } from "./arranging.ts";
 import { finger } from "./finger.ts";
 import { expect, test } from "./fixtures.ts";
 import { card } from "./rack.ts";
@@ -57,6 +57,7 @@ for (const [name, end, revision] of [["Cancel", cancel, 1], ["Keep", keep, 2]] a
   // A tap that has been in the panel already, after which a browser may count the next ones apart or together.
   test(`after a tap in the panel, a second tap on ${name} does not press what comes back under it`, async ({ page, seed }) => {
     await page.setViewportSize({ width: 390, height: 700 });
+    await page.clock.install();
     const model = await open(page, seed);
     // Its left end, as the rest of it may be off so narrow a screen.
     await canvasCard(page, "Scanner").tap({ position: { x: 10, y: 20 } });
@@ -64,17 +65,23 @@ for (const [name, end, revision] of [["Cancel", cancel, 1], ["Keep", keep, 2]] a
     const at = await deleteUnder(page, end);
     await button(page).tap();
     await shown(page);
+    await holdClock(page);
+    const shield = page.locator("[data-panel-shield]");
 
     await page.touchscreen.tap(at.x, at.y);
-    await page.waitForTimeout(120);
+    const stayed = await keyboardAt(page);
+    await expect(shield).toHaveCount(1);
     await page.touchscreen.tap(at.x, at.y);
 
+    // Where ending the preview put it.
+    expect(await stayed()).toBe(true);
+    await page.clock.resume();
     await expect(bar(page)).toBeHidden();
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await expect(card(page, "Scanner")).toBeVisible();
     expect((await saved(seed, model)).revision).toBe(revision);
 
-    await page.waitForTimeout(450);
+    await expect(shield).toHaveCount(0);
     await page.touchscreen.tap(at.x, at.y);
     await expect(card(page, "Scanner")).toHaveCount(0);
   });

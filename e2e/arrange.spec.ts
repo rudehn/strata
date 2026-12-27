@@ -850,13 +850,14 @@ test.describe("with a finger", () => {
   });
 
   test("a long press on the canvas opens no menu during a preview", async ({ page, seed }) => {
+    await page.clock.install();
     await open(page, seed);
     await arrange(page);
     const touch = await finger(page);
     const box = (await canvasCard(page, "Files").boundingBox())!;
 
     await touch.down({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
-    await page.waitForTimeout(900);
+    await page.clock.runFor(900);
     await expect(page.getByRole("menu")).toHaveCount(0);
     await touch.up();
 
@@ -886,4 +887,30 @@ test("the line beside Cancel is drawn only where there is something beside it", 
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect.poll(onOneRow).toBe(true);
   await expect.poll(line).not.toBe("rgba(0, 0, 0, 0)");
+});
+
+test("the note of the node's own connections is off during a preview, and keeps the keyboard", async ({ page, seed }) => {
+  await open(page, seed, [...LAYER, edge(OFFICE, ID.cloud, "power")]);
+  const own = page.getByRole("button", { name: "1 connection of Office itself is not shown here" });
+  const list = panel(page).getByText(/which belong to the layer above/);
+  await expect(own).not.toHaveAttribute("aria-disabled");
+  await arrange(page);
+
+  await expect(own).toHaveAttribute("aria-disabled", "true");
+  await expect(own).toHaveCSS("opacity", "0.5");
+  await own.focus();
+  await own.hover({ force: true });
+  await expect(own).toHaveCSS("cursor", "default");
+  await expect(own).toHaveCSS("text-decoration-line", "none");
+  await own.click({ force: true });
+  await page.keyboard.press("Enter");
+  await expect(own).toBeFocused();
+  await expect(bar(page)).toBeVisible();
+  await expect(list).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toBeHidden();
+  await expect(own).not.toHaveAttribute("aria-disabled");
+  await expect(own).toHaveCSS("opacity", "1");
+  await expect(own).toHaveCSS("cursor", "pointer");
 });

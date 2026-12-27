@@ -12,6 +12,7 @@ import { card, edge, node, openRack } from "./rack.ts";
 const PROPOSED = "The chat made a proposal, so the preview was closed.";
 const TOO_FEW = "This layer has fewer than two cards now, so the preview was closed.";
 const FAILED = "The layout could not be worked out.";
+const AGAIN = `${FAILED} Reload the page if this keeps happening.`;
 
 /** Has the page look again for what has changed elsewhere, as coming back to its window does. */
 const refresh = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -170,7 +171,10 @@ test("a layout that can no longer be had gives way to Suggested", async ({ page,
   await arrange(page);
   await layout(page, "Radial").click();
   await shown(page);
-  const [radial, looked] = [await places(page), await view(page)];
+  const radial = await places(page);
+  // Away from where a fit would have it.
+  await pan(page, 120, -80);
+  const panned = await view(page);
 
   // Every connection is of no type, so none is left between the cards.
   await page.getByRole("button", { name: "Connections" }).click();
@@ -181,7 +185,12 @@ test("a layout that can no longer be had gives way to Suggested", async ({ page,
   await expect(note(page)).toHaveText("Preview - nothing is saved yet: Suggested");
   await expect.poll(() => places(page)).not.toEqual(radial);
   await shown(page);
-  expect(await view(page)).toBe(looked);
+  // Everything has moved, so the view is fitted to it, as when a layout is chosen.
+  const fitted = await view(page);
+  expect(fitted).not.toBe(panned);
+  await zoomToFit(page);
+  await still(page);
+  expect(await view(page)).toBe(fitted);
   // The keyboard comes back into the group at the one that is chosen.
   await page.keyboard.press("Escape");
   await keep(page).focus();
@@ -414,9 +423,10 @@ test("an engine that cannot be loaded leaves the cards, says so once, and can be
   const grid = await places(page);
   expect(grid).not.toEqual(drawn);
 
-  // What fails after another is shown leaves that one on screen.
+  // What fails after another is shown leaves that one on screen. Grid needs no engine, so this is the second failure of
+  // it in a row, which says how to get out.
   await layout(page, "Suggested").click();
-  await expect(state(page)).toHaveText(FAILED);
+  await expect(state(page)).toHaveText(AGAIN);
   await expect(keep(page)).toBeDisabled();
   expect(await places(page)).toEqual(grid);
 
@@ -438,7 +448,8 @@ test("choosing the layout that failed tries it again", async ({ page, seed, prob
   await page.keyboard.press("Escape");
   await expect(bar(page)).toBeHidden();
   await page.keyboard.press("l");
-  await expect(state(page)).toHaveText(FAILED);
+  // In a row also over two previews.
+  await expect(state(page)).toHaveText(AGAIN);
 
   await mendEngine(page);
   await layout(page, "Suggested").click();

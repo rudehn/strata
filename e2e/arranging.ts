@@ -105,3 +105,18 @@ export async function deleteUnder(page: Page, end: (page: Page) => Locator): Pro
   expect(bottom - top, "down").toBeGreaterThan(8);
   return { x: (left + right) / 2, y: (top + bottom) / 2 };
 }
+
+/**
+ * Stops the page's time, so that two presses are as near together as a test means them to be, however busy the machine
+ * is. `page.clock.install()` comes first, before the page is opened.
+ */
+export async function holdClock(page: Page): Promise<void> {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+}
+
+/** Where the keyboard is now, which is not nowhere. @returns what says whether it is still there. */
+export async function keyboardAt(page: Page): Promise<() => Promise<boolean>> {
+  const at = await page.evaluateHandle(() => document.activeElement);
+  expect(await at.evaluate((it) => it !== null && it !== document.body)).toBe(true);
+  return () => at.evaluate((it) => it === document.activeElement);
+}

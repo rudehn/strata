@@ -9,8 +9,8 @@ import { boxesOf } from "../canvas/elements.ts";
 export interface Arranging {
   kind: LayoutKind;
   /**
-   * How many times a layout has been chosen since the preview started. The view is fitted to what is shown only after a
-   * choice, not when the same one is worked out again.
+   * How many times a layout has been chosen since the preview started, by the person or in place of one that is no longer
+   * offered. The view is fitted to what is shown only after a choice, not when the same one is worked out again.
    */
   asked: number;
   /** How many times the chosen layout stopped being offered, and Suggested took its place. */
@@ -20,7 +20,8 @@ export interface Arranging {
    * is there.
    */
   shown: { kind: LayoutKind; places: Places; input: LayoutInput; asked: number } | null;
-  failed: boolean;
+  /** Whether the layout could not be worked out, and if so whether the engine has now failed more than once in a row. */
+  failed: false | "once" | "again";
   /** How it was before, for Cancel. */
   before: { viewport: Viewport; focus: Element | null };
 }
