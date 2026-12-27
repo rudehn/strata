@@ -1,9 +1,8 @@
 import type { Rect } from "@strata/core";
 import { describe, expect, it } from "vitest";
-import { edgePath } from "./edgePaths.ts";
+import { edgePath, routeLines } from "@strata/core/drawing";
 import { LABEL_HEIGHT, Labeller, placeLabels, TWO_ROWS } from "./labels.ts";
 import type { Label, Named } from "./labels.ts";
-import { routeLines } from "./routes.ts";
 
 const rect = (x: number, y: number): Rect => ({ x, y, width: 184, height: 64 });
 

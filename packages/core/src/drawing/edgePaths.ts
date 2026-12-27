@@ -1,5 +1,5 @@
 // Where an edge runs between two nodes, and where its name goes.
-import type { Point, Rect } from "@strata/core";
+import type { Point, Rect } from "../geometry.ts";
 
 export interface EdgePath {
   /** For an SVG path's `d`. */

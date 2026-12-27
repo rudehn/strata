@@ -1,7 +1,7 @@
 // A router is kept for each layer visited, so that coming back to one works out only what has changed since. It compares
 // every card and line it is given with those it had, so a layer changed from elsewhere meanwhile is put right.
 import type { LayerId } from "@strata/core";
-import { Router } from "./routes.ts";
+import { Router } from "@strata/core/drawing";
 
 // The layers gone to and fro between. One left longer ago than these is worked out anew, which also lets go of the
 // routers of layers that are no more.

@@ -2,8 +2,8 @@
 // would add drawn beside them.
 import { lineLook } from "@strata/core";
 import type { Graph, GraphEdge, LayerView } from "@strata/core";
+import { fanOut } from "@strata/core/drawing";
 import { ranksOf } from "../ranks.ts";
-import { fanOut } from "./edgePaths.ts";
 import type { LineData, LineEdge } from "./elements.ts";
 import { lineText } from "./lineWords.ts";
 import type { Drawn, Mark } from "./proposed.ts";

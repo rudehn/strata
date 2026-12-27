@@ -2,9 +2,9 @@
 // reaches out of, so the choosing is done here: cards and lines out of view are not given to it.
 import { overlaps } from "@strata/core";
 import type { Rect } from "@strata/core";
-import { curveOf, FAN, loopBox } from "./edgePaths.ts";
+import { curveOf, FAN, loopBox } from "@strata/core/drawing";
+import type { Routes } from "@strata/core/drawing";
 import type { CardNode, LineEdge } from "./elements.ts";
-import type { Routes } from "./routes.ts";
 
 const bare = new WeakMap<CardNode, CardNode>();
 

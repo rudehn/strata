@@ -1,10 +1,13 @@
 // Where the cards for what is outside a layer stand: in a column on each side of what is inside it, which bows out
 // where its lines would be steep.
-import { DEFAULT_NODE_SIZE, isMore, SNAP } from "@strata/core";
-import type { LayerView, Point, Rect, Side } from "@strata/core";
-import { nameOf } from "../actions.ts";
-import { compareNames } from "../../lib/order.ts";
+import type { Point, Rect } from "../geometry.ts";
+import { isMore } from "../layers.ts";
+import type { Side } from "../layers.ts";
+import { collator } from "../order.ts";
+import { SNAP } from "../places.ts";
+import { DEFAULT_NODE_SIZE } from "../schema.ts";
 import { FAN } from "./edgePaths.ts";
+import type { LineEnds } from "./routes.ts";
 
 export const STAND_IN = DEFAULT_NODE_SIZE;
 // Between a column and the contents: room for a connection's name.
@@ -67,6 +70,13 @@ function stacked(wanted: readonly { top: number; fan: number }[]): Run[] {
   return runs;
 }
 
+/** What of a layer's view the places of its outside cards go by. A LayerView is one. */
+export interface OutsideView {
+  lines: readonly LineEnds[];
+  sideOf: ReadonlyMap<string, Side>;
+  standIns: readonly { id: string; name: string }[];
+}
+
 /**
  * The cards for what is outside stand in a column on the side the view gives each. A column is ordered by the middle
  * height of what its connections reach, and each card is level with that where there is room, those that would overlap
@@ -74,7 +84,7 @@ function stacked(wanted: readonly { top: number; fan: number }[]): Run[] {
  * the middle of a run bows further out.
  * @param boxes Where the nodes of the layer are.
  */
-export function placeStandIns(view: LayerView, boxes: ReadonlyMap<string, Rect>): ReadonlyMap<string, Point> {
+export function placeStandIns(view: OutsideView, boxes: ReadonlyMap<string, Rect>): ReadonlyMap<string, Point> {
   const reached = new Map<string, { heights: number; lines: number; to: Map<string, number> }>(
     [...view.sideOf.keys()].map((id) => [id, { heights: 0, lines: 0, to: new Map<string, number>() }]),
   );
@@ -100,7 +110,7 @@ export function placeStandIns(view: LayerView, boxes: ReadonlyMap<string, Rect>)
     { side: "left", x: Math.floor((left - BESIDE - STAND_IN.width) / SNAP) * SNAP, out: -1 },
     { side: "right", x: Math.ceil((right + BESIDE) / SNAP) * SNAP, out: 1 },
   ];
-  const names = new Map(view.standIns.map((node) => [node.id, nameOf(node)]));
+  const names = new Map(view.standIns.map((node) => [node.id, node.name.trim()]));
   const places = new Map<string, Point>();
   for (const { side, x, out } of columns) {
     const column = [...reached]
@@ -117,7 +127,7 @@ export function placeStandIns(view: LayerView, boxes: ReadonlyMap<string, Rect>)
         (a, b) =>
           Number(a.last) - Number(b.last) ||
           a.middle - b.middle ||
-          compareNames(a.name, b.name) ||
+          collator.compare(a.name, b.name) ||
           (a.id < b.id ? -1 : 1),
       );
     // Stacking wants them in ascending order, which the last one need not be by what it reaches.
