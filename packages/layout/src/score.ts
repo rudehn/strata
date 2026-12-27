@@ -4,7 +4,7 @@ import { edgePath, fanOut, headBox, placeLabels, placeStandIns, routeLines, STAN
 import type { Box, Named } from "@strata/core/drawing";
 import type { LayoutInput, Places } from "./input.ts";
 import { faultsOf } from "./names.ts";
-import type { Drawn, Faults } from "./names.ts";
+import type { Faults } from "./names.ts";
 import { textWidth } from "./widths.ts";
 
 // What each thing costs. A start, set by eye on a trial, and kept here alone so that it can be tuned.
