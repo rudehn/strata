@@ -353,6 +353,21 @@ export function Canvas() {
     [store, ui, selectionStore, viewportStore],
   );
 
+  // React Flow keeps the start of a box when Shift is let go of before a mouse button that never moved, and after a
+  // cancelled touch. The next Shift would then draw a box after a pointer with no button down.
+  useEffect(() => {
+    function letGo() {
+      if (!optionsStore.getState().userSelectionActive) selectionStore.setState({ userSelectionRect: null });
+    }
+    // Once React Flow has had the event.
+    window.addEventListener("pointerup", letGo);
+    window.addEventListener("pointercancel", letGo);
+    return () => {
+      window.removeEventListener("pointerup", letGo);
+      window.removeEventListener("pointercancel", letGo);
+    };
+  }, [optionsStore, selectionStore]);
+
   // During a preview nothing on the canvas is selected, opened or added to: what it is given is for looking at.
   function onSelectionStart() {
     if (previewing) return;

@@ -749,8 +749,99 @@ test("a preview closes a message that offers Undo, and the toolbar still undoes"
   await expect(canvasCard(page, "Scanner")).toBeVisible();
 });
 
+/** A spot on the canvas with nothing on it, and one on a card. */
+const SPOTS = {
+  "empty canvas": async (page: Page) => {
+    const pane = (await page.locator(".react-flow__pane").boundingBox())!;
+    return { x: pane.x + 20, y: pane.y + 60 };
+  },
+  "a card": async (page: Page) => {
+    const card = (await canvasCard(page, "Files").boundingBox())!;
+    return { x: card.x + 40, y: card.y + 20 };
+  },
+};
+
+/** A Shift+click of which Shift is let go of first, after which React Flow still holds on to the start of a box. */
+async function shiftClick(page: Page, at: { x: number; y: number }): Promise<void> {
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.down("Shift");
+  await page.mouse.down();
+  await page.keyboard.up("Shift");
+  await page.mouse.up();
+}
+
+for (const [where, spot] of Object.entries(SPOTS)) {
+  for (const by of ["L", "the button"]) {
+    test(`${by} still works after a Shift+click on ${where} that let go of Shift first`, async ({ page, seed }) => {
+      await open(page, seed);
+      await shiftClick(page, await spot(page));
+
+      if (by === "L") await page.keyboard.press("l");
+      else await button(page).click();
+
+      await shown(page);
+    });
+  }
+}
+
+test("no box follows the mouse after a Shift+click that let go of Shift first", async ({ page, seed }) => {
+  await open(page, seed);
+  const at = await SPOTS["empty canvas"](page);
+  await shiftClick(page, at);
+
+  await page.keyboard.down("Shift");
+  await page.mouse.move(at.x + 80, at.y + 80, { steps: 4 });
+
+  await expect(page.locator(".react-flow__selection")).toHaveCount(0);
+  await page.keyboard.up("Shift");
+});
+
+test("L does nothing while the mouse is held still on a connection dot", async ({ page, seed }) => {
+  await open(page, seed);
+  await canvasCard(page, "Files").hover();
+  const dot = (await canvasCard(page, "Files").locator(".react-flow__handle").last().boundingBox())!;
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await page.mouse.down();
+
+  await page.keyboard.press("l");
+
+  await expect(bar(page)).toHaveCount(0);
+  await page.mouse.up();
+  await arrange(page);
+});
+
+/** A press on the canvas of which the page is told, and never of the release. */
+const press = (page: Page) =>
+  page.locator(".react-flow__pane").dispatchEvent("pointerdown", { pointerId: 1, isPrimary: true, bubbles: true });
+
+for (const [seen, after] of [
+  ["the window loses the keyboard", (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("blur")))],
+  ["the mouse moves with no button down", (page: Page) => page.mouse.move(300, 300)],
+] as const) {
+  test(`a press whose release was never seen is let go of once ${seen}`, async ({ page, seed }) => {
+    await open(page, seed);
+    await press(page);
+
+    await after(page);
+
+    await arrange(page);
+  });
+}
+
 test.describe("with a finger", () => {
   test.use({ hasTouch: true });
+
+  test("a tap on the button opens a preview, also after a tap on a card", async ({ page, seed }) => {
+    await open(page, seed);
+    const touch = await finger(page);
+    for (const each of [canvasCard(page, "Files"), button(page)]) {
+      const box = (await each.boundingBox())!;
+      await touch.down({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+      await touch.up();
+    }
+
+    await shown(page);
+  });
 
   test("a long press on the canvas opens no menu during a preview", async ({ page, seed }) => {
     await open(page, seed);

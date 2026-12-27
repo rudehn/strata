@@ -3,7 +3,7 @@ import { isPhone } from "../../lib/phone.ts";
 import { useToast } from "@rudehn/ui";
 import { DEFAULT_NODE_SIZE, freeSpot, isMore, layerView, snap } from "@strata/core";
 import type { LayerId, MoreId, Point, Rect } from "@strata/core";
-import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
+import { useReactFlow } from "@xyflow/react";
 import { useMemo } from "react";
 import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
@@ -20,6 +20,7 @@ import { useRefuse } from "../notices.ts";
 import { proposals, proposedOf } from "../proposals.ts";
 import { byKeyboard } from "../press.ts";
 import { coveredTop, fitAll, viewMoveTime } from "../panel/usePanelPlacement.ts";
+import { pointerHeld } from "./pointerHeld.ts";
 import { cardOf, everyCard } from "./everyCard.ts";
 import { focusAfter, focusDrawn, focusNode, revealEnds, show } from "./focus.ts";
 import { onLines } from "./onLines.ts";
@@ -44,7 +45,6 @@ export function useCommands() {
   const { store, ui, modelId, layer, memory, hidden } = useEditor();
   const navigate = useNavigate();
   const flow = useReactFlow();
-  const { connectionStore, selectionStore } = useReactFlowStoreApi();
   const toast = useToast();
   const refused = useRefuse();
 
@@ -529,9 +529,8 @@ export function useCommands() {
       if (previewing()) return cancelArranging();
       const { drag } = ui.getState();
       const proposal = proposals.getState()[modelId.toLowerCase()] ?? null;
-      // A box or a connection held by the pointer would go on being drawn over the preview.
-      const held = selectionStore.getState().userSelectionRect !== null || connectionStore.getState().connection.inProgress;
-      if (drag || held || cannotArrange(store.getState().graph, here(), proposal) !== null) return;
+      // What the pointer has hold of, as a box or a connection, would go on being drawn over the preview.
+      if (drag || pointerHeld() || cannotArrange(store.getState().graph, here(), proposal) !== null) return;
       const before = { viewport: flow.getViewport(), focus: document.activeElement };
       // What is being typed is saved first, as a change of its own.
       leave();
@@ -689,7 +688,7 @@ export function useCommands() {
       redo: () => reverse("redo"),
       fit: () => fitAll(flow),
     };
-  }, [store, ui, modelId, layer, memory, hidden, navigate, flow, connectionStore, selectionStore, toast, refused]);
+  }, [store, ui, modelId, layer, memory, hidden, navigate, flow, toast, refused]);
 }
 
 export type Commands = ReturnType<typeof useCommands>;
