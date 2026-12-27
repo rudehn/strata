@@ -44,8 +44,8 @@ describe("packing blocks", () => {
   it("puts each block to the right or below, whichever keeps the whole nearer a screen's shape", () => {
     const places = pack([row(["a", "b"]), row(["c"]), row(["d"])]);
 
-    // The first is 400 by 64. Below it is nearer a screen's shape than beside it, and so again for the third, which
-    // then fits beside the second within that width.
+    // The first is 400 by 64. Below it is nearer a screen's shape than beside it, and so again for the third: below
+    // takes 320 on a screen, against 405 to the right of the first.
     expect(places.get("a")).toEqual({ x: 0, y: 0 });
     expect(places.get("c")).toEqual({ x: 0, y: 128 });
     expect(places.get("d")).toEqual({ x: 0, y: 256 });

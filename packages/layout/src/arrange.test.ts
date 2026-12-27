@@ -53,11 +53,15 @@ describe("the grid", () => {
     expect(columns(places)).toBe(2);
   });
 
-  it("tries only that number over 150 cards", async () => {
-    // Fewer columns of cards this wide would score better.
-    const cards = Array.from({ length: 151 }, () => ({ width: 400 }));
+  // Fewer columns of cards this wide would score better than the 13 that go with their number.
+  const wide = (count: number) => inputOf({ cards: Array.from({ length: count }, () => ({ width: 400 })) });
 
-    expect(columns(await grid(inputOf({ cards })))).toBe(13);
+  it("tries every number of columns up to 150 cards", async () => {
+    expect(columns(await grid(wide(150)))).toBe(12);
+  });
+
+  it("tries only that number over 150 cards", async () => {
+    expect(columns(await grid(wide(151)))).toBe(13);
   });
 
   it("gives up once the answer is no longer wanted", async () => {

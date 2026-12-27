@@ -32,8 +32,19 @@ function meet(a: Point, b: Point, c: Point, d: Point): boolean {
   return along >= -SLACK && along <= 1 + SLACK && other >= -SLACK && other <= 1 + SLACK;
 }
 
-const cross = (one: readonly Point[], other: readonly Point[]) =>
-  one.some((b, i) => i > 0 && other.some((d, j) => j > 0 && meet(one[i - 1]!, b, other[j - 1]!, d)));
+/** Whether nothing of one box is within the other. */
+const misses = (a: Rect, b: Rect) => a.x > b.x + b.width || b.x > a.x + a.width || a.y > b.y + b.height || b.y > a.y + a.height;
+
+/** Whether nothing of the step from a to b is within the box. */
+const stepMisses = (a: Point, b: Point, { x, y, width, height }: Rect) =>
+  (a.x < x && b.x < x) || (a.y < y && b.y < y) || (a.x > x + width && b.x > x + width) || (a.y > y + height && b.y > y + height);
+
+/** @param reach The box round the other line. A step outside it is not tried against any of that line's steps. */
+const cross = (one: readonly Point[], other: readonly Point[], reach: Rect) =>
+  one.some(
+    (b, i) =>
+      i > 0 && !stepMisses(one[i - 1]!, b, reach) && other.some((d, j) => j > 0 && meet(one[i - 1]!, b, other[j - 1]!, d)),
+  );
 
 /** The smallest box round these. */
 function around(boxes: readonly Rect[]): Rect {
@@ -83,9 +94,8 @@ export function scoreOf(input: LayoutInput, places: Places, turned = 0): number 
     for (const other of drawn.slice(i + 1)) {
       const ends = [other.sourceId, other.targetId];
       if (ends.includes(one.sourceId) || ends.includes(one.targetId)) continue;
-      const [a, b] = [one.reach, other.reach];
-      if (a.x > b.x + b.width || b.x > a.x + a.width || a.y > b.y + b.height || b.y > a.y + a.height) continue;
-      if (cross(one.points, other.points)) crossings += 1;
+      if (misses(one.reach, other.reach)) continue;
+      if (cross(one.points, other.points, other.reach)) crossings += 1;
     }
   }
 
