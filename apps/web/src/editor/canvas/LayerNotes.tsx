@@ -1,9 +1,10 @@
-// What the layer does not draw, said at the top left of the canvas: connections of the open node itself, which belong to
-// the layer above, and the types that are hidden.
-import { Button } from "@rudehn/ui";
-import { ChevronRight, Plus } from "lucide-react";
+// What is to be known of what the canvas shows, said at the top left of it: that it is a preview, and what the layer does
+// not draw, which is the connections of the open node itself, which belong to the layer above, and the hidden types.
+import { Button, cn } from "@rudehn/ui";
+import { ChevronRight, Eye, Plus } from "lucide-react";
 import { useStore } from "zustand";
 import { nameOf } from "../actions.ts";
+import { LAYOUTS } from "../arrange/layouts.ts";
 import { viewOf } from "../layer.ts";
 import { ranksOf } from "../ranks.ts";
 import { typeName } from "../typeName.ts";
@@ -20,12 +21,14 @@ function listed(types: readonly string[]): string {
   return rest > 0 ? `${names.join(", ")} and ${rest} more` : names.join(" and ");
 }
 
-// Both notes are one height, and on a touch screen a finger's with the border.
+// The notes are one height, and on a touch screen a finger's with the border.
 const NOTE =
   "pointer-events-auto flex min-h-7 max-w-full items-center rounded-md border border-border bg-card pl-2 text-xs text-muted-foreground pointer-coarse:min-h-11.5";
 
 export function LayerNotes() {
-  const { store, layer, hidden } = useEditor();
+  const { store, ui, layer, hidden } = useEditor();
+  const kind = useStore(ui, (state) => state.arranging?.kind);
+  const layout = LAYOUTS.find((each) => each.kind === kind);
   const proposed = useStore(store, (state) => layer !== null && !state.graph.nodes.has(layer));
   const commands = useCommands();
   const graph = useStore(store, (state) => state.graph);
@@ -33,7 +36,7 @@ export function LayerNotes() {
   const own = viewOf(graph, layer, unseen).own.length;
   // In the order of the "Connections" list. A type the model has no connection of hides nothing.
   const off = [...ranksOf(graph.edges).keys()].filter((type) => unseen.has(type));
-  if (own === 0 && off.length === 0 && !proposed) return null;
+  const noted = own > 0 || off.length > 0 || proposed || layout !== undefined;
 
   function showAll(): void {
     hidden.getState().showAll();
@@ -42,7 +45,18 @@ export function LayerNotes() {
   }
 
   return (
-    <div data-layer-notes className="flex max-w-full flex-col items-start gap-1 p-2">
+    <div data-layer-notes className={cn("flex max-w-full flex-col items-start gap-1", noted && "p-2")}>
+      {/* There before there is anything to say, or it would not be announced. */}
+      <div aria-live="polite" aria-atomic="true" className={layout ? "max-w-full" : "sr-only"}>
+        {layout && (
+          <p data-preview-note className={`${NOTE} gap-2 border-dashed border-primary-text pr-2`}>
+            <Eye aria-hidden="true" className="size-3.5 shrink-0 text-primary-text" />
+            <span className="min-w-0 wrap-anywhere">
+              Preview - nothing is saved yet<span className="sr-only">: {layout.name}</span>
+            </span>
+          </p>
+        )}
+      </div>
       {proposed && (
         <p role="status" data-proposed-note className={`${NOTE} gap-2 border-dashed border-primary-text pr-2`}>
           <Plus aria-hidden="true" className="size-3.5 shrink-0 text-primary-text" />

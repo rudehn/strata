@@ -1,0 +1,30 @@
+/* The preview of an arrangement, on the canvas. */
+
+@layer utilities {
+  /* Nothing on the canvas is there for the pointer, so a press anywhere pans. */
+  [data-previewing] :is(.react-flow__node, .react-flow__edge, .react-flow__nodesselection, .strata-edge-name),
+  [data-previewing] :is(.react-flow__node, .react-flow__edge, .react-flow__nodesselection) * {
+    pointer-events: none !important;
+  }
+
+  /* Nothing is connected from a card meanwhile, so none shows the dots to do it by. */
+  [data-previewing] .react-flow__node .react-flow__handle {
+    opacity: 0;
+  }
+
+  /* Messages stand over the bar, which they would otherwise lie on beside an open panel. */
+  :root[style*="--arrange-bar"] [role="region"][aria-label="Notifications"] {
+    bottom: calc(var(--arrange-bar) + var(--space-2));
+  }
+
+  /* Only while cards are on their way, on the attribute that useSlide sets. Lines and names are not seen meanwhile, as
+     they are drawn for where the cards will rest. */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-sliding] .react-flow__node {
+      transition: transform 250ms var(--ease-out);
+    }
+    [data-sliding] :is(.react-flow__edges, .react-flow__edgelabel-renderer, .strata-edge-over) {
+      visibility: hidden;
+    }
+  }
+}

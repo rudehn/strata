@@ -342,6 +342,8 @@ function Several({ store }: { store: StoreApi<EditorState> }) {
 function Content({ about, children }: { about: string; children: ReactNode }) {
   const { ui } = useEditor();
   const restored = useStore(ui, (state) => state.restored);
+  // Looked at, and not edited, while an arrangement is previewed.
+  const previewing = useStore(ui, (state) => state.arranging !== null);
   const ref = useRef<HTMLDivElement>(null);
   useKeptKeys(ref);
   useKeptRow(ref);
@@ -360,6 +362,7 @@ function Content({ about, children }: { about: string; children: ReactNode }) {
   return (
     <div
       ref={ref}
+      inert={previewing}
       onMouseDownCapture={(event) => {
         if (event.detail === 1) clicked.current = true;
         else if (stray(event)) {
@@ -381,6 +384,7 @@ function Content({ about, children }: { about: string; children: ReactNode }) {
 export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   const { ui, layer, hidden } = useEditor();
   const flow = useReactFlow();
+  const commands = useCommands();
   const selection = useStore(store, (state) => state.selection);
   const details = useStore(ui, (state) => state.details);
   const listing = useStore(ui, (state) => state.listing);
@@ -515,6 +519,8 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
   }
 
   function close(): void {
+    // Letting go of what is selected is something else than looking at an arrangement of it, which ends.
+    if (!nothingSelected) commands.cancelArranging();
     back();
     if (chatting) ui.setState({ tab: "details" });
     if (nothingSelected) ui.setState({ details: false, listing: null, looking: null });
@@ -529,6 +535,8 @@ export function PropertiesPanel({ store }: { store: StoreApi<EditorState> }) {
     // The first Escape closes an open list.
     if (target.getAttribute("aria-expanded") === "true") return;
     event.preventDefault();
+    // Except what is typed in the chat, which is the chat's.
+    if (ui.getState().arranging && !target.matches("input, textarea")) return commands.cancelArranging();
     if (nothingSelected) return close();
     back();
   }

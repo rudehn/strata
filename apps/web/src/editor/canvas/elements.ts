@@ -178,6 +178,8 @@ export interface CardState {
   naming: string | null;
   /** On a touch screen a swipe that starts on a node is meant for the view, unless the node has been picked first. */
   onlySelectedDrag: boolean;
+  /** Where the cards are saved, during a preview that draws them elsewhere: the order they go in stays that one. */
+  saved?: ReadonlyMap<string, Point>;
   /** What a proposal would do to the nodes, and which of them it draws a copy of here. */
   proposed?: { marks: ReadonlyMap<string, Mark>; copied: ReadonlySet<string>; inside: ReadonlyMap<string, number> };
 }
@@ -196,7 +198,7 @@ export const inReadingOrder = (a: { position: Point; id: string }, b: { position
 /** In reading order, which is the order Tab goes in: down, then across, by where each card is when nothing moves. */
 export function cardsOf(view: LayerView, state: CardState): CardNode[] {
   const { selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, looking, proposed } = state;
-  const { outsideInside } = state;
+  const { outsideInside, saved } = state;
   const markOf = (id: string) => {
     const mark = proposed?.marks.get(id);
     return { mark, said: marked(mark, proposed?.copied.has(id) ?? false) };
@@ -209,7 +211,11 @@ export function cardsOf(view: LayerView, state: CardState): CardNode[] {
     ...view.standIns.map((standIn) => ({ id: standIn.id, place: at(standIn.id), standIn })),
     ...view.more.map((more) => ({ id: more.id, place: at(more.id), more })),
   ]
-    .sort((a, b) => a.place.y - b.place.y || a.place.x - b.place.x || (a.id < b.id ? -1 : 1))
+    // By where each is saved: a card moved within the page as it slides there would not slide.
+    .sort((a, b) => {
+      const [from, to] = [saved?.get(a.id) ?? a.place, saved?.get(b.id) ?? b.place];
+      return from.y - to.y || from.x - to.x || (a.id < b.id ? -1 : 1);
+    })
     .map((item) => {
       const { place: position } = item;
       if ("standIn" in item) {

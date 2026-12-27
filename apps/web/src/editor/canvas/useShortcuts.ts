@@ -142,12 +142,33 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       });
     }
 
+    /** While an arrangement is previewed, the few keys that mean something. The arrows are the layouts' own. */
+    function previewKey(event: KeyboardEvent, target: Element): void {
+      const key = event.key.toLowerCase();
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        // Not the browser's either, which would undo in a field or select the words of the page.
+        if (!event.altKey && (key === "z" || key === "a")) event.preventDefault();
+        return;
+      }
+      const onCanvas = target === document.body || target.closest("[data-canvas]") !== null;
+      const keeps = target.closest("[data-arrange-layouts]") !== null || (onCanvas && !target.closest(PRESSABLE));
+      if (key === "escape" || (key === "l" && !event.repeat)) commands.cancelArranging();
+      else if (event.shiftKey && event.code === "Digit1") commands.fit();
+      else if (key === "?" && !target.closest("[data-key-sink]")) ui.setState({ showingKeys: true });
+      else if (key === "a" && !event.repeat) commands.ask();
+      else if (key === "enter" && keeps) {
+        if (!event.repeat) commands.keepArrangement();
+      } else return;
+      event.preventDefault();
+    }
+
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target instanceof Element ? event.target : document.body;
       const focused = target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
       // The keyboard is on the button that opens what is only proposed, about which no key does anything.
       const onProposed = target.closest(".react-flow__node-ghost") !== null;
       const command = event.metaKey || event.ctrlKey;
+      const previewing = ui.getState().arranging !== null;
       // Duplicate is the browser's own shortcut for a bookmark, which it must not get from anywhere in the editor.
       if (command && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "d") {
         if (target.closest(FIELD)) {
@@ -156,7 +177,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
           return;
         }
         event.preventDefault();
-        if (event.repeat || isCovered() || isTyped(event, target) || onProposed) return;
+        if (event.repeat || previewing || isCovered() || isTyped(event, target) || onProposed) return;
         const outside = outsideOf(target);
         if (outside) return commands.sayOutside(outside);
         // A "more" card has the keyboard, which is not what is selected.
@@ -165,7 +186,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
         commands.duplicate();
         return;
       }
-      if (event.defaultPrevented) return;
+      // The radios of the layouts take Enter for themselves, to which it means nothing.
+      if (event.defaultPrevented && !(event.key === "Enter" && target.closest("[data-arrange-layouts]"))) return;
       if (asksToSearch(event, target)) {
         // The browser has a search of its own on these keys.
         event.preventDefault();
@@ -185,6 +207,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       const asking = key === "?" && !command && !target.closest("[data-key-sink]");
       // In the panel, or where a field was taken away, letters mean nothing: only undo and redo are asked for.
       if (!undoing && !asking && target.closest("[data-no-letters]")) return;
+      if (previewing) return previewKey(event, target);
       // These are about the selection, which is not what has the keyboard when a card for outside does.
       const aboutSelection = ["delete", "backspace", "e", "m"].includes(key.toLowerCase()) || key in ARROWS;
       const outside = outsideOf(target);
@@ -204,6 +227,7 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       } else if (aboutSelection && !editsLooked && (onProposed || outside || (focused && isStandIn(focused)))) done = true;
       else if (event.shiftKey && event.code === "Digit1") commands.fit();
       else if (key.toLowerCase() === "n" && !event.repeat) commands.addAtCentre();
+      else if (key.toLowerCase() === "l" && !event.repeat) commands.arrange();
       else if (key.toLowerCase() === "a" && !event.repeat) done = commands.ask();
       else if (key.toLowerCase() === "e" && !event.repeat) commands.editDetails();
       else if (key.toLowerCase() === "m" && !event.repeat) commands.startMoving();

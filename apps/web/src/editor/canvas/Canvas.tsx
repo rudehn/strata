@@ -10,6 +10,8 @@ import type { LayerView, Point } from "@strata/core";
 import { useStore } from "zustand";
 import { placeStandIns, STAND_IN } from "@strata/core/drawing";
 import { nameOf } from "../actions.ts";
+import { previewed } from "../arrange/preview.ts";
+import { useSlide } from "../arrange/useSlide.ts";
 import { useRefuse } from "../notices.ts";
 import { ariaShortcuts, shortcut } from "../keys.ts";
 import type { ShortcutId } from "../keys.ts";
@@ -135,10 +137,19 @@ export function Canvas() {
   const { optionsStore, selectionStore, viewportStore } = useReactFlowStoreApi();
 
   const unseen = useStore(hidden, (state) => state.types);
-  const view = viewOf(graph, layer, unseen);
+  const saved = viewOf(graph, layer, unseen);
+  const previewing = useStore(ui, (state) => state.arranging !== null);
+  const preview = useStore(ui, (state) => state.arranging?.shown?.places);
 
   // Filled as nodes without a position turn up. It gives the same answer however often it is asked.
-  const places = placesOf(view.nodes, memory.places);
+  const places = placesOf(saved.nodes, memory.places);
+  // With its cards where a preview has them, which all that is drawn goes by.
+  const view = useMemo(() => previewed(saved, preview), [saved, preview]);
+  const savedPlaces = useMemo(() => {
+    if (!preview) return undefined;
+    const boxes = boxesOf(saved.nodes, places);
+    return new Map<string, Point>([...boxes, ...placeStandIns(saved, boxes)]);
+  }, [saved, places, preview]);
   const settled = useMemo(() => boxesOf(view.nodes, places), [view, places]);
   const standIns = useMemo(() => placeStandIns(view, settled), [view, settled]);
   // The stand-ins' too, which connections and their names run to.
@@ -165,8 +176,9 @@ export function Canvas() {
     () =>
       cardsOf(view, {
         selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, looking, outsideInside, proposed: said,
+        saved: savedPlaces,
       }),
-    [view, selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, looking, outsideInside, said],
+    [view, selection, places, standIns, open, moving, naming, onlySelectedDrag, listing, looking, outsideInside, said, savedPlaces],
   );
   const copies = useMemo(
     () => drawnProposal && ghostCards(drawnProposal.cards, (node) => !graph.nodes.has(node.id), open),
@@ -184,6 +196,7 @@ export function Canvas() {
   );
   // The room there is, which how the model is first shown depends on.
   const room = useRef<HTMLDivElement>(null);
+  useSlide(room, preview, boxes);
   const [mounted, setMounted] = useState(false);
   const attach = useCallback((element: HTMLDivElement | null) => {
     room.current = element;
@@ -281,6 +294,7 @@ export function Canvas() {
 
   const onNodesChange = useCallback(
     (changes: NodeChangeset<CardNode>) => {
+      if (ui.getState().arranging) return;
       const { graph, selection, select } = store.getState();
       const several = optionsStore.getState().multiSelectionActive;
       const anew = replaces(changes, several, (id) => selection.nodes.has(id));
@@ -308,7 +322,7 @@ export function Canvas() {
     (changes: EdgeChangeset<LineEdge>) => {
       // A box takes the connections between what is in it, below. React Flow also takes those leading out of it,
       // which would then be deleted without a question.
-      if (boxing.current) return;
+      if (boxing.current || ui.getState().arranging) return;
       const { graph, selection, select } = store.getState();
       const view = viewOf(graph, layer, hidden.getState().types);
       const anew = replaces(changes, optionsStore.getState().multiSelectionActive, (id) => {
@@ -323,7 +337,7 @@ export function Canvas() {
       }
       if (edges) select({ nodes: anew ? new Set() : selection.nodes, edges });
     },
-    [store, layer, hidden, optionsStore],
+    [store, ui, layer, hidden, optionsStore],
   );
 
   // React Flow looks for what is in a box only among the cards it has, so the box is followed and looked into here.
@@ -339,13 +353,16 @@ export function Canvas() {
     [store, selectionStore, viewportStore],
   );
 
+  // During a preview nothing on the canvas is selected, opened or added to: what it is given is for looking at.
   function onSelectionStart() {
+    if (previewing) return;
     boxing.current = true;
     // A box starts from nothing. React Flow has let go of what it has; this lets go of the rest.
     store.getState().select({ nodes: new Set(), edges: new Set() });
   }
 
   function onSelectionEnd() {
+    if (previewing) return;
     boxing.current = false;
     const { graph, selection, select } = store.getState();
     const within = viewOf(graph, layer, hidden.getState().types).lines.filter(
@@ -370,6 +387,7 @@ export function Canvas() {
 
   /** A click on nothing lets everything go, also what React Flow does not know to be selected. */
   function onPaneClick() {
+    if (previewing) return;
     ui.setState({ listing: null, looking: null });
     store.getState().select({ nodes: new Set(), edges: new Set() });
   }
@@ -378,6 +396,7 @@ export function Canvas() {
    * A node outside cannot be selected, so a click on its card looks at it. A "more" card has what it stands for listed.
    */
   function onNodeClick(event: MouseEvent, node: CardNode) {
+    if (previewing) return;
     if (node.type === "ghost") {
       // Its button is all of it that takes a click.
       if (event.detail <= 1) commands.openProposed(node.data.ghost!.node.id);
@@ -391,6 +410,7 @@ export function Canvas() {
 
   /** A connection dropped anywhere on a node goes to that node. */
   function onConnectEnd(event: globalThis.MouseEvent | globalThis.TouchEvent, state: FinalConnectionState) {
+    if (previewing) return;
     const from = state.fromNode?.id;
     const point = "changedTouches" in event ? event.changedTouches[0] : event;
     if (!from || !point) return;
@@ -469,6 +489,7 @@ export function Canvas() {
   }
 
   function onDoubleClick(event: MouseEvent) {
+    if (previewing) return;
     const element = event.target as Element;
     // Two clicks of which the first opened this layer are no double click here, and neither are two on the button.
     if (!clickedHere.current || isOpenButton(element)) return;
@@ -600,10 +621,17 @@ export function Canvas() {
       <div
         data-canvas
         data-several={several || undefined}
+        data-previewing={previewing || undefined}
         // Where the focus goes when there is no node left to take it.
         tabIndex={-1}
         className="relative min-h-0 min-w-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         onContextMenuCapture={(event) => {
+          // No menu, the browser's own neither.
+          if (previewing) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
           // A browser that makes its own contextmenu of a long press has no need of ours. Ours is not trusted, and
           // must leave the press in hand, so that lifting does not click.
           if (event.nativeEvent.isTrusted) gestures.cancel();
@@ -668,6 +696,8 @@ export function Canvas() {
             // Space selects the node in focus, and a drag pans without it.
             panActivationKeyCode={null}
             multiSelectionKeyCode={MULTI_SELECT}
+            // With no box to draw, a drag pans whatever is held.
+            selectionKeyCode={previewing ? null : "Shift"}
             elevateEdgesOnSelect={false}
           >
             <Background variant={BackgroundVariant.Dots} gap={SNAP * 3} size={1.5} />
