@@ -144,6 +144,7 @@ They are kept in one place, and may be tuned while building as long as the check
 - **The preview is a set of places laid over the saved ones,** and the canvas treats them as the settled ones, so that outside cards and lines follow. The state of a drag does not do for this, as outside cards stand still during one. The preview is not in the model, the undo history or the queue of changes until Keep.
 - **Keep** sends `updateNode` operations through the same path as any edit. Nothing changes in the API or the database.
 - **Work is limited by size, not by the clock,** or a slow phone would give another result than a fast computer. A layer of up to 150 cards gets every variation, and a larger one only the plain one of each layout.
+  A layer with more than 300 lines counts as large too.
 
 ## Checks
 

@@ -3,8 +3,8 @@ import { collator, SNAP } from "@strata/core";
 import type { Point } from "@strata/core";
 import type { Card, Places } from "./input.ts";
 
-// Between the cards of a grid: 24 px are to be left, and a card may be moved by up to 4 to lie on the grid.
-const BETWEEN = 32;
+// Between cards: 24 px are to be left, and a card may be moved by up to 4 to lie on the grid.
+export const BETWEEN = 32;
 // Between blocks, which have nothing to do with one another.
 const APART = 64;
 // The shape of a screen, as a width for each of height.

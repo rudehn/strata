@@ -93,3 +93,50 @@ export function holdsRules(input: LayoutInput, places: Places) {
   expect(Math.min(...boxes.map(({ x }) => x))).toBe(input.corner.x);
   expect(Math.min(...boxes.map(({ y }) => y))).toBe(input.corner.y);
 }
+
+const named = (type: string, ...names: string[]) => names.map((name) => ({ type, name }));
+/** Lines from one card to each of these. */
+const from = (source: number, ...targets: number[]) => targets.map((target): [number, number] => [source, target]);
+
+/** Invented layers, each shaped to try one thing of a layout. */
+export const inventedLayers = {
+  /** One card with twelve others, each with no other line. */
+  hub: {
+    cards: [
+      ...named("service", "Gateway"),
+      ...named("store", "Ash", "Birch", "Cedar", "Elm", "Fir", "Hazel", "Larch", "Maple", "Oak", "Pine", "Rowan", "Yew"),
+    ],
+    links: from(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12),
+  },
+  chain: {
+    cards: named("service", "Intake", "Parse", "Check", "Store", "Report"),
+    links: [[0, 1], [1, 2], [2, 3], [3, 4]],
+  },
+  loop: {
+    cards: named("service", "Plan", "Build", "Try", "Learn"),
+    links: [[0, 1], [1, 2], [2, 3], [3, 0]],
+  },
+  loose: {
+    cards: [
+      ...named("store", "Archive", "Backup", "Cache", "Depot"),
+      ...named("service", "Echo", "Flag", "Gauge", "Herald", "Index"),
+    ],
+  },
+  groups: {
+    cards: [
+      ...named("service", "Shop", "Cart", "Till", "Stock", "Post", "Sorter", "Van"),
+      ...named("store", "Old ledger", "Spare", "Draft"),
+    ],
+    links: [...from(0, 1, 2, 3), [1, 2], [4, 5], [5, 6]],
+  },
+  /** Four cards with twenty lines to eight cards outside, half of which lead in and half of which are led to. */
+  outside: {
+    cards: named("service", "Orders", "Billing", "Shipping", "Notices"),
+    outside: ["Web shop", "Phone app", "Partner feed", "Back office", "Bank", "Mail", "Courier", "Warehouse"],
+    // Each outside card talks to neighbors in the chain of an order's way: placed, billed, shipped, told.
+    links: [
+      ...[[4, 0], [4, 1], [5, 0], [5, 1], [5, 2], [6, 1], [6, 2], [6, 3], [7, 2], [7, 3]],
+      ...[[0, 8], [1, 8], [0, 9], [1, 9], [2, 9], [1, 10], [2, 10], [3, 10], [2, 11], [3, 11]],
+    ] as [number, number][],
+  },
+} satisfies Record<string, Described>;

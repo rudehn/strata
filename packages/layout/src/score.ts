@@ -59,7 +59,7 @@ function around(boxes: readonly Rect[]): Rect {
 }
 
 /** Every card of the layer and outside it, as the canvas would have them. */
-function boxesOf({ cards, lines, outside }: LayoutInput, places: Places): Map<string, Box> {
+export function boxesOf({ cards, lines, outside }: LayoutInput, places: Places): Map<string, Box> {
   const inner = new Map<string, Box>(cards.map(({ id, width, height }) => [id, { ...places.get(id)!, width, height }]));
   const sideOf = new Map(outside.map(({ id, side }) => [id, side]));
   const beside = placeStandIns({ lines, sideOf, standIns: outside }, inner);
