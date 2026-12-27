@@ -18,9 +18,17 @@ const OPTIONS = {
   "elk.layered.crossingMinimization.thoroughness": "40",
   "elk.layered.nodePlacement.bk.fixedAlignment": "BALANCED",
 };
-// The ways of placing cards within a column, and the room between them, the plain one of each first. ELK does not always
-// keep the room it is asked to, so the cards are pushed apart after it.
-const PLACEMENTS = ["BRANDES_KOEPF", "NETWORK_SIMPLEX"];
+// The ways of placing cards within a column, the plain one first: each as what it changes of the options. ELK's network
+// simplex placement is left out, though it scores as well: it recurses once for every card and every column a line
+// passes, which overflows the stack of a worker in WebKit from about 120 cards with 200 lines.
+const PLACEMENTS = [
+  { "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF" },
+  { "elk.layered.nodePlacement.strategy": "LINEAR_SEGMENTS" },
+  // Without evening out its four ways of aligning cards: the most compact of them is taken.
+  { "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF", "elk.layered.nodePlacement.bk.fixedAlignment": "NONE" },
+];
+// The room between the cards of a column, the plain one first. ELK does not always keep the room it is asked to, so the
+// cards are pushed apart after it.
 const GAPS = [32, 56];
 // From how many cards with no other line on a card is a hub.
 const HUB = 6;
@@ -112,7 +120,7 @@ async function withOutside(
 }
 
 /**
- * Outside cards not counted and then counted, with the lines turned each way, placed both ways with both gaps.
+ * Outside cards not counted and then counted, with the lines turned each way, placed each way with both gaps.
  * @param turning Whether to try lines that run to the left, as Suggested does.
  */
 export function columns(input: LayoutInput, engine: Engine, turning: boolean): Variation[] {
@@ -128,11 +136,7 @@ export function columns(input: LayoutInput, engine: Engine, turning: boolean): V
       const turned = [...way].reduce((sum, { count }) => sum + count, 0);
       return PLACEMENTS.flatMap((placement) =>
         GAPS.map((gap): Variation => {
-          const options = {
-            ...OPTIONS,
-            "elk.layered.nodePlacement.strategy": placement,
-            "elk.spacing.nodeNode": String(gap),
-          };
+          const options = { ...OPTIONS, ...placement, "elk.spacing.nodeNode": String(gap) };
           const laid = counted
             ? () => withOutside(input, engine, oriented, outer, options)
             : () => apartFromOutside(input, engine, oriented, options);

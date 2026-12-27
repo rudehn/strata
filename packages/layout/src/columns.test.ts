@@ -34,18 +34,23 @@ const linesOf = (graph: ElkNode, count: number) => {
 };
 const options = ({ layoutOptions }: ElkNode) => [
   layoutOptions!["elk.layered.nodePlacement.strategy"],
+  layoutOptions!["elk.layered.nodePlacement.bk.fixedAlignment"],
   layoutOptions!["elk.spacing.nodeNode"],
 ];
 
 describe("the variations of columns", { timeout: SLOW }, () => {
-  it("are the two ways of placing and the two gaps, the plain one first", async () => {
+  // ELK's network simplex placement is not among them: it recurses once for every card and every column a line passes,
+  // which overflowed the stack of a worker in WebKit from about 120 cards with 200 lines.
+  it("are three ways of placing and two gaps, the plain one first", async () => {
     const found = await asked(inventedLayers.chain, false);
 
     expect(found.map(({ graphs }) => options(graphs[0]!))).toEqual([
-      ["BRANDES_KOEPF", "32"],
-      ["BRANDES_KOEPF", "56"],
-      ["NETWORK_SIMPLEX", "32"],
-      ["NETWORK_SIMPLEX", "56"],
+      ["BRANDES_KOEPF", "BALANCED", "32"],
+      ["BRANDES_KOEPF", "BALANCED", "56"],
+      ["LINEAR_SEGMENTS", "BALANCED", "32"],
+      ["LINEAR_SEGMENTS", "BALANCED", "56"],
+      ["BRANDES_KOEPF", "NONE", "32"],
+      ["BRANDES_KOEPF", "NONE", "56"],
     ]);
     expect(found[0]!.graphs[0]!.layoutOptions).toMatchObject({
       "elk.algorithm": "layered",
@@ -66,8 +71,8 @@ describe("the variations of columns", { timeout: SLOW }, () => {
   it("put half of a hub's cards on its left in Suggested, the first by type and name", async () => {
     const found = await asked(inventedLayers.hub, true);
     // None turned, and then half of the hub's.
-    expect(found.map(({ turned }) => turned)).toEqual([0, 0, 0, 0, 6, 6, 6, 6]);
-    expect(linesOf(found[4]!.graphs[0]!, 13).filter(([, target]) => target === 0).map(([source]) => source)).toEqual([
+    expect(found.map(({ turned }) => turned)).toEqual([0, 0, 0, 0, 0, 0, 6, 6, 6, 6, 6, 6]);
+    expect(linesOf(found[6]!.graphs[0]!, 13).filter(([, target]) => target === 0).map(([source]) => source)).toEqual([
       1, 2, 3, 4, 5, 6,
     ]);
   });
@@ -100,7 +105,7 @@ describe("the variations of columns", { timeout: SLOW }, () => {
     expect(turned.every((variation) => variation.turned === 2)).toBe(true);
     expect(linesOf(turned[0]!.graphs[0]!, 2)).toEqual([[1, 0]]);
     // With outside not counted and counted, and nothing of a hub to turn.
-    expect(turned).toHaveLength(8);
+    expect(turned).toHaveLength(12);
   });
 
   it("count outside cards in one run, held at the side they are on", async () => {
@@ -108,11 +113,11 @@ describe("the variations of columns", { timeout: SLOW }, () => {
       { cards: [{ name: "a" }, { name: "b" }, { name: "c" }], outside: ["in", "out"], links: [[3, 0], [1, 4]] },
       false,
     );
-    expect(found).toHaveLength(8);
+    expect(found).toHaveLength(12);
     // Neither card has a line to the other or to the third, so there is nothing to run without the outside.
     expect(found[0]!.graphs).toHaveLength(0);
 
-    const [graph, ...more] = found[4]!.graphs;
+    const [graph, ...more] = found[6]!.graphs;
     expect(more).toHaveLength(0);
     expect(graph!.layoutOptions!["elk.separateConnectedComponents"]).toBe("false");
     const constraints = Object.fromEntries(
@@ -131,7 +136,7 @@ describe("the variations of columns", { timeout: SLOW }, () => {
 
   it("keep two cards that share only an outside card out of the grid of loose ones, where outside is counted", async () => {
     const found = await asked({ cards: [{ name: "a" }, { name: "b" }, { name: "c" }], outside: ["x"], links: [[0, 3], [1, 3]] }, false);
-    const inRun = found[4]!.graphs[0]!.children!.map(({ id }) => id).sort();
+    const inRun = found[6]!.graphs[0]!.children!.map(({ id }) => id).sort();
 
     expect(inRun).toEqual([cardId(0), cardId(1), outsideId(0)]);
   });

@@ -115,7 +115,7 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 **Suggested** tries these variations of ELK's layered layout, combined:
 - Outside cards counted, held in the first or last column by their side, or not counted.
 - All lines to the right; half of a hub's single-connection cards on its left, from six such cards up; cards to the left of one that also connects to the right outside; or both of the last two.
-- Two ways of placing cards within a column, and two gaps between them.
+- Three ways of placing cards within a column, and two gaps between them.
 
 **Left to right** is the same with all lines to the right.
 **Radial** gives each branch a slice as wide as its number of end cards, on rings that are wider than high, as cards are.

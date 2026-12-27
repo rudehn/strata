@@ -187,8 +187,8 @@ describe("a large layer", () => {
     const engine = watched();
     await arrange(pairs(150, 75), "right", engine);
 
-    // Two ways of placing and two gaps, for each of four groups.
-    expect(engine.graphs).toHaveLength(16);
+    // Three ways of placing and two gaps, for each of four groups.
+    expect(engine.graphs).toHaveLength(24);
   }, SLOW);
 });
 
