@@ -9,7 +9,7 @@ import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
 import { addNode, arrangeNodes, connect, deletionOf, duplicate, layerName, moveInto, moveNodes, nameOf, swapEnds } from "../actions.ts";
 import type { Deletion } from "../actions.ts";
-import { cannotArrange, canKeep, inputOf } from "../arrange/preview.ts";
+import { cannotArrange, canKeep, inputOf, keptViewport } from "../arrange/preview.ts";
 import type { LayoutKind } from "@strata/layout";
 import { chatSettings } from "../chatSettings.ts";
 import { changeElsewhere } from "../elsewhere.ts";
@@ -271,6 +271,7 @@ export function useCommands() {
 
     /** As goTo, for a message's button, whose target may have been deleted since. */
     function goThere(to: LayerId, target?: Target): void {
+      giveWay();
       const { graph } = store.getState();
       const there = (of: Target) => ("node" in of ? graph.nodes.has(of.node) : "edge" in of && graph.edges.has(of.edge));
       if (target && !there(target)) return gone();
@@ -292,6 +293,7 @@ export function useCommands() {
           label: "Go there",
           onClick: () => {
             said.close();
+            giveWay();
             const there = find();
             if (there) goThere(...there);
             else gone();
@@ -371,6 +373,7 @@ export function useCommands() {
 
     /** Goes to the layer that holds a node, with it selected. */
     function showWhere(id: string): void {
+      giveWay();
       const { graph } = store.getState();
       if (!graph.nodes.has(id)) return gone();
       goTo(layerOf(graph, id), { node: id });
@@ -523,8 +526,13 @@ export function useCommands() {
       // Drawn at once, so that what the keyboard goes back to takes it, as a field under a panel that takes none would not.
       flushSync(() => ui.setState({ arranging: null }));
       if (restore) restoreFocus(arranging.before.focus);
-      // After the focus, which may bring its card into view.
-      void flow.setViewport(arranging.before.viewport, { duration: atOnce ? 0 : viewMoveTime() });
+      // After the focus, which may bring its card into view. A copy, so that each return is told from the one before.
+      const returning = { ...arranging.before.viewport };
+      ui.setState({ returning });
+      // Done also when something else moves the view first: the person, or another move of ours.
+      void flow.setViewport(returning, { duration: atOnce ? 0 : viewMoveTime() }).then(() => {
+        if (ui.getState().returning === returning) ui.setState({ returning: null });
+      });
     }
 
     const cancelArranging = () => endPreview();
@@ -548,7 +556,8 @@ export function useCommands() {
       const proposal = proposals.getState()[modelId.toLowerCase()] ?? null;
       // What the pointer has hold of, as a box or a connection, would go on being drawn over the preview.
       if (drag || isPressed() || cannotArrange(store.getState().graph, here(), proposal) !== null) return;
-      const before = { viewport: flow.getViewport(), focus: document.activeElement };
+      // Not where the view is, which may still be on its way back from the last preview.
+      const before = { viewport: keptViewport(ui.getState(), flow), focus: document.activeElement };
       // What is being typed is saved first, as a change of its own.
       leave();
       ui.setState({ arranging: { kind: "suggested", asked: 0, replaced: 0, shown: null, failed: false, before } });

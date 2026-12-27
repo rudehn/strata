@@ -1,5 +1,6 @@
 // What the canvas is in the middle of, which is no part of the model.
 import type { LayerId, MoreId, Point } from "@strata/core";
+import type { Viewport } from "@xyflow/react";
 import { createContext, useContext } from "react";
 import { createStore } from "zustand/vanilla";
 import type { Arranging } from "../arrange/preview.ts";
@@ -49,6 +50,11 @@ export interface CanvasUi {
   made: string | null;
   /** The preview of an arrangement, while there is one. */
   arranging: Arranging | null;
+  /**
+   * Where the view is going back to after a preview, until it is there or something else moves it. It is what there is
+   * to keep of the view meanwhile.
+   */
+  returning: Viewport | null;
   /** Whether the list of shortcuts is open. */
   showingKeys: boolean;
   /** The edge that has the keyboard's focus. */
@@ -90,6 +96,7 @@ export const resting = (): CanvasUi => ({
   restored: null,
   made: null,
   arranging: null,
+  returning: null,
   showingKeys: false,
   focusedEdge: null,
   target: null,

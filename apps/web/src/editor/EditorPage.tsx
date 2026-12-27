@@ -163,7 +163,7 @@ function KeptSteps({ children }: { children: ReactNode }) {
       details,
       sought: sought?.among === selection.edges ? sought.edge : null,
       scrolled,
-      viewport: memory.drawn() === layer ? keptViewport(ui.getState().arranging, flow) : memory.stepOf(step)?.viewport,
+      viewport: memory.drawn() === layer ? keptViewport(ui.getState(), flow) : memory.stepOf(step)?.viewport,
     });
   }
 

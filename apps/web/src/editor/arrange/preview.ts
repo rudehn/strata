@@ -35,9 +35,14 @@ export function previewed(view: LayerView, places: Places | undefined): LayerVie
   return { ...view, nodes };
 }
 
-/** The view to keep of a layer: the one from before the preview, while there is one, as a preview's is not to be kept. */
-export const keptViewport = (arranging: Arranging | null, flow: { getViewport(): Viewport }): Viewport =>
-  arranging?.before.viewport ?? flow.getViewport();
+/**
+ * The view to keep of a layer. A preview's is not to be kept: while there is one, or the view is still on its way back
+ * from it, the one from before it is.
+ */
+export const keptViewport = (
+  { arranging, returning }: { arranging: Arranging | null; returning: Viewport | null },
+  flow: { getViewport(): Viewport },
+): Viewport => arranging?.before.viewport ?? returning ?? flow.getViewport();
 
 /** Why this layer cannot be arranged, or null. */
 export function cannotArrange(graph: Pick<Graph, "nodes">, layer: LayerId, proposal: Proposal | null): string | null {

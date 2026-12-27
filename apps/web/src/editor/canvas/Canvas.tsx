@@ -237,7 +237,7 @@ export function Canvas() {
     () => () => {
       // A layer that has been left shows nothing: the view is the next layer's.
       if (showing.current !== undefined) cancelAnimationFrame(showing.current);
-      if (drawn.current) memory.keepViewport(layer, keptViewport(ui.getState().arranging, flow));
+      if (drawn.current) memory.keepViewport(layer, keptViewport(ui.getState(), flow));
       memory.draws(undefined);
     },
     [flow, memory, layer, ui],
@@ -284,6 +284,15 @@ export function Canvas() {
   const boxing = useRef(false);
   // Whether the first click of the two that make a double click was on this canvas.
   const clickedHere = useRef(false);
+  // Heard from the whole window, as what a first click is on may be gone by the second, which then lands here: a
+  // message's button or one of the bar's. Before anything else has a say.
+  useLayoutEffect(() => {
+    function note(event: globalThis.MouseEvent) {
+      if (event.detail === 1) clickedHere.current = room.current?.contains(event.target as Node) ?? false;
+    }
+    window.addEventListener("mousedown", note, true);
+    return () => window.removeEventListener("mousedown", note, true);
+  }, []);
   // What had the keyboard when the window lost it, which gets it again when the window does.
   const leftWithWindow = useRef<Element>(null);
   const gestures = useTouchGestures(commands.openTarget);
@@ -663,7 +672,6 @@ export function Canvas() {
         onTouchCancelCapture={gestures.cancel}
         onDoubleClick={onDoubleClick}
         onMouseDownCapture={(event) => {
-          if (event.detail === 1) clickedHere.current = true;
           pressed.current = { x: event.clientX, y: event.clientY, outside: onOutside(event.target) };
           // A second click would select whatever words are nearest.
           if (event.detail > 1 && !(event.target as Element).closest("input")) event.preventDefault();

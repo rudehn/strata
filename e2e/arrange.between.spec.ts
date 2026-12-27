@@ -1,11 +1,11 @@
 // What becomes of the preview of an arrangement when something else comes in between: leaving, a proposal from the chat,
 // changes from elsewhere, a message's button and a failure.
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
-import { arrange, bar, button, canvasCard, INSIDE, keep, LAYER, layout, note, OFFICE, open, places, saved, shown, still, view } from "./arranging.ts";
+import { arrange, bar, button, canvasCard, cancel, ID, INSIDE, keep, LAYER, layout, note, OFFICE, open, places, saved, shown, still, view } from "./arranging.ts";
 import { ask, field, open as openWorkshop } from "./chatting.ts";
-import { expect, test, zoomToFit } from "./fixtures.ts";
+import { atRest, expect, test, zoomToFit } from "./fixtures.ts";
 import type { Language } from "./language.ts";
 import { card, edge, node, openRack } from "./rack.ts";
 
@@ -393,7 +393,7 @@ test("an engine that cannot be loaded leaves the cards, says so, and can be trie
   await expect(failed).toBeVisible();
   await expect(bar(page)).toBeVisible();
   await expect(keep(page)).toBeDisabled();
-  await expect(bar(page).getByRole("status")).toHaveText("");
+  await expect(bar(page).getByRole("status")).toHaveText("Layout failed");
   expect(await places(page)).toEqual(drawn);
 
   // Grid does not need the engine.
@@ -449,4 +449,174 @@ test("cancelling gives a connection the keyboard back, while the cards are still
 
   await expect(bar(page)).toBeHidden();
   await expect(line).toBeFocused();
+});
+
+/** Where the middle of it is, for the pointer to go on pressing when what was there has gone. */
+async function middleOf(locator: Locator): Promise<{ x: number; y: number }> {
+  const box = (await locator.boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** Clicks an empty place of the canvas, as anyone has at some time. */
+async function clickCanvas(page: Page): Promise<void> {
+  const pane = (await page.locator(".react-flow__pane").boundingBox())!;
+  await page.mouse.click(pane.x + 20, pane.y + 60);
+}
+
+const nameOnCard = (page: Page) => page.locator(".react-flow__node input");
+
+test("a double click on “Undo” that ends the preview adds no node", async ({ page, seed }) => {
+  const model = await open(page, seed);
+  await clickCanvas(page);
+  await canvasCard(page, "Scanner").click();
+  await page.keyboard.press("Delete");
+  await offered(page, "Undo");
+  await arrange(page);
+  const undo = await offered(page, "Undo");
+  await atRest(page);
+  const at = await middleOf(undo);
+
+  await page.mouse.dblclick(at.x, at.y);
+
+  await expect(bar(page)).toBeHidden();
+  await expect(card(page, "Scanner")).toBeVisible();
+  await expect(nameOnCard(page)).toHaveCount(0);
+  await expect(card(page, "New node")).toHaveCount(0);
+  await expect.poll(async () => (await saved(seed, model)).revision).toBe(3);
+});
+
+for (const [name, button_, revision] of [
+  ["Cancel", cancel, 1],
+  ["Keep", keep, 2],
+] as const) {
+  test(`a double click on ${name} adds no node`, async ({ page, seed }) => {
+    const model = await open(page, seed);
+    await clickCanvas(page);
+    await arrange(page);
+    const at = await middleOf(button_(page));
+
+    await page.mouse.dblclick(at.x, at.y);
+
+    await expect(bar(page)).toBeHidden();
+    await expect(nameOnCard(page)).toHaveCount(0);
+    await expect(card(page, "New node")).toHaveCount(0);
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    expect((await saved(seed, model)).revision).toBe(revision);
+    // A double click that is the canvas's own still adds one.
+    const pane = (await page.locator(".react-flow__pane").boundingBox())!;
+    // Away from the bottom left, where messages are.
+    await page.mouse.dblclick(pane.x + 20, pane.y + 30);
+    await expect(nameOnCard(page)).toBeFocused();
+  });
+}
+
+test("a preview started and cancelled while the view is still on its way back leaves the view as it was", async ({ page, seed }) => {
+  await open(page, seed);
+  await pan(page, 40, -60);
+  const looked = await view(page);
+  await arrange(page);
+
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("l");
+  await page.keyboard.press("Escape");
+
+  await expect(bar(page)).toBeHidden();
+  await still(page);
+  expect(await view(page)).toBe(looked);
+});
+
+test("leaving while the view is on its way back keeps the view from before the preview", async ({ page, seed }) => {
+  await enter(page, seed);
+  await pan(page, 40, -60);
+  const looked = await view(page);
+  await arrange(page);
+
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("u");
+  await expect(card(page, "Office, 6 inside")).toBeVisible();
+  await page.goBack();
+
+  await expect(card(page, "Gateway")).toBeVisible();
+  await still(page);
+  await expect.poll(() => view(page)).toBe(looked);
+});
+
+test("leaving while the view is on its way back from a preview that was closed keeps the view too", async ({ page, seed }) => {
+  const model = await enter(page, seed);
+  await pan(page, 40, -60);
+  const looked = await view(page);
+  await arrange(page);
+  const all = [INSIDE.gateway, INSIDE.switch, INSIDE.files, INSIDE.printer, INSIDE.scanner];
+
+  await seed.change(model, all.map((id): Operation => ({ op: "removeNode", id })));
+  await refresh(page);
+  await bar(page).waitFor({ state: "detached" });
+  await page.keyboard.press("u");
+  await expect(card(page, "Office, 1 inside")).toBeVisible();
+  await page.goBack();
+
+  await expect(card(page, "Mail")).toBeVisible();
+  await still(page);
+  await expect.poll(() => view(page)).toBe(looked);
+});
+
+test("a failure is still said, with a way to try again, once its message has gone", async ({ page, seed, problems }) => {
+  problems.allow(/Failed to load resource/);
+  await page.clock.install();
+  await open(page, seed);
+  await page.context().route("**/layoutWorker-*.js", (route) => route.abort("connectionreset"));
+  const drawn = await places(page);
+  const message = page.locator("[data-toast]").filter({ hasText: FAILED });
+  await page.keyboard.press("l");
+  await expect(message).toBeVisible();
+  const state = bar(page).getByRole("status");
+  const again = bar(page).getByRole("button", { name: "Try again" });
+  await expect(state).toHaveText("Layout failed");
+  // The message stands over what the bar says.
+  await atRest(page);
+  const [said, shownInBar] = [(await message.boundingBox())!, (await again.boundingBox())!];
+  expect(said.y + said.height).toBeLessThanOrEqual(shownInBar.y);
+
+  await page.clock.fastForward(11_000);
+
+  await expect(message).toBeHidden();
+  await expect(state).toHaveText("Layout failed");
+  await page.context().unroute("**/layoutWorker-*.js");
+  await again.click();
+  await expect(state).toHaveText("");
+  await expect(again).toHaveCount(0);
+  await expect(layout(page, "Suggested")).toBeFocused();
+  await shown(page);
+  expect(await places(page)).not.toEqual(drawn);
+});
+
+test("“Go there” and “Show where it is” end the preview also when what they lead to is gone", async ({ page, seed }) => {
+  const model = await open(page, seed);
+  await canvasCard(page, "Mail").click();
+  await page.keyboard.press("m");
+  await page.getByRole("option", { name: /^Files/ }).click();
+  await offered(page, "Go there");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await seed.change(model, [{ op: "removeNode", id: INSIDE.mail }]);
+  await refresh(page);
+  await expect(canvasCard(page, "Files")).toContainText("Files");
+  await expect(page.getByRole("group", { name: "Files", exact: true })).toBeVisible();
+  await arrange(page);
+
+  await (await offered(page, "Go there")).click();
+
+  await expect(page.getByText("It is no longer there.")).toBeVisible();
+  await expect(bar(page)).toBeHidden();
+
+  await canvasCard(page, "Cloud").focus();
+  await page.keyboard.press("Delete");
+  await offered(page, "Show where it is");
+  await seed.change(model, [{ op: "removeNode", id: ID.cloud }]);
+  await refresh(page);
+  await expect(canvasCard(page, "Cloud")).toHaveCount(0);
+  await arrange(page);
+
+  await (await offered(page, "Show where it is")).click();
+
+  await expect(bar(page)).toBeHidden();
 });

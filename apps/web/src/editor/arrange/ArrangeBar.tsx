@@ -2,10 +2,10 @@
 // has the layout that is chosen worked out, of the layer as it is, and ends the preview where that cannot go on.
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
-import { Button, useToast } from "@rudehn/ui";
+import { Button, cn, useToast } from "@rudehn/ui";
 import { unavailable } from "@strata/layout";
 import { useReactFlow } from "@xyflow/react";
-import { LoaderCircle } from "lucide-react";
+import { CircleAlert, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { useStore } from "zustand";
@@ -54,11 +54,18 @@ function useRoomForMessages(bar: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {
     const element = bar.current!;
     const root = document.documentElement;
-    const say = () => root.style.setProperty("--arrange-bar", `${window.innerHeight - element.getBoundingClientRect().top}px`);
+    // What is said above the bar is part of what messages stand clear of.
+    const status = element.querySelector("[data-arrange-status]")!;
+    const say = () => {
+      const above = status.getBoundingClientRect();
+      const top = Math.min(element.getBoundingClientRect().top, above.height > 0 ? above.top : Infinity);
+      root.style.setProperty("--arrange-bar", `${window.innerHeight - top}px`);
+    };
     say();
     // It wraps onto more rows in a narrow window.
     const sizes = new ResizeObserver(say);
     sizes.observe(element);
+    sizes.observe(status);
     window.addEventListener("resize", say);
     return () => {
       sizes.disconnect();
@@ -133,17 +140,18 @@ function Bar({ arranging }: { arranging: Arranging }) {
     );
   }, [ui, input, kind, asked, unoffered]);
   useEffect(() => () => client.stop(), []);
-  // Said for as long as the chosen layout could not be worked out.
+  const again = useCallback(() => {
+    commands.pickLayout(kind);
+    // What was pressed goes, and had the keyboard.
+    focusChosen();
+  }, [commands, kind, focusChosen]);
+  // A message as the layout fails. It goes by itself in time, as any with a button does, and the bar says it for as long
+  // as it holds.
   useEffect(() => {
     if (!failed) return;
-    const again = () => {
-      commands.pickLayout(kind);
-      // The message goes, and had the keyboard.
-      focusChosen();
-    };
     const said = toast.show({ title: FAILED, variant: "destructive", action: { label: "Try again", onClick: again } });
     return () => said.close();
-  }, [failed, kind, commands, toast, focusChosen]);
+  }, [failed, toast, again]);
 
   // Zooms to fit as a layout that was chosen is first shown, not as it is worked out again.
   const answered = shown?.asked;
@@ -168,14 +176,35 @@ function Bar({ arranging }: { arranging: Arranging }) {
         aria-label="Arrange"
         className="pointer-events-auto relative flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card p-1.5 shadow-md"
       >
-        <p role="status" className="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap">
-          {slow && (
-            <span className="flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground shadow-md">
-              <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin motion-reduce:animate-none" />
-              Working
-            </span>
-          )}
-        </p>
+        <div data-arrange-status className="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap">
+          <div
+            className={cn(
+              (slow || failed) && "flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground shadow-md",
+              failed && "py-0.5 pr-0.5",
+            )}
+          >
+            {/* There before there is anything to say, or it would not be announced. */}
+            <p role="status">
+              {slow && (
+                <span className="flex items-center gap-1.5">
+                  <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin motion-reduce:animate-none" />
+                  Working
+                </span>
+              )}
+              {failed && (
+                <span className="flex items-center gap-1.5">
+                  <CircleAlert aria-hidden="true" className="size-3.5 text-destructive-text" />
+                  Layout failed
+                </span>
+              )}
+            </p>
+            {failed && (
+              <Button variant="ghost" size="sm" className="h-6 min-h-0 px-2 text-xs" onClick={again}>
+                Try again
+              </Button>
+            )}
+          </div>
+        </div>
         {/* Made anew when the chosen one is replaced, or Base UI would leave the Tab key's stop on the one that is off. */}
         <RadioGroup
           key={replaced}
