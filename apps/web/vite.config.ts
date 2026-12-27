@@ -57,7 +57,9 @@ export default defineConfig({
             // Needed by the editor alone, and large.
             { name: "canvas", test: /node_modules[\\/](@xyflow|d3-[a-z]+)[\\/]/, priority: 1 },
             // Only what the page starts with: what is fetched later, as the chat is, brings its own.
-            { name: "vendor", test: /node_modules[\\/].*\.m?js$/, tags: ["$initial"] },
+            // With the library that noEval.ts sets up goes that setting up: what makes a schema imports this chunk, so
+            // runs after it, where an import written first in main.tsx does not say the order of chunks.
+            { name: "vendor", test: /node_modules[\\/].*\.m?js$|[\\/]lib[\\/]noEval\.ts$/, tags: ["$initial"] },
           ],
         },
       },

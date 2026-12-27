@@ -73,7 +73,15 @@ export const test = base.extend<{ problems: Problems; seed: Seed; language: Lang
     async ({ page }, use) => {
       const found: string[] = [];
       const allowed: RegExp[] = [];
-      // Chromium reports a policy violation as a console error, and a warning is just as much a fault.
+      // What the policy blocks is not always said in the console: nothing is, of an eval that the page goes on without.
+      await page.exposeFunction("reportViolation", (text: string) => void found.push(text));
+      await page.addInitScript(() => {
+        addEventListener("securitypolicyviolation", ({ violatedDirective, blockedURI, sourceFile }) => {
+          const report = (window as unknown as { reportViolation: (text: string) => void }).reportViolation;
+          report(`The policy (${violatedDirective}) blocked ${blockedURI} in ${sourceFile}`);
+        });
+      });
+      // A warning is just as much a fault.
       page.on("console", (message) => {
         if (message.type() === "error" || message.type() === "warning") found.push(message.text());
       });
