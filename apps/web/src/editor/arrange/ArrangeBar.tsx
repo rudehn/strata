@@ -1,18 +1,19 @@
 // The bar at the bottom of the canvas while an arrangement is previewed: the layouts to try, then Cancel and Keep. It also
-// has the layout that is chosen worked out, of the layer as it is.
+// has the layout that is chosen worked out, of the layer as it is, and ends the preview where that cannot go on.
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
-import { Button } from "@rudehn/ui";
+import { Button, useToast } from "@rudehn/ui";
 import { unavailable } from "@strata/layout";
 import { useReactFlow } from "@xyflow/react";
 import { LoaderCircle } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { useStore } from "zustand";
 import { useCommands } from "../canvas/commands.ts";
 import { useEditor } from "../canvas/ui.ts";
 import { viewOf } from "../layer.ts";
 import { fitAll } from "../panel/usePanelPlacement.ts";
+import { useProposal } from "../proposals.ts";
 import { createLayoutClient } from "./layoutClient.ts";
 import { LAYOUTS } from "./layouts.ts";
 import { canKeep, inputOf, sameInput } from "./preview.ts";
@@ -20,6 +21,10 @@ import type { Arranging } from "./preview.ts";
 
 // How long a layout may take before the bar says that it is working.
 const PATIENCE = 200;
+
+const PROPOSED = "The chat made a proposal, so the preview was closed.";
+const TOO_FEW = "This layer has fewer than two cards now, so the preview was closed.";
+const FAILED = "The layout could not be worked out.";
 
 // One for the page, as its worker, with the engine in it, is kept from one preview to the next.
 const client = createLayoutClient();
@@ -63,11 +68,23 @@ function useRoomForMessages(bar: RefObject<HTMLElement | null>): void {
   }, [bar]);
 }
 
+/** Ends the preview, with the reason said, once there is one to give. */
+function useClosed(why: string | null): void {
+  const { closeArranging } = useCommands();
+  useEffect(() => {
+    if (!why) return;
+    // Not from within React's own work, as ending draws at once. By then another layer may have ended it.
+    const timer = setTimeout(() => closeArranging(why));
+    return () => clearTimeout(timer);
+  }, [why, closeArranging]);
+}
+
 function Bar({ arranging }: { arranging: Arranging }) {
-  const { kind, shown, failed } = arranging;
-  const { store, ui, layer, memory, hidden } = useEditor();
+  const { kind, asked, replaced, shown, failed } = arranging;
+  const { store, ui, modelId, layer, memory, hidden } = useEditor();
   const commands = useCommands();
   const flow = useReactFlow();
+  const toast = useToast();
   const graph = useStore(store, (state) => state.graph);
   const unseen = useStore(hidden, (state) => state.types);
   const now = useMemo(() => inputOf(viewOf(graph, layer, unseen), memory.places), [graph, layer, unseen, memory]);
@@ -78,39 +95,69 @@ function Bar({ arranging }: { arranging: Arranging }) {
   const slow = useSlow(!ready && !failed, kind);
   const offered = LAYOUTS.map((layout) => ({ ...layout, reason: unavailable(input, layout.kind) }));
   const layouts = useRef<HTMLDivElement>(null);
+  // A frame on, by when the group knows its radios: one focused before that is not the one the arrows start from.
+  const focusChosen = useCallback(
+    () => requestAnimationFrame(() => layouts.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus({ preventScroll: true })),
+    [],
+  );
   const why = useId();
   const bar = useRef<HTMLDivElement>(null);
   useRoomForMessages(bar);
 
+  const proposal = useProposal(modelId);
+  useClosed(proposal ? PROPOSED : input.cards.length < 2 ? TOO_FEW : null);
+
+  // The layer may change so that the chosen layout is no longer to be had. Suggested always is.
+  const unoffered = unavailable(input, kind) !== null;
   useEffect(() => {
+    const { arranging } = ui.getState();
+    if (!unoffered || !arranging) return;
+    // Its radio is off now, and the keyboard goes on to the one that is chosen in its place.
+    const within = layouts.current?.contains(document.activeElement);
+    ui.setState({ arranging: { ...arranging, kind: "suggested", replaced: arranging.replaced + 1, failed: false } });
+    if (within) focusChosen();
+  }, [ui, unoffered, focusChosen]);
+
+  useEffect(() => {
+    if (unoffered) return;
     function settle(part: Partial<Arranging>): void {
       const { arranging } = ui.getState();
       if (arranging?.kind === kind) ui.setState({ arranging: { ...arranging, ...part } });
     }
+    // What was said of an earlier try is not said of this one.
+    settle({ failed: false });
     client.run(input, kind).then(
-      (places) => places && settle({ shown: { kind, places, input }, failed: false }),
+      (places) => places && settle({ shown: { kind, places, input, asked }, failed: false }),
       // The cards stay where they are, and the preview open.
       () => settle({ failed: true }),
     );
-  }, [ui, input, kind]);
+  }, [ui, input, kind, asked, unoffered]);
   useEffect(() => () => client.stop(), []);
-
-  // Zooms to fit as a layout is first shown, not as it is worked out again.
-  const shownKind = shown?.kind;
+  // Said for as long as the chosen layout could not be worked out.
   useEffect(() => {
-    if (!shownKind) return;
+    if (!failed) return;
+    const again = () => {
+      commands.pickLayout(kind);
+      // The message goes, and had the keyboard.
+      focusChosen();
+    };
+    const said = toast.show({ title: FAILED, variant: "destructive", action: { label: "Try again", onClick: again } });
+    return () => said.close();
+  }, [failed, kind, commands, toast, focusChosen]);
+
+  // Zooms to fit as a layout that was chosen is first shown, not as it is worked out again.
+  const answered = shown?.asked;
+  useEffect(() => {
+    if (answered === undefined) return;
     // Once the canvas has the cards in their new places.
     const frame = requestAnimationFrame(() => fitAll(flow));
     return () => cancelAnimationFrame(frame);
-  }, [shownKind, flow]);
+  }, [answered, flow]);
 
   useEffect(() => {
-    // A frame on, by when the group knows its radios: one focused before that is not the one the arrows start from.
-    const frame = requestAnimationFrame(() =>
-      layouts.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus({ preventScroll: true }),
-    );
+    const frame = focusChosen();
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [focusChosen]);
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-2">
@@ -129,7 +176,9 @@ function Bar({ arranging }: { arranging: Arranging }) {
             </span>
           )}
         </p>
+        {/* Made anew when the chosen one is replaced, or Base UI would leave the Tab key's stop on the one that is off. */}
         <RadioGroup
+          key={replaced}
           ref={layouts}
           data-arrange-layouts
           aria-label="Layout"
@@ -142,6 +191,8 @@ function Bar({ arranging }: { arranging: Arranging }) {
               key={kind}
               value={kind}
               disabled={reason !== null}
+              // Also by a click on the chosen one, which changes no value, to try it again after it failed.
+              onClick={() => commands.pickLayout(kind)}
               title={reason ?? undefined}
               aria-describedby={reason ? `${why}${kind}` : undefined}
               className="inline-flex h-(--control-height-compact) cursor-pointer items-center rounded-md border border-transparent px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring not-data-checked:not-data-disabled:hover:bg-secondary-hover not-data-checked:not-data-disabled:hover:text-foreground data-checked:border-input data-checked:bg-secondary-hover data-checked:text-foreground data-disabled:cursor-default data-disabled:text-[color:color-mix(in_srgb,var(--foreground)_50%,var(--background))]"

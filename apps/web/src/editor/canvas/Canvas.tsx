@@ -10,7 +10,7 @@ import type { LayerView, Point } from "@strata/core";
 import { useStore } from "zustand";
 import { placeStandIns, STAND_IN } from "@strata/core/drawing";
 import { nameOf } from "../actions.ts";
-import { previewed } from "../arrange/preview.ts";
+import { keptViewport, previewed } from "../arrange/preview.ts";
 import { useSlide } from "../arrange/useSlide.ts";
 import { useRefuse } from "../notices.ts";
 import { ariaShortcuts, shortcut } from "../keys.ts";
@@ -237,10 +237,10 @@ export function Canvas() {
     () => () => {
       // A layer that has been left shows nothing: the view is the next layer's.
       if (showing.current !== undefined) cancelAnimationFrame(showing.current);
-      if (drawn.current) memory.keepViewport(layer, flow.getViewport());
+      if (drawn.current) memory.keepViewport(layer, keptViewport(ui.getState().arranging, flow));
       memory.draws(undefined);
     },
-    [flow, memory, layer],
+    [flow, memory, layer, ui],
   );
 
   /** Once drawn, shows what the layer was opened for. */

@@ -1,90 +1,12 @@
 // Arranging a layer on a wide screen: the preview of a layout, and keeping it or not.
-import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import type { Operation } from "@strata/core";
-import { atRest, expect, expectAccessible, test } from "./fixtures.ts";
+import { arrange, bar, button, cancel, canvasCard, ID, INSIDE, keep, LAYER, layout, note, OFFICE, open, panel, places, saved, shown, still, view } from "./arranging.ts";
+import { expect, expectAccessible, test } from "./fixtures.ts";
 import { finger } from "./finger.ts";
-import { edge, node, openRack } from "./rack.ts";
-import type { Seeding } from "./rack.ts";
+import { edge, node } from "./rack.ts";
 
-const OFFICE = randomUUID();
-const ID = { cloud: randomUUID(), visitor: randomUUID() };
-const INSIDE = {
-  gateway: randomUUID(),
-  switch: randomUUID(),
-  files: randomUUID(),
-  mail: randomUUID(),
-  printer: randomUUID(),
-  scanner: randomUUID(),
-};
-
-/** An office with six things placed every which way, some connected to what is outside it. */
-const LAYER: Operation[] = [
-  node(OFFICE, "Office", 0, 0),
-  node(ID.cloud, "Cloud", 400, 0),
-  node(ID.visitor, "Visitor", 0, 240),
-  node(INSIDE.files, "Files", 0, 0, OFFICE),
-  node(INSIDE.printer, "Printer", 240, 40, OFFICE),
-  node(INSIDE.gateway, "Gateway", 480, 320, OFFICE),
-  node(INSIDE.mail, "Mail", 40, 400, OFFICE),
-  node(INSIDE.switch, "Switch", 280, 240, OFFICE),
-  node(INSIDE.scanner, "Scanner", 560, 80, OFFICE),
-  edge(ID.cloud, INSIDE.gateway, "internet"),
-  edge(INSIDE.gateway, INSIDE.switch, "uplink"),
-  edge(INSIDE.switch, INSIDE.files),
-  edge(INSIDE.switch, INSIDE.mail),
-  edge(INSIDE.switch, INSIDE.printer),
-  edge(INSIDE.printer, INSIDE.files),
-  edge(ID.visitor, INSIDE.printer, "prints"),
-];
-
-const open = (page: Page, seed: Seeding, operations: Operation[] = LAYER, layer: string = OFFICE) =>
-  openRack(page, seed, layer, operations);
-
-const button = (page: Page) => page.getByRole("button", { name: "Arrange", exact: true });
-const bar = (page: Page) => page.getByRole("group", { name: "Arrange", exact: true });
-const keep = (page: Page) => bar(page).getByRole("button", { name: "Keep" });
-const cancel = (page: Page) => bar(page).getByRole("button", { name: "Cancel" });
-const layout = (page: Page, name: string) => bar(page).getByRole("radio", { name, exact: true });
-const note = (page: Page) => page.locator("[data-preview-note]");
-const view = (page: Page) => page.locator(".react-flow__viewport").getAttribute("style");
-const panel = (page: Page) => page.getByRole("complementary");
 const nameOnCard = (page: Page) => page.locator(".react-flow__node input");
-const canvasCard = (page: Page, name: string) => page.locator(".react-flow__node", { hasText: name }).first();
-
-/** Where every card on the canvas is, in the model's pixels, by its name. */
-const places = (page: Page) =>
-  page.locator(".react-flow__node").evaluateAll((all) =>
-    Object.fromEntries(
-      all
-        .map((each) => [each.getAttribute("aria-label")!, (each as HTMLElement).style.transform] as const)
-        .sort(([a], [b]) => a.localeCompare(b)),
-    ),
-  );
-
-/** Where the nodes are saved. */
-const saved = async (seed: Seeding, model: string) => {
-  const { revision, nodes } = await seed.read(model);
-  return { revision, places: Object.fromEntries(nodes.map(({ name, x, y }) => [name, [x, y]])) };
-};
-
-/** Waits for the layout that is chosen to be shown, and for cards and view to come to rest. */
-async function shown(page: Page): Promise<void> {
-  await expect(keep(page)).toBeEnabled();
-  await atRest(page);
-  await still(page);
-}
-
-/** Waits for the view to stop moving. */
-async function still(page: Page): Promise<void> {
-  let last: string | null = null;
-  await expect.poll(async () => last === (last = await view(page))).toBe(true);
-}
-
-async function arrange(page: Page): Promise<void> {
-  await page.keyboard.press("l");
-  await shown(page);
-}
 
 test("L shows a preview that saves nothing until it is kept, and one undo takes all of it back", async ({ page, seed }) => {
   const model = await open(page, seed);
@@ -305,7 +227,7 @@ test("during a preview a drag pans, and nothing is edited, selected, opened or l
   await page.keyboard.up("Shift");
 
   await page.locator("[data-canvas]").focus();
-  for (const key of ["Delete", "Backspace", "n", "e", "m", "c", "o", "u", "ArrowRight", "ControlOrMeta+z", "ControlOrMeta+d", "ControlOrMeta+a", " ", "Shift+F10"]) {
+  for (const key of ["Delete", "Backspace", "n", "e", "m", "c", "o", "ArrowRight", "ControlOrMeta+z", "ControlOrMeta+d", "ControlOrMeta+a", " ", "Shift+F10"]) {
     await page.keyboard.press(key);
   }
   await expect(page.getByRole("menu")).toHaveCount(0);
@@ -537,7 +459,7 @@ test("a message stands clear of the bar", async ({ page, seed }) => {
 test("cards slide to their places, with lines out of sight meanwhile, and not where less motion is asked for", async ({ page, seed }) => {
   await open(page, seed);
   const sliding = page.locator("[data-sliding]");
-  const lines = () => page.locator(".react-flow__edges").evaluate((each) => getComputedStyle(each).visibility);
+  const lines = () => page.locator(".react-flow__edges").evaluate((each) => getComputedStyle(each).opacity);
   await arrange(page);
   await expect(sliding).toHaveCount(0);
   await layout(page, "Grid").click();
@@ -554,7 +476,7 @@ test("cards slide to their places, with lines out of sight meanwhile, and not wh
             const sliding = document.getAnimations().filter((each) => (each as CSSTransition).transitionProperty === "transform");
             if (sliding.length === 0) return;
             observer.disconnect();
-            resolve({ sliding: sliding.length, lines: getComputedStyle(canvas.querySelector(".react-flow__edges")!).visibility });
+            resolve({ sliding: sliding.length, lines: getComputedStyle(canvas.querySelector(".react-flow__edges")!).opacity });
           }).observe(canvas, { subtree: true, attributes: true });
           setTimeout(() => resolve({ sliding: 0, lines: "" }), 3000);
         }),
@@ -568,9 +490,9 @@ test("cards slide to their places, with lines out of sight meanwhile, and not wh
   const changed = Object.keys(after).filter((name) => after[name] !== before[name]);
   expect(changed.length).toBeGreaterThan(2);
   expect(seen.sliding).toBe(changed.length);
-  expect(seen.lines).toBe("hidden");
+  expect(seen.lines).toBe("0");
   await expect(sliding).toHaveCount(0);
-  expect(await lines()).toBe("visible");
+  expect(await lines()).toBe("1");
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await shown(page);
@@ -763,23 +685,6 @@ test("a press whose release was never seen does not keep the next press from wor
   await canvasCard(page, "Mail").dispatchEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
 
   await expect(selected(page)).toHaveCount(0);
-});
-
-test("a preview closes a message that offers Undo, and the toolbar still undoes", async ({ page, seed }) => {
-  await open(page, seed);
-  await canvasCard(page, "Scanner").click();
-  await page.keyboard.press("Delete");
-  const said = page.locator("[data-toast]");
-  await expect(said).toContainText("Deleted Scanner");
-
-  await arrange(page);
-
-  // At once, as a message goes by itself in time.
-  expect(await said.count()).toBe(0);
-  await expect(layout(page, "Suggested")).toBeFocused();
-  await cancel(page).click();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(canvasCard(page, "Scanner")).toBeVisible();
 });
 
 /** A spot on the canvas with nothing on it, and one on a card. */

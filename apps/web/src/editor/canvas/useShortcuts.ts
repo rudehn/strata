@@ -183,6 +183,8 @@ export function useShortcuts(commands: Commands, places: ReadonlyMap<string, Poi
       else if (event.shiftKey && event.code === "Digit1") commands.fit();
       else if (key === "?" && !target.closest("[data-key-sink]")) ui.setState({ showingKeys: true });
       else if (key === "a" && !event.repeat) commands.ask();
+      // Going to another layer ends the preview, as it does by the breadcrumbs.
+      else if (key === "u" && !event.repeat) commands.up();
       else if (key === "enter" && keeps) {
         if (!event.repeat) commands.keepArrangement();
       } else return;

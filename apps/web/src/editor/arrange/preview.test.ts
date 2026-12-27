@@ -75,9 +75,9 @@ describe("what a layout goes by", () => {
 describe("what can be kept", () => {
   const model = graph(addNode(1, { x: 0, y: 0 }), addNode(2, { x: 0, y: 96 }));
   const input = inputOf(layerView(model, null), new Map());
-  const shown = { kind: "grid" as const, places: new Map(), input };
+  const shown = { kind: "grid" as const, places: new Map(), input, asked: 0 };
   const before = { viewport: { x: 0, y: 0, zoom: 1 }, focus: null };
-  const arranging: Arranging = { kind: "grid", shown, failed: false, before };
+  const arranging: Arranging = { kind: "grid", asked: 0, replaced: 0, shown, failed: false, before };
 
   it("is what is shown of the chosen layout, of the layer as it is", () => {
     expect(canKeep(arranging, input)).toBe(true);

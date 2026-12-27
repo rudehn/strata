@@ -8,8 +8,18 @@ import { boxesOf } from "../canvas/elements.ts";
 
 export interface Arranging {
   kind: LayoutKind;
-  /** What is on screen, the layout it is of and what it was worked out from. Null until the first is there. */
-  shown: { kind: LayoutKind; places: Places; input: LayoutInput } | null;
+  /**
+   * How many times a layout has been chosen since the preview started. The view is fitted to what is shown only after a
+   * choice, not when the same one is worked out again.
+   */
+  asked: number;
+  /** How many times the chosen layout stopped being offered, and Suggested took its place. */
+  replaced: number;
+  /**
+   * What is on screen, the layout it is of, what it was worked out from and the choice it answered. Null until the first
+   * is there.
+   */
+  shown: { kind: LayoutKind; places: Places; input: LayoutInput; asked: number } | null;
   failed: boolean;
   /** How it was before, for Cancel. */
   before: { viewport: Viewport; focus: Element | null };
@@ -24,6 +34,10 @@ export function previewed(view: LayerView, places: Places | undefined): LayerVie
   });
   return { ...view, nodes };
 }
+
+/** The view to keep of a layer: the one from before the preview, while there is one, as a preview's is not to be kept. */
+export const keptViewport = (arranging: Arranging | null, flow: { getViewport(): Viewport }): Viewport =>
+  arranging?.before.viewport ?? flow.getViewport();
 
 /** Why this layer cannot be arranged, or null. */
 export function cannotArrange(graph: Pick<Graph, "nodes">, layer: LayerId, proposal: Proposal | null): string | null {

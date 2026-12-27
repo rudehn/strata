@@ -18,13 +18,14 @@
   }
 
   /* Only while cards are on their way, on the attribute that useSlide sets. Lines and names are not seen meanwhile, as
-     they are drawn for where the cards will rest. */
+     they are drawn for where the cards will rest. Faded out rather than hidden, so that a line can still be given the
+     keyboard. */
   @media (prefers-reduced-motion: no-preference) {
     [data-sliding] .react-flow__node {
       transition: transform 250ms var(--ease-out);
     }
     [data-sliding] :is(.react-flow__edges, .react-flow__edgelabel-renderer, .strata-edge-over) {
-      visibility: hidden;
+      opacity: 0;
     }
   }
 }

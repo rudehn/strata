@@ -35,8 +35,6 @@ const BLOCKED = {
 // The last thing said of a change taken back or made again. A phone shows one at a time, as two cover most of what is
 // left of the canvas above its sheet.
 let reversal: { close: () => void } | undefined;
-/** The message that offers to undo a deletion, the last of them. */
-let undoOffer: { close: () => void } | undefined;
 // The last message about a key pressed on a node outside: one at a time, from whatever layer.
 let outside: { close: () => void } | undefined;
 
@@ -215,12 +213,12 @@ export function useCommands() {
         action: {
           label: "Undo",
           onClick: () => {
+            giveWay();
             void undo();
             focusNode(gone[0] ?? next);
           },
         },
       });
-      undoOffer = said;
       // Undo takes back the last change: once that is another one, the offer would not be true.
       const stop = store.subscribe(({ latest }) => {
         if (latest === deleted) return;
@@ -251,7 +249,8 @@ export function useCommands() {
 
     /** Opens a layer, and selects and reveals the target there. */
     function goTo(to: LayerId, target?: Target): void {
-      if (ui.getState().drag || previewing()) return;
+      if (ui.getState().drag) return;
+      giveWay();
       leave();
       const layer = here();
       // What was chosen is to be seen, hidden or not.
@@ -363,7 +362,8 @@ export function useCommands() {
 
     /** Has the panel show a node outside the layer, which cannot be selected. */
     function look(id: string): void {
-      if (ui.getState().drag || previewing()) return;
+      if (ui.getState().drag) return;
+      giveWay();
       leave();
       store.getState().select({ nodes: new Set(), edges: new Set() });
       ui.setState({ looking: id, listing: null, details: false });
@@ -421,7 +421,7 @@ export function useCommands() {
      * line is selected, and it is marked among what the panel lists; from that list it is gone on to where it is alone.
      */
     function showEdge(id: string): void {
-      if (previewing()) return;
+      giveWay();
       const { graph, select } = store.getState();
       const type = graph.edges.get(id)?.type;
       if (type !== undefined) hidden.getState().show(type);
@@ -512,15 +512,33 @@ export function useCommands() {
       to?.focus({ preventScroll: true });
     }
 
-    /** Puts the cards and the view back as they were. Does nothing with no preview. */
-    function cancelArranging(): void {
+    /**
+     * Ends the preview, with the cards and the view put back as they were. Does nothing with no preview.
+     * @param atOnce For what is to follow to find the view where it was, and not on its way there.
+     * @param restore Whether the keyboard goes back to where it was when the preview started.
+     */
+    function endPreview({ atOnce = false, restore = true } = {}): void {
       const { arranging } = ui.getState();
       if (!arranging) return;
       // Drawn at once, so that what the keyboard goes back to takes it, as a field under a panel that takes none would not.
       flushSync(() => ui.setState({ arranging: null }));
-      restoreFocus(arranging.before.focus);
+      if (restore) restoreFocus(arranging.before.focus);
       // After the focus, which may bring its card into view.
-      void flow.setViewport(arranging.before.viewport, { duration: viewMoveTime() });
+      void flow.setViewport(arranging.before.viewport, { duration: atOnce ? 0 : viewMoveTime() });
+    }
+
+    const cancelArranging = () => endPreview();
+
+    /** Ends the preview for something else that was asked for, which is then done. */
+    const giveWay = () => endPreview({ atOnce: true });
+
+    /** Ends a preview that can go on no longer, and says why. */
+    function closeArranging(why: string): void {
+      if (!previewing()) return;
+      // The keyboard may be busy with what brought this about, as in the chat's field, and then stays there.
+      const at = document.activeElement;
+      endPreview({ restore: at === document.body || at?.closest("[data-arrange-bar]") != null });
+      toast.show({ title: why });
     }
 
     /** Starts previewing an arrangement of this layer, or cancels the preview there is. */
@@ -533,14 +551,14 @@ export function useCommands() {
       const before = { viewport: flow.getViewport(), focus: document.activeElement };
       // What is being typed is saved first, as a change of its own.
       leave();
-      // Nothing can be undone during a preview, so no message is to offer it.
-      undoOffer?.close();
-      ui.setState({ arranging: { kind: "suggested", shown: null, failed: false, before } });
+      ui.setState({ arranging: { kind: "suggested", asked: 0, replaced: 0, shown: null, failed: false, before } });
     }
 
+    /** Has this layout shown. Choosing the one that failed tries it again. */
     function pickLayout(kind: LayoutKind): void {
       const { arranging } = ui.getState();
-      if (arranging && arranging.kind !== kind) ui.setState({ arranging: { ...arranging, kind, failed: false } });
+      if (!arranging || (arranging.kind === kind && !arranging.failed)) return;
+      ui.setState({ arranging: { ...arranging, kind, asked: arranging.asked + 1, failed: false } });
     }
 
     /** Saves the arrangement that is shown, if it is the one chosen and of the layer as it is now. */
@@ -561,6 +579,7 @@ export function useCommands() {
       pickLayout,
       keepArrangement,
       cancelArranging,
+      closeArranging,
       leave,
       goTo,
       openNode,
@@ -607,7 +626,8 @@ export function useCommands() {
       addAtCentre,
       rename,
       startConnecting(id: string) {
-        if (previewing()) return;
+        // A message may offer this during a preview.
+        giveWay();
         settle();
         ui.setState({ connecting: id });
       },
