@@ -1,6 +1,7 @@
 // Which cards the lines between them join, for the layouts that go by that.
+import type { Side } from "@strata/core";
 import type { LineEnds } from "@strata/core/drawing";
-import type { Card, Places } from "./input.ts";
+import type { Card, LayoutInput, Places } from "./input.ts";
 import { byTypeAndName, gridOf, pack } from "./pack.ts";
 
 /** Two cards with a line between them: all their lines are one to a layout, whichever way each runs. */
@@ -38,23 +39,54 @@ export function neighborsOf(links: readonly Link[]): Map<string, string[]> {
   return neighbors;
 }
 
-/** Loose cards in a grid of about as many columns as rows, to be packed after all else. */
-export function looseBlock(cards: readonly Card[]) {
+/** The sides of the outside cards that each card has a line with, for those that have any. */
+function sidesOf({ lines, outside }: Pick<LayoutInput, "lines" | "outside">): Map<string, Set<Side>> {
+  const sideOf = new Map(outside.map(({ id, side }) => [id, side]));
+  const sides = new Map<string, Set<Side>>();
+  for (const { sourceId, targetId } of lines) {
+    for (const [card, other] of [[sourceId, targetId], [targetId, sourceId]] as const) {
+      const side = sideOf.get(other);
+      if (side) sides.set(card, (sides.get(card) ?? new Set()).add(side));
+    }
+  }
+  return sides;
+}
+
+/**
+ * Loose cards in a grid of about as many columns as rows, to be packed after all else. A card with a line to an outside
+ * card stands in the column at that side, so that the line reaches it without going round another. One with lines to
+ * both sides has a row to itself, at the top. The others fill what is left, and there are as many rows as all this takes.
+ * @param sides Those of the outside cards that each card has a line with.
+ */
+export function looseBlock(cards: readonly Card[], sides: ReadonlyMap<string, ReadonlySet<Side>> = new Map()) {
   const sorted = [...cards].sort(byTypeAndName);
-  return { cards: sorted, places: gridOf(sorted, Math.ceil(Math.sqrt(sorted.length))), loose: true };
+  const columns = Math.ceil(Math.sqrt(sorted.length));
+  const only = (side: Side) => sorted.filter(({ id }) => sides.get(id)?.size === 1 && sides.get(id)!.has(side));
+  const both = sorted.filter(({ id }) => sides.get(id)?.size === 2);
+  const [left, right] = [only("left"), only("right")];
+  const cells: (Card | undefined)[] = [];
+  for (const [row, card] of both.entries()) cells[row * columns] = card;
+  for (const [row, card] of left.entries()) cells[(both.length + row) * columns] = card;
+  for (const [row, card] of right.entries()) cells[(both.length + row) * columns + columns - 1] = card;
+  let at = both.length * columns;
+  for (const card of sorted.filter(({ id }) => !sides.has(id))) {
+    while (cells[at]) at++;
+    cells[at] = card;
+  }
+  return { cards: sorted, places: gridOf(cells, columns), loose: true };
 }
 
 /**
  * Each group of linked cards laid out on its own, then all packed, the cards without a link among them in a grid.
- * Cards of other ids may be at the ends of links, and are left out.
+ * Cards of other ids may be at the ends of links, and are left out, though the grid goes by the lines to outside cards.
  * @param layOut Gets the cards of a group by type and name, and the links between them.
  */
 export async function inGroups(
-  cards: readonly Card[],
+  input: Pick<LayoutInput, "cards" | "lines" | "outside">,
   links: readonly Link[],
   layOut: (group: Card[], links: Link[]) => Places | Promise<Places>,
 ): Promise<Places> {
-  const sorted = [...cards].sort(byTypeAndName);
+  const sorted = [...input.cards].sort(byTypeAndName);
   const byId = new Map(sorted.map((card) => [card.id, card]));
   const inner = links.filter(({ from, to }) => byId.has(from) && byId.has(to));
   const neighbors = neighborsOf(inner);
@@ -77,6 +109,6 @@ export async function inGroups(
     blocks.push({ cards: group, places: await layOut(group, inner.filter(({ from }) => own.has(from))) });
   }
   const loose = sorted.filter(({ id }) => !taken.has(id));
-  if (loose.length > 0) blocks.push(looseBlock(loose));
+  if (loose.length > 0) blocks.push(looseBlock(loose, sidesOf(input)));
   return pack(blocks);
 }

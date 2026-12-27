@@ -265,9 +265,9 @@ describe("the invented layers", () => {
             "suggested": "0.0",
           },
           "outside": {
-            "force": "62.4",
+            "force": "74.0",
             "grid": "61.9",
-            "radial": "62.4",
+            "radial": "74.0",
             "right": "15.3",
             "suggested": "15.3",
           },

@@ -15,12 +15,15 @@ const onward = (value: number) => Math.ceil(value / SNAP) * SNAP;
 export const byTypeAndName = (a: Card, b: Card) =>
   collator.compare(a.type.trim(), b.type.trim()) || collator.compare(a.name.trim(), b.name.trim()) || (a.id < b.id ? -1 : 1);
 
-/** The cards in rows of so many, in the order given, from 0,0. */
-export function gridOf(cards: readonly Card[], columns: number): Places {
+/**
+ * The cards in rows of so many, in the order given, from 0,0. A place in the order may be left empty. A column with no
+ * card in it takes no room.
+ */
+export function gridOf(cards: readonly (Card | undefined)[], columns: number): Places {
   const widths: number[] = [];
   const heights: number[] = [];
-  for (const [i, { width, height }] of cards.entries()) {
-    const [column, row] = [i % columns, Math.floor(i / columns)];
+  const standing = cards.flatMap((card, i) => (card ? [{ ...card, column: i % columns, row: Math.floor(i / columns) }] : []));
+  for (const { width, height, column, row } of standing) {
     widths[column] = Math.max(widths[column] ?? 0, width);
     heights[row] = Math.max(heights[row] ?? 0, height);
   }
@@ -33,14 +36,14 @@ export function gridOf(cards: readonly Card[], columns: number): Places {
     });
   };
   const [lefts, tops] = [starts(widths), starts(heights)];
-  return new Map(cards.map(({ id }, i) => [id, { x: lefts[i % columns]!, y: tops[Math.floor(i / columns)]! }]));
+  return new Map(standing.map(({ id, column, row }) => [id, { x: lefts[column]!, y: tops[row]! }]));
 }
 
 /** Cards that have their places among themselves. */
 export interface Block {
   cards: readonly Card[];
   places: Places;
-  /** The cards without any line, which come after all the rest. */
+  /** The cards without any line to another card, which come after all the rest. */
   loose?: boolean;
 }
 

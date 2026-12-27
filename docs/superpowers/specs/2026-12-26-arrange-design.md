@@ -111,7 +111,11 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 **Common to all**
 - Cards never overlap, and keep at least 24 px between them. Places are on the 8 px grid.
 - The arrangement keeps the top left corner of the one before it, so that the layer does not drift.
-- A card is loose only if it has no line at all. One with lines only to outside cards is placed by them in the variations that count outside cards. In the others, and in Radial and Force, it goes in the grid.
+- A card is loose only if it has no line at all.
+  One with lines only to outside cards is placed by them in the variations that count outside cards.
+  In the others, and in Radial and Force, it goes in the grid with the loose cards, in the column at the side of its outside card, so that no loose card stands between the two.
+  One with lines to outside cards on both sides has a row of that grid to itself, at the top.
+  Loose cards fill the rest, and the grid has as many rows as this takes.
 - Two cards that share only an outside card are one group where outside cards are counted, and otherwise not.
 - Groups that are not connected are packed towards a screen's shape, the largest first. Loose cards go in a grid by type and name, below or beside.
 - Each layout tries a few variations, and the one with the lowest score is shown.

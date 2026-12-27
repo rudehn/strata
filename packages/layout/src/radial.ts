@@ -74,7 +74,7 @@ function rings(group: readonly Card[], links: readonly Link[], shape: number): P
   }
 }
 
-export function radial({ cards, lines }: LayoutInput): Variation[] {
-  const links = linksOf(lines);
-  return SHAPES.map((shape) => ({ lay: () => inGroups(cards, links, (group, own) => rings(group, own, shape)) }));
+export function radial(input: LayoutInput): Variation[] {
+  const links = linksOf(input.lines);
+  return SHAPES.map((shape) => ({ lay: () => inGroups(input, links, (group, own) => rings(group, own, shape)) }));
 }

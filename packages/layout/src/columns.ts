@@ -92,7 +92,7 @@ function directions(input: LayoutInput, links: readonly Link[], outer: readonly 
 
 /** Outside cards not counted: each group on its own. */
 const apartFromOutside = (input: LayoutInput, engine: Engine, links: readonly Link[], options: Record<string, string>) =>
-  inGroups(input.cards, links, async (group, own) => apart(group, await askEngine(engine, group.map(childOf), own, options)));
+  inGroups(input, links, async (group, own) => apart(group, await askEngine(engine, group.map(childOf), own, options)));
 
 /** Outside cards counted: one run for all cards with a line, with the outside cards held in the first or last column. */
 async function withOutside(
