@@ -110,6 +110,7 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 ## How a layout is worked out
 
 **Input:** what the canvas draws: the layer's cards with their real sizes, its lines and its outside cards with their sides. Hidden types of connection are left out, as is a card's connection to itself.
+Each line carries what it says on the canvas, built by the same function as the canvas builds it, so that a changed name works the layout out again.
 
 **Common to all**
 - Cards never overlap, and keep at least 24 px between them. Places are on the 8 px grid.
@@ -128,6 +129,9 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 - All lines to the right; half of a hub's single-connection cards on its left, from six such cards up; cards to the left of one that also connects to the right outside; or both of the last two.
 - Three ways of placing cards within a column, and two gaps between them.
 
+Where lines have names, the four variations that score best are laid out twice more, with 200 and 264 px between the columns where the plain ones have 136 px.
+The score settles whether the room is worth the longer lines and the smaller zoom.
+
 **Left to right** is the same with all lines to the right.
 **Radial** gives each branch a slice as wide as its number of end cards, on rings that are wider than high, as cards are.
 **Force** is ELK's stress layout at a few line lengths, then overlaps are pushed apart.
@@ -142,6 +146,19 @@ The hand-made one scored better on the other 8, which is why nothing is arranged
 | Average line length | 1 for each 50 px |
 | Zoom needed to fit 1100 by 750 px | 1 for each 5 points below 100% |
 | Each line of the layer turned to run left | 0.5 |
+| Each name there is no room for at all | 4 |
+| Each name cut short | 2 |
+| Each line whose second row, where it really ends, is left out | 0.5 |
+| Each card that a name covers | 3 |
+| Each two names that cover one another | 3 |
+| Each arrowhead under a name | 1 |
+| Each other line that runs through a name | 1 |
+| Each other line within 6 px of a name | 0.5 |
+
+The names are placed by the same code as the canvas places them by, so what is counted is what will be drawn.
+Text is measured by a table of the widths of IBM Plex Sans at 12 px, not by the font, which the worker does not have: the result is the same in Node, Chromium and WebKit.
+Nothing that is counted depends on how far in the view is.
+A line without a name costs nothing here, and a layer without names is scored by the first six rows alone.
 
 The weights are a start, set by eye on the trial.
 They are kept in one place, and may be tuned while building as long as the checks below hold.
@@ -149,6 +166,8 @@ They are kept in one place, and may be tuned while building as long as the check
 ## How it is built
 
 - **`packages/layout`** is new. It takes cards, lines and sides, and gives places. It holds the layouts, the score and ELK (`elkjs`), and knows nothing of React or the page.
+- **The placing of names on lines** (`labels.ts`) is in `packages/core` too, and takes the function that measures a text.
+  The canvas measures with the real font, and the score by the table of widths.
 - **The geometry of lines and outside cards** (`edgePaths.ts`, `routes.ts`, `standIns.ts`) moves from the web app to `packages/core` with its tests. It does the same as before, except that equal outside cards are ordered by core's own rule for names and not by the browser's language. The score and the canvas must use the same code.
 - **It runs in the browser, in a web worker.** This replaces the plan to run it on the server: the layers are small, the preview needs quick answers, and it adds no endpoint. The package itself also runs in Node.
 - **The worker and ELK load on the first press.** ELK is about 1.6 MB, or 480 KB compressed, so it must not be in the app's first download. The security policy allows workers from the app's own address, so ELK is not to be started from a blob or need `eval`.
@@ -156,6 +175,7 @@ They are kept in one place, and may be tuned while building as long as the check
 - **Keep** sends `updateNode` operations through the same path as any edit. Nothing changes in the API or the database.
 - **Work is limited by size, not by the clock,** or a slow phone would give another result than a fast computer. A layer of up to 150 cards gets every variation, and a larger one only the plain one of each layout.
   A layer with more than 300 lines counts as large too.
+  Where lines have names, the best are laid out with wider columns only up to 100 cards and 200 lines, as judging the names of more takes too long for eight layouts more.
 
 ## Checks
 
@@ -163,8 +183,9 @@ They are kept in one place, and may be tuned while building as long as the check
 - Suggested never scores worse than plain layered on the same layer.
 - An invented set of layers shaped like those of the trial, a hub, a chain, loose cards and one with many outside cards, with its expected scores, so that a change of weights or of ELK's version is noticed. No real model goes into the repository.
 - In a browser, on desktop and phone: start, switch, keep, undo, cancel, leave the layer, a change from another tab, and an engine that cannot be loaded.
+- In a browser, after Keep of Suggested every name on a hub with many named lines shows whole, clear of the cards and of the other names.
 - The app's first download does not contain ELK.
-- Suggested answers within a second for a layer of 20 cards on the owner's Mac, once the engine is loaded. Very large layers have no target.
+- Suggested answers within a second for a layer of 20 cards on the owner's Mac, once the engine is loaded. A layer of 150 cards and 300 named lines is answered within 5 seconds, and larger ones have no target.
 - Screenshots of the owner's real layers are looked at by eye before it is merged. They stay out of the repository.
 
 ## Calls made while writing
