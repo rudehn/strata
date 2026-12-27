@@ -116,6 +116,26 @@ export const inventedLayers = {
     ],
     links: from(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12),
   },
+  /** A hub with a name on each of its lines, to eight cards that all lead on to one more. */
+  namedHub: {
+    cards: [
+      ...named("service", "Gateway", "Accounts", "Billing", "Catalog", "Mailer", "Orders", "Reports", "Search", "Wishes"),
+      ...named("store", "Audit"),
+    ],
+    links: [
+      ...[
+        "signs people in",
+        "asks for invoices",
+        "lists what is sold",
+        "sends notices through",
+        "places orders with",
+        "reads totals from",
+        "looks things up in",
+        "keeps sessions in",
+      ].map((name, i): [number, number, string] => [0, i + 1, name]),
+      ...[1, 2, 3, 4, 5, 6, 7, 8].map((card): [number, number, string] => [card, 9, "writes audit entries to"]),
+    ],
+  },
   chain: {
     cards: named("service", "Intake", "Parse", "Check", "Store", "Report"),
     links: [[0, 1], [1, 2], [2, 3], [3, 4]],
