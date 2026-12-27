@@ -65,7 +65,15 @@ export function createApp({ store, allowedHosts, webRoot, agent, stopping }: Opt
           c.header("Cache-Control", hashed ? "public, max-age=31536000, immutable" : "no-cache");
         },
       }),
-      sendIndex,
+      (c) => {
+        // A missing file is not a page: after a deploy, a tab left open asks for files that are gone, and the page in
+        // their place would be taken for them. Not kept, so that a file that comes back is fetched.
+        if (c.req.path.startsWith("/assets/")) {
+          c.header("Cache-Control", "no-store");
+          throw nothingHere();
+        }
+        return sendIndex(c);
+      },
     );
   }
 

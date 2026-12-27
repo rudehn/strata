@@ -3,6 +3,10 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 import type { Plugin } from "vite";
+import { notices } from "./notices.ts";
+
+// The libraries in what is shipped, those of the worker too, whose licenses ask for their notices to go with them.
+const licenses = notices({ file: "licenses.txt", expected: "elkjs" });
 
 // The chat's own code and what only it uses: nothing of it is to be downloaded before the chat is opened.
 const CHAT_ONLY = /[\\/]src[\\/]chat[\\/]|node_modules[\\/](ai|@ai-sdk|react-markdown|remark-[a-z-]+|micromark[a-z-]*|mdast-[a-z-]+)[\\/]/;
@@ -44,11 +48,13 @@ export default defineConfig({
       transformIndexHtml: () => [{ tag: "script", children: themeScript, injectTo: "head-prepend" }],
     },
     react(),
+    // Ahead of Tailwind, which puts what a style sheet imports into it.
+    licenses.page,
     tailwindcss(),
     fetchedLater(),
   ],
   // As the worker is started: a module.
-  worker: { format: "es" },
+  worker: { format: "es", plugins: () => [licenses.worker()] },
   // The content security policy allows no data: URLs for fonts or scripts, so nothing is inlined as one.
   build: {
     assetsInlineLimit: 0,
