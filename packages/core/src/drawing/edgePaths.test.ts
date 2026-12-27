@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Rect } from "../geometry.ts";
+import type { EdgePattern } from "../schema.ts";
 import { edgePath, fanOut } from "./edgePaths.ts";
 
 // The patterns lines are drawn with, as the canvas has them.
-const DASHES = {
+const DASHES: Record<EdgePattern, readonly number[]> = {
   solid: [],
   dashed: [7, 4],
   dotted: [1.5, 4],
@@ -139,7 +140,10 @@ function inkOf(stretches: [number, number][], length: number): string {
 
 const differences = (a: string, b: string) => [...a].filter((mark, i) => mark !== b[i]).length;
 
-describe("a line left out in places", () => {
+// Not a speed limit: these walk many lines point by point, which takes several times as long on a busy machine.
+const SLOW = { timeout: 30_000 };
+
+describe("a line left out in places", SLOW, () => {
   // Level, from 184 to 638: 454 long.
   const line = () => edgePath(rect(0, 0), rect(640, 0), 0);
   const spans = (d: string) => subpaths(d).map((values) => [values[0]! - 184, values.at(-2)! - 184]);
