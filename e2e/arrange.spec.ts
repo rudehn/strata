@@ -811,8 +811,10 @@ test("L does nothing while the mouse is held still on a connection dot", async (
 });
 
 /** A press on the canvas of which the page is told, and never of the release. */
-const press = (page: Page) =>
-  page.locator(".react-flow__pane").dispatchEvent("pointerdown", { pointerId: 1, isPrimary: true, bubbles: true });
+const press = (page: Page, pointerType = "mouse", pointerId = 1) =>
+  page
+    .locator(".react-flow__pane")
+    .dispatchEvent("pointerdown", { pointerId, pointerType, isPrimary: true, bubbles: true });
 
 for (const [seen, after] of [
   ["the window loses the keyboard", (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("blur")))],
@@ -833,6 +835,20 @@ test.describe("with a finger", () => {
 
   test("a tap on the button opens a preview, also after a tap on a card", async ({ page, seed }) => {
     await open(page, seed);
+    const touch = await finger(page);
+    for (const each of [canvasCard(page, "Files"), button(page)]) {
+      const box = (await each.boundingBox())!;
+      await touch.down({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+      await touch.up();
+    }
+
+    await shown(page);
+  });
+
+  test("a tap on the button opens a preview after a finger whose release was never seen", async ({ page, seed }) => {
+    await open(page, seed);
+    // A new touch has an id of its own, so nothing of it lifts this one.
+    await press(page, "touch", 90);
     const touch = await finger(page);
     for (const each of [canvasCard(page, "Files"), button(page)]) {
       const box = (await each.boundingBox())!;

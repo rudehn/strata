@@ -18,9 +18,8 @@ import type { Target } from "../layer.ts";
 import type { Selection } from "../store.ts";
 import { useRefuse } from "../notices.ts";
 import { proposals, proposedOf } from "../proposals.ts";
-import { byKeyboard } from "../press.ts";
+import { byKeyboard, isPressed } from "../press.ts";
 import { coveredTop, fitAll, viewMoveTime } from "../panel/usePanelPlacement.ts";
-import { pointerHeld } from "./pointerHeld.ts";
 import { cardOf, everyCard } from "./everyCard.ts";
 import { focusAfter, focusDrawn, focusNode, revealEnds, show } from "./focus.ts";
 import { onLines } from "./onLines.ts";
@@ -530,7 +529,7 @@ export function useCommands() {
       const { drag } = ui.getState();
       const proposal = proposals.getState()[modelId.toLowerCase()] ?? null;
       // What the pointer has hold of, as a box or a connection, would go on being drawn over the preview.
-      if (drag || pointerHeld() || cannotArrange(store.getState().graph, here(), proposal) !== null) return;
+      if (drag || isPressed() || cannotArrange(store.getState().graph, here(), proposal) !== null) return;
       const before = { viewport: flow.getViewport(), focus: document.activeElement };
       // What is being typed is saved first, as a change of its own.
       leave();
