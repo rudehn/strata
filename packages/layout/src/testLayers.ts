@@ -63,7 +63,17 @@ export function inputOf(described: Described, keys?: readonly number[]): LayoutI
 const size = fc.integer({ min: 40, max: 400 }).filter((value) => value % 8 !== 0);
 const word = fc.constantFrom("", "", "Alpha", "alpha", "Port 2", "Port 10", " Beta ");
 
-/** Layers with loops, loose cards, outside cards and names that are empty or alike. */
+// What a line may be called, from nothing to more than two rows of a label hold.
+const said = fc.constantFrom(
+  "",
+  "",
+  "uses",
+  "reads from",
+  "writes audit entries to",
+  "asks for a page of the newest orders and waits for the answer to come back",
+);
+
+/** Layers with loops, loose cards, outside cards and names that are empty or alike, on lines too. */
 export const randomLayers: fc.Arbitrary<Required<Described>> = fc.record({
   cards: fc.array(
     fc.record({
@@ -77,10 +87,10 @@ export const randomLayers: fc.Arbitrary<Required<Described>> = fc.record({
     { minLength: 1, maxLength: 40 },
   ),
   outside: fc.array(word, { maxLength: 6 }),
-  links: fc.array(fc.tuple(fc.nat(45), fc.nat(45)), { maxLength: 30 }),
+  links: fc.array(fc.tuple(fc.nat(45), fc.nat(45), said), { maxLength: 30 }),
 }).map(({ cards, outside, links }) => {
   const ends = cards.length + outside.length;
-  return { cards, outside, links: links.map(([a, b]): [number, number] => [a % ends, b % ends]) };
+  return { cards, outside, links: links.map(([a, b, name]): [number, number, string] => [a % ends, b % ends, name]) };
 });
 
 /** The order for `layerOf`. */

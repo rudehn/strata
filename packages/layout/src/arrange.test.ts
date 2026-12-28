@@ -244,6 +244,18 @@ describe("an answer no longer wanted", { timeout: SLOW }, () => {
     expect(engine.graphs).toHaveLength(1);
   });
 
+  it("is given up between the variations with wider columns too", async () => {
+    const named = inputOf({ cards: [{}, {}, {}], links: [[0, 1, "reads"], [1, 2, "writes"]] });
+    const bare = watched();
+    await arrange(inputOf({ cards: [{}, {}, {}], links: [[0, 1], [1, 2]] }), "suggested", bare);
+    const engine = watched();
+    // Not until the first of the wider ones has been asked of the engine.
+    const stale = () => engine.graphs.length > bare.graphs.length;
+
+    expect(await arrange(named, "suggested", engine, stale)).toBeNull();
+    expect(engine.graphs).toHaveLength(bare.graphs.length + 1);
+  });
+
   it("is heard of from a message, also where there is no engine to wait for", async () => {
     const { port1, port2 } = new MessageChannel();
     let wanted = true;

@@ -14,8 +14,6 @@ const TOO_FEW = "This layer has fewer than two cards now, so the preview was clo
 const FAILED = "The layout could not be worked out.";
 const AGAIN = `${FAILED} Reload the page if this keeps happening.`;
 
-/** Has the page look again for what has changed elsewhere, as coming back to its window does. */
-
 /** That no two cards of the canvas lie on each other. */
 async function expectApart(page: Page): Promise<void> {
   const boxes = await page.locator(".react-flow__node").evaluateAll((all) => all.map((each) => each.getBoundingClientRect().toJSON() as DOMRect));
