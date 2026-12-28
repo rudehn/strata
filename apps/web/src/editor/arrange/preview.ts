@@ -1,10 +1,12 @@
 // The preview of an arrangement: places laid over the saved ones, which nothing is written from before "Keep".
 import { placesOf } from "@strata/core";
+import { rowsOf } from "@strata/core/drawing";
 import type { Graph, LayerId, LayerView, Point, Proposal } from "@strata/core";
 import { layoutInput } from "@strata/layout";
 import type { LayoutInput, LayoutKind, Places } from "@strata/layout";
 import type { Viewport } from "@xyflow/react";
 import { boxesOf } from "../canvas/elements.ts";
+import { lineWords } from "../canvas/lineWords.ts";
 
 export interface Arranging {
   kind: LayoutKind;
@@ -58,10 +60,14 @@ export function cannotArrange(graph: Pick<Graph, "nodes">, layer: LayerId, propo
 
 /**
  * What a layout of this view goes by, taken from its cards where they are saved.
+ * @param graph The model the view is of, which what the lines say is read from.
  * @param places Where the cards without a place of their own are drawn, which is added to for those not drawn before.
  */
-export function inputOf(view: LayerView, places: Map<string, Point>): LayoutInput {
-  return layoutInput(view, boxesOf(view.nodes, placesOf(view.nodes, places)));
+export function inputOf(graph: Graph, view: LayerView, places: Map<string, Point>): LayoutInput {
+  return layoutInput(view, boxesOf(view.nodes, placesOf(view.nodes, places)), (line) => {
+    const { main, ends, named } = lineWords(graph, line, view.more);
+    return rowsOf(main, ends, named);
+  });
 }
 
 /** Whether what is shown is the layout that is chosen, of the layer as it is now, and so can be kept. */

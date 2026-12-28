@@ -10,11 +10,14 @@ import type { Link } from "./groups.ts";
 import type { Card, LayoutInput, Places } from "./input.ts";
 import { byTypeAndName, pack } from "./pack.ts";
 
+// The room between two columns, and what is tried where names need more.
+const BETWEEN = 136;
+const WIDER = [200, 264];
 const OPTIONS = {
   "elk.algorithm": "layered",
   "elk.direction": "RIGHT",
   "elk.randomSeed": "1",
-  "elk.layered.spacing.nodeNodeBetweenLayers": "136",
+  "elk.layered.spacing.nodeNodeBetweenLayers": String(BETWEEN),
   "elk.layered.crossingMinimization.thoroughness": "40",
   "elk.layered.nodePlacement.bk.fixedAlignment": "BALANCED",
   // What ELK is given is one connected part, or all to be placed together. It would still look for the parts, by walking
@@ -134,16 +137,21 @@ export function columns(input: LayoutInput, engine: Engine, turning: boolean): V
     ways.flatMap((way) => {
       const oriented = links.map((link) => (way.has(link) ? { ...link, from: link.to, to: link.from } : link));
       const turned = [...way].reduce((sum, { count }) => sum + count, 0);
-      return PLACEMENTS.flatMap((placement) =>
-        GAPS.map((gap): Variation => {
-          const options = { ...OPTIONS, ...placement, "elk.spacing.nodeNode": String(gap) };
-          const laid = counted
-            ? () => withOutside(input, engine, oriented, outer, options)
-            : () => apartFromOutside(input, engine, oriented, options);
-          const lay = async () => inOrder(input.cards, input.lines, await laid());
-          return { lay, turned };
-        }),
-      );
+      const variation = (placement: (typeof PLACEMENTS)[number], gap: number, between: number): Variation => {
+        const options = {
+          ...OPTIONS,
+          ...placement,
+          "elk.spacing.nodeNode": String(gap),
+          "elk.layered.spacing.nodeNodeBetweenLayers": String(between),
+        };
+        const laid = counted
+          ? () => withOutside(input, engine, oriented, outer, options)
+          : () => apartFromOutside(input, engine, oriented, options);
+        const lay = async () => inOrder(input.cards, input.lines, await laid());
+        const wider = () => WIDER.map((more) => variation(placement, gap, more));
+        return between === BETWEEN ? { lay, turned, wider } : { lay, turned };
+      };
+      return PLACEMENTS.flatMap((placement) => GAPS.map((gap) => variation(placement, gap, BETWEEN)));
     }),
   );
 }

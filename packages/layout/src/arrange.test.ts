@@ -2,7 +2,7 @@ import { routeLines } from "@strata/core/drawing";
 import type { ElkNode } from "elkjs/lib/elk-api.js";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
-import { scoreOf, boxesOf } from "./score.ts";
+import { judge, scoreOf, boxesOf } from "./score.ts";
 import { arrange, atCorner, needsEngine, variationsOf } from "./arrange.ts";
 import { createEngine } from "./engine.ts";
 import type { LayoutInput, LayoutKind, Places } from "./input.ts";
@@ -192,6 +192,49 @@ describe("a large layer", () => {
   }, SLOW);
 });
 
+describe("a layer whose lines have names", () => {
+  const named = inputOf({ cards: [{}, {}, {}], links: [[0, 1, "reads"], [1, 2, "writes"]] });
+  const bare = inputOf({ cards: [{}, {}, {}], links: [[0, 1], [1, 2]] });
+
+  it.each(["suggested", "right"] as const)(
+    "has the four variations of %s that score best laid out twice more, with wider columns",
+    async (kind) => {
+      const [with_, without] = [watched(), watched()];
+      await arrange(named, kind, with_);
+      await arrange(bare, kind, without);
+
+      expect(with_.graphs).toHaveLength(without.graphs.length + 8);
+      const between = with_.graphs.slice(-8).map((graph) => graph.layoutOptions!["elk.layered.spacing.nodeNodeBetweenLayers"]);
+      expect(new Set(between)).toEqual(new Set(["200", "264"]));
+    },
+    SLOW,
+  );
+
+  /** Named lines between cards in pairs, four pairs of them, among this many cards. */
+  const namedPairs = (cards: number, linesEach: number) =>
+    inputOf({
+      cards: Array.from({ length: cards }, () => ({})),
+      links: Array.from({ length: 4 }, (_, pair) =>
+        Array.from({ length: linesEach }, (): [number, number, string] => [pair * 2, pair * 2 + 1, "reads"]),
+      ).flat(),
+    });
+
+  it.each([
+    ["over 100 cards", namedPairs(101, 1), 24],
+    ["over 200 lines", namedPairs(8, 51), 24],
+    ["of 100 cards and 200 lines", namedPairs(100, 50), 24 + 32],
+  ])(
+    "%s is laid out wider only while it is small enough to be quick",
+    async (_, input, calls) => {
+      const engine = watched();
+      await arrange(input, "right", engine);
+
+      expect(engine.graphs).toHaveLength(calls);
+    },
+    SLOW,
+  );
+});
+
 describe("an answer no longer wanted", { timeout: SLOW }, () => {
   it("is given up after the first variation, without asking the engine again", async () => {
     const engine = watched();
@@ -199,6 +242,18 @@ describe("an answer no longer wanted", { timeout: SLOW }, () => {
 
     expect(await arrange(inputOf(inventedLayers.chain), "suggested", engine, stale)).toBeNull();
     expect(engine.graphs).toHaveLength(1);
+  });
+
+  it("is given up between the variations with wider columns too", async () => {
+    const named = inputOf({ cards: [{}, {}, {}], links: [[0, 1, "reads"], [1, 2, "writes"]] });
+    const bare = watched();
+    await arrange(inputOf({ cards: [{}, {}, {}], links: [[0, 1], [1, 2]] }), "suggested", bare);
+    const engine = watched();
+    // Not until the first of the wider ones has been asked of the engine.
+    const stale = () => engine.graphs.length > bare.graphs.length;
+
+    expect(await arrange(named, "suggested", engine, stale)).toBeNull();
+    expect(engine.graphs).toHaveLength(bare.graphs.length + 1);
   });
 
   it("is heard of from a message, also where there is no engine to wait for", async () => {
@@ -264,6 +319,13 @@ describe("the invented layers", () => {
             "right": "0.0",
             "suggested": "0.0",
           },
+          "namedHub": {
+            "force": "32.6",
+            "grid": "100.7",
+            "radial": "45.2",
+            "right": "6.7",
+            "suggested": "6.7",
+          },
           "outside": {
             "force": "74.0",
             "grid": "61.9",
@@ -276,6 +338,18 @@ describe("the invented layers", () => {
     },
     SLOW,
   );
+
+  it("have a hub with readable names in Suggested, which the score without names would not give", { timeout: SLOW }, async () => {
+    const input = inputOf(inventedLayers.namedHub);
+    const bare = { ...input, lines: input.lines.map(({ id, sourceId, targetId }) => ({ id, sourceId, targetId })) };
+    const unread = (places: Places) => {
+      const { hidden, cut, cards, names, heads, through, near } = judge(input, places);
+      return hidden + cut + cards + names + heads + through + near;
+    };
+
+    expect(unread(await laid(bare, "suggested"))).toBeGreaterThan(3);
+    expect(unread(await laid(input, "suggested"))).toBe(0);
+  });
 
   it("have a chain go from left to right", { timeout: SLOW }, async () => {
     const places = await laid(inputOf(inventedLayers.chain), "right");

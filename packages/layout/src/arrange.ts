@@ -8,9 +8,14 @@ import { byTypeAndName, gridOf } from "./pack.ts";
 import { radial } from "./radial.ts";
 import { scoreOf } from "./score.ts";
 
+// How many of the variations that score best are laid out again with wider columns, where lines have names.
+const WIDENED = 4;
 // The most cards and lines for which every variation is tried. Work is limited by size alone, as a limit by the clock
 // would give a slow computer another result than a fast one.
 const MANY = { cards: 150, lines: 300 };
+// The most for which the best are laid out again with wider columns. Judging names takes long where there are many, and
+// eight layouts more would leave too little of the 5 seconds that the largest layer tried in full may take.
+const ROOMY = { cards: 100, lines: 200 };
 
 // In Node as in a browser. Declared here, as the package asks for the types of neither.
 declare const MessageChannel: new () => {
@@ -32,6 +37,8 @@ export interface Variation {
   lay: () => Places | Promise<Places>;
   /** How many lines of the layer it turns to run left. */
   turned?: number;
+  /** The same with more room between its columns, for names to go in. */
+  wider?: () => Variation[];
 }
 
 /** Grids of as many columns as rows, more or less. The first is the plain one. */
@@ -81,16 +88,30 @@ export async function arrange(
   const large = input.cards.length > MANY.cards || input.lines.length > MANY.lines;
   const variations = large ? all.slice(0, 1) : all;
 
-  let best: { places: Places; score: number } | undefined;
-  for (const { lay, turned } of variations) {
-    if (stale) {
-      await turn();
-      if (stale()) return null;
+  const tried: { places: Places; score: number; wider: Variation["wider"] }[] = [];
+  /** @returns false once the answer is no longer wanted. */
+  async function tryAll(some: readonly Variation[]): Promise<boolean> {
+    for (const { lay, turned, wider } of some) {
+      if (stale) {
+        await turn();
+        if (stale()) return false;
+      }
+      const places = atCorner(input, await lay());
+      // With nothing to choose between, nothing needs judging.
+      const score = variations.length > 1 ? scoreOf(input, places, turned) : 0;
+      tried.push({ places, score, wider });
     }
-    const places = atCorner(input, await lay());
-    // With nothing to choose between, nothing needs judging. A tie is won by the one tried first.
-    const score = variations.length > 1 ? scoreOf(input, places, turned) : 0;
-    if (!best || score < best.score) best = { places, score };
+    return true;
   }
-  return best!.places;
+  // A tie is won by the one tried first, as sorting keeps their order.
+  const byScore = () => tried.toSorted((a, b) => a.score - b.score);
+
+  if (!(await tryAll(variations))) return null;
+  // Room between the columns is only wanted for names. Not every variation again, which would double the work.
+  const roomy = input.cards.length <= ROOMY.cards && input.lines.length <= ROOMY.lines;
+  if (roomy && input.lines.some(({ says }) => says)) {
+    const best = byScore().slice(0, WIDENED);
+    if (!(await tryAll(best.flatMap(({ wider }) => wider?.() ?? [])))) return null;
+  }
+  return byScore()[0]!.places;
 }

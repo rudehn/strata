@@ -158,6 +158,9 @@ Each layer has 6 outside cards, and its connections include one to each.
 | 300 cards, 450 connections | 0.46 s | |
 
 Only the first row has a limit.
+The figures in this table were taken before the arrangement judged the names on lines, and have not been taken again in a browser since.
+A layout of named lines takes longer: in Node, with other work loading the machine, "Suggested" took 0.35 s for 20 cards with 30 named lines, 3.0 s for 100 cards with 200, and 3.4 s for 150 cards with 300.
+Beyond 100 cards or 200 lines it is not laid out again with wider columns.
 Up to 150 cards and 300 connections every variation of a layout is tried, and beyond that only the plain one, which is why 300 cards are quicker than 150.
 "Force" at 150 cards is the slowest choice, and the bar says that it is working meanwhile.
 

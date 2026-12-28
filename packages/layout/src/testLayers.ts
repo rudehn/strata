@@ -3,7 +3,8 @@
 import * as fc from "fast-check";
 import { expect } from "vitest";
 import { emptyGraph, layerView, overlaps, SNAP } from "@strata/core";
-import type { Graph, Rect } from "@strata/core";
+import type { Graph, LayerLine, Rect } from "@strata/core";
+import { rowsOf } from "@strata/core/drawing";
 import { edge, id, node } from "@strata/core/testFixtures";
 import { layoutInput } from "./input.ts";
 import type { LayoutInput, Places } from "./input.ts";
@@ -12,8 +13,8 @@ export interface Described {
   cards: { type?: string; name?: string; x?: number; y?: number; width?: number; height?: number }[];
   /** The names of nodes outside the layer. */
   outside?: string[];
-  /** Connections, by where an end is in the cards followed by the outside nodes. */
-  links?: [number, number][];
+  /** Connections, by where an end is in the cards followed by the outside nodes, and their names. */
+  links?: [number, number, string?][];
 }
 
 /** Long enough for a test that runs the engine, on a busy machine. */
@@ -24,6 +25,8 @@ const LAYER = 1;
 export const cardId = (index: number) => id(100 + index);
 export const outsideId = (index: number) => id(200 + index);
 const linkId = (index: number) => 1000 + index;
+/** What the canvas writes on a line: its name, or how many connections it stands for. */
+export const saidOn = ({ edges }: LayerLine) => rowsOf(edges.length > 1 ? `${edges.length} connections` : edges[0]!.name, "", true);
 
 /** @param keys The order the model's nodes and connections are read in: by these, taken round and round. */
 export function layerOf({ cards, outside = [], links = [] }: Described, keys: readonly number[] = [0]) {
@@ -38,7 +41,9 @@ export function layerOf({ cards, outside = [], links = [] }: Described, keys: re
     ...cards.map((fields, i) => node(100 + i, { parentId: id(LAYER), ...fields })),
     ...outside.map((name, i) => node(200 + i, { name })),
   ];
-  const edges = links.map(([source, target], i) => edge(linkId(i), numberOf(source), numberOf(target)));
+  const edges = links.map(([source, target, name = ""], i) =>
+    edge(linkId(i), numberOf(source), numberOf(target), { name }),
+  );
   const graph: Graph = {
     ...emptyGraph("Test"),
     nodes: new Map(shuffled(nodes).map((each) => [each.id, each])),
@@ -51,14 +56,24 @@ export function layerOf({ cards, outside = [], links = [] }: Described, keys: re
 
 export function inputOf(described: Described, keys?: readonly number[]): LayoutInput {
   const { view, boxes } = layerOf(described, keys);
-  return layoutInput(view, boxes);
+  return layoutInput(view, boxes, saidOn);
 }
 
 // Never on the 8 px grid, which what a person sizes by hand need not be.
 const size = fc.integer({ min: 40, max: 400 }).filter((value) => value % 8 !== 0);
 const word = fc.constantFrom("", "", "Alpha", "alpha", "Port 2", "Port 10", " Beta ");
 
-/** Layers with loops, loose cards, outside cards and names that are empty or alike. */
+// What a line may be called, from nothing to more than two rows of a label hold.
+const said = fc.constantFrom(
+  "",
+  "",
+  "uses",
+  "reads from",
+  "writes audit entries to",
+  "asks for a page of the newest orders and waits for the answer to come back",
+);
+
+/** Layers with loops, loose cards, outside cards and names that are empty or alike, on lines too. */
 export const randomLayers: fc.Arbitrary<Required<Described>> = fc.record({
   cards: fc.array(
     fc.record({
@@ -72,10 +87,10 @@ export const randomLayers: fc.Arbitrary<Required<Described>> = fc.record({
     { minLength: 1, maxLength: 40 },
   ),
   outside: fc.array(word, { maxLength: 6 }),
-  links: fc.array(fc.tuple(fc.nat(45), fc.nat(45)), { maxLength: 30 }),
+  links: fc.array(fc.tuple(fc.nat(45), fc.nat(45), said), { maxLength: 30 }),
 }).map(({ cards, outside, links }) => {
   const ends = cards.length + outside.length;
-  return { cards, outside, links: links.map(([a, b]): [number, number] => [a % ends, b % ends]) };
+  return { cards, outside, links: links.map(([a, b, name]): [number, number, string] => [a % ends, b % ends, name]) };
 });
 
 /** The order for `layerOf`. */
@@ -110,6 +125,26 @@ export const inventedLayers = {
       ...named("store", "Ash", "Birch", "Cedar", "Elm", "Fir", "Hazel", "Larch", "Maple", "Oak", "Pine", "Rowan", "Yew"),
     ],
     links: from(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12),
+  },
+  /** A hub with a name on each of its lines, to eight cards that all lead on to one more. */
+  namedHub: {
+    cards: [
+      ...named("service", "Gateway", "Accounts", "Billing", "Catalog", "Mailer", "Orders", "Reports", "Search", "Wishes"),
+      ...named("store", "Audit"),
+    ],
+    links: [
+      ...[
+        "signs people in",
+        "asks for invoices",
+        "lists what is sold",
+        "sends notices through",
+        "places orders with",
+        "reads totals from",
+        "looks things up in",
+        "keeps sessions in",
+      ].map((name, i): [number, number, string] => [0, i + 1, name]),
+      ...[1, 2, 3, 4, 5, 6, 7, 8].map((card): [number, number, string] => [card, 9, "writes audit entries to"]),
+    ],
   },
   chain: {
     cards: named("service", "Intake", "Parse", "Check", "Store", "Report"),

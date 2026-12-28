@@ -105,7 +105,7 @@ export function layerToArrange(cards: number, connections: number, outside = 6):
   for (let i = 0; i < outside; i++) operations.push(node(idOf("node", 200_000 + i), `Outside ${i}`, null, 400, i * ROW));
   const edge = (index: number, sourceId: string, targetId: string): Operation => ({
     op: "addEdge",
-    edge: { id: idOf("edge", index), sourceId, targetId, type: LINKS[index % LINKS.length]!, name: "", color: null, pattern: null, properties: {} },
+    edge: { id: idOf("edge", index), sourceId, targetId, type: LINKS[index % LINKS.length]!, name: `${VERBS[index % VERBS.length]!} ${KINDS[index % KINDS.length]!}`, color: null, pattern: null, properties: {} },
   });
   const pairs = new Set<string>();
   const ends: [number, number][] = [];

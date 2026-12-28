@@ -1,13 +1,13 @@
 // Where each edge's name goes, so that names keep clear of the cards, of one another and of other lines.
-import type { Point, Rect } from "@strata/core";
-import { Grid, overlaps } from "@strata/core";
-import { edgePath, loopBox, loopHeight, loopMiddle, STRAIGHT } from "@strata/core/drawing";
-import type { EdgePath, Route, Routes } from "@strata/core/drawing";
+import type { Point, Rect } from "../geometry.ts";
+import { Grid, overlaps } from "../grid.ts";
+import { edgePath, loopBox, loopHeight, loopMiddle } from "./edgePaths.ts";
+import type { EdgePath } from "./edgePaths.ts";
+import { STRAIGHT } from "./routes.ts";
+import type { Route, Routes } from "./routes.ts";
 
-export interface Named {
-  id: string;
-  sourceId: string;
-  targetId: string;
+/** What a label says, in its rows. */
+export interface Rows {
   /** The first row, or "" for no label at all. */
   name: string;
   /** The second row, or "" for none. */
@@ -16,6 +16,23 @@ export interface Named {
   named: boolean;
   /** Whether `name` is where the line ends, there being nothing else to say, and so in the second row's smaller text. */
   small: boolean;
+}
+
+/**
+ * The rows of what a line says, as the canvas and whatever judges a layout are both to have them.
+ * @param main What the line is called, or "".
+ * @param ends Which things it really joins, or "".
+ * @param named Whether `main` is a name or a count.
+ */
+export function rowsOf(main: string, ends: string, named: boolean): Rows {
+  // Where there is nothing but where the line ends, that is the first row, in its own smaller text.
+  return main ? { name: main, ends, named, small: false } : { name: ends, ends: "", named, small: ends !== "" };
+}
+
+export interface Named extends Rows {
+  id: string;
+  sourceId: string;
+  targetId: string;
   /** As given by fanOut. */
   offset: number;
   /** Whether a sign stands before the name, which there is then room to be made for, also with no name. */
@@ -60,39 +77,19 @@ const PLACES = [0.5, 0.38, 0.62, 0.28, 0.72, 0.2, 0.8];
 // For a line with a card across all but the gap next to one of its ends. Tried only after every other place, on the
 // line and beside it.
 const ENDS = [0.13, 0.87, 0.08, 0.92];
-const FONT = '12px "IBM Plex Sans Variable", sans-serif';
-const measured = new Map<string, number>();
-let context: OffscreenCanvasRenderingContext2D | null | undefined;
+/** How wide a text is in the labels' font, 12 px of IBM Plex Sans. What draws the names measures it as it draws it. */
+export type Measure = (text: string) => number;
 
 /** How wide a row is, in the labels' font or the smaller one of a second row. */
-function textWidth(text: string, small = false): number {
+function textWidth(measure: Measure, text: string, small = false): number {
   // And a pixel to spare, so that rounding cuts no name short.
   return Math.ceil(measure(text) * (small ? SMALL : 1)) + 1;
 }
 
-function measure(name: string): number {
-  let width = measured.get(name);
-  if (width !== undefined) return width;
-  context ??= typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(1, 1).getContext("2d");
-  if (context) context.font = FONT;
-  // Where nothing can measure it, a generous guess.
-  width = context ? context.measureText(name).width : name.length * 6.6;
-  // One made in another font, while this one is on its way, is not worth keeping.
-  if (typeof document === "undefined" || document.fonts?.check(FONT) !== false) measured.set(name, width);
-  return width;
-}
-
-/** Whether names can be measured as they will be drawn. */
-export const hasLabelFont = (): boolean => typeof document === "undefined" || document.fonts?.check(FONT) !== false;
-
-/** Loads the labels' font. Names placed before it came were measured in another, so are to be placed again. */
-export async function loadLabelFont(): Promise<void> {
-  await document.fonts?.load(FONT);
-}
-
 const heightOf = ({ lines, ends }: Pick<Label, "lines" | "ends">) => (ends ? TWO_ROWS : LABEL_HEIGHT * lines);
 
-const boxAt = (label: Label): Rect => ({
+/** The box a label takes up. */
+export const labelBox = (label: Label): Rect => ({
   x: label.x - label.width / 2,
   y: label.y - heightOf(label) / 2,
   width: label.width,
@@ -103,14 +100,14 @@ const boxAt = (label: Label): Rect => ({
  * Lines a name is given in a box of this width. A second takes up what the first cannot, but only where no word is so
  * long that it would be broken in the middle.
  */
-function linesFor(name: string, width: number): 1 | 2 {
-  const fits = (text: string) => textWidth(text) + PADDING <= width;
+function linesFor(measure: Measure, name: string, width: number): 1 | 2 {
+  const fits = (text: string) => textWidth(measure, text) + PADDING <= width;
   return !fits(name) && name.includes(" ") && name.split(" ").every(fits) ? 2 : 1;
 }
 
 /** Whether all of a name shows in a box of this width, on one line or on the two it may take. */
-function wholeIn(name: string, width: number): boolean {
-  const fits = (text: string) => textWidth(text) + PADDING <= width;
+function wholeIn(measure: Measure, name: string, width: number): boolean {
+  const fits = (text: string) => textWidth(measure, text) + PADDING <= width;
   let [lines, line] = [1, ""];
   for (const word of name.split(" ")) {
     const longer = line ? `${line} ${word}` : word;
@@ -119,6 +116,12 @@ function wholeIn(name: string, width: number): boolean {
     else return false;
   }
   return lines <= 2;
+}
+
+/** Whether the first row shows whole in the label it was given, on its one line or its two. */
+export function showsWhole(measure: Measure, { name, small, sign }: Named, { width, lines }: Label): boolean {
+  const room = width - (sign ? SIGN : 0);
+  return lines === 2 ? wholeIn(measure, name, room) : textWidth(measure, name, small) + PADDING <= room;
 }
 
 /** The widest a label of this height can be on a line without hiding where it comes from and goes to. */
@@ -131,7 +134,7 @@ function room({ x, y }: Point, height = LABEL_HEIGHT): number {
 }
 
 /** The box round an arrowhead, whose point is at `end` and which comes from `before`. */
-function headBox(end: Point, before: Point): Rect {
+export function headBox(end: Point, before: Point): Rect {
   const length = Math.hypot(end.x - before.x, end.y - before.y) || 1;
   const x = end.x - ((end.x - before.x) / length) * (HEAD / 2);
   const y = end.y - ((end.y - before.y) / length) * (HEAD / 2);
@@ -180,19 +183,27 @@ interface Line {
 const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /** How much of the line from a to b is in the box. */
-function inside(box: Rect, a: Point, b: Point): number {
-  let [from, to] = [0, 1];
+export function lengthInside({ x, y, width, height }: Rect, a: Point, b: Point): number {
+  const [right, bottom] = [x + width, y + height];
+  // Most steps are wholly to one side of the box, which is quick to tell. This is asked millions of times where a layer
+  // is large, so nothing is made along the way.
+  if ((a.x < x && b.x < x) || (a.x > right && b.x > right) || (a.y < y && b.y < y) || (a.y > bottom && b.y > bottom)) {
+    return 0;
+  }
   const [dx, dy] = [b.x - a.x, b.y - a.y];
-  for (const [p, q] of [
-    [-dx, a.x - box.x],
-    [dx, box.x + box.width - a.x],
-    [-dy, a.y - box.y],
-    [dy, box.y + box.height - a.y],
-  ] as const) {
-    if (p === 0) {
-      if (q < 0) return 0;
-    } else if (p < 0) from = Math.max(from, q / p);
-    else to = Math.min(to, q / p);
+  let from = 0;
+  let to = 1;
+  if (dx !== 0) {
+    const one = (x - a.x) / dx;
+    const other = (right - a.x) / dx;
+    from = Math.max(from, Math.min(one, other));
+    to = Math.min(to, Math.max(one, other));
+  }
+  if (dy !== 0) {
+    const one = (y - a.y) / dy;
+    const other = (bottom - a.y) / dy;
+    from = Math.max(from, Math.min(one, other));
+    to = Math.min(to, Math.max(one, other));
   }
   return to > from ? (to - from) * Math.hypot(dx, dy) : 0;
 }
@@ -201,7 +212,7 @@ function inside(box: Rect, a: Point, b: Point): number {
 function crossing(box: Rect, points: readonly Point[]): number {
   const wider = { x: box.x - 2, y: box.y - 2, width: box.width + 4, height: box.height + 4 };
   let length = 0;
-  for (let i = 1; i < points.length; i++) length += inside(wider, points[i - 1]!, points[i]!);
+  for (let i = 1; i < points.length; i++) length += lengthInside(wider, points[i - 1]!, points[i]!);
   return length;
 }
 
@@ -243,10 +254,10 @@ function between(gaps: Route["gaps"]): [number, number][] {
 }
 
 /** The places for a label along a line, the best first. */
-function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
+function candidates(measure: Measure, { edge, source, loops, path, route }: Line): Candidate[] {
   const { name, ends, named, small, offset, sign } = edge;
   const extra = sign ? SIGN : 0;
-  const full = textWidth(name, small) + PADDING + extra;
+  const full = textWidth(measure, name, small) + PADDING + extra;
   const widest = Math.min(WIDEST, full);
   // A type says less than a name, so is left out rather than cut short or put on top of something.
   const type = !named && !small;
@@ -283,8 +294,8 @@ function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
   const on: Size[] = [];
   const off: Size[] = [];
   // Not where the second row would have a name cut that shows whole without it.
-  if (ends && (full <= WIDEST || !wholeIn(name, Math.max(inline, beside) - extra))) {
-    const width = Math.min(WIDEST, Math.max(full, textWidth(ends, true) + PADDING + extra));
+  if (ends && (full <= WIDEST || !wholeIn(measure, name, Math.max(inline, beside) - extra))) {
+    const width = Math.min(WIDEST, Math.max(full, textWidth(measure, ends, true) + PADDING + extra));
     const both = { width, lines: 1, ends: true, form: 0, spare: true } as const;
     if (room(path.chord, TWO_ROWS) >= width) on.push({ ...both, dx: 0, dy: 0 });
     if (besideUpTo(width) >= width) off.push(...bothSides(both));
@@ -293,7 +304,7 @@ function candidates({ edge, source, loops, path, route }: Line): Candidate[] {
   const narrowest = Math.min(NARROWEST, full);
   const first = (width: number) => {
     // Where a line ends is never wrapped: each of its two ends is cut on its own.
-    const lines = small ? 1 : linesFor(name, width - extra);
+    const lines = small ? 1 : linesFor(measure, name, width - extra);
     const form: Form = width < widest && lines === 1 ? 2 : 1;
     return { width, lines, ends: false, form, spare: droppable };
   };
@@ -349,6 +360,7 @@ const UNROUTED: Pick<Routes, "get"> = new Map<string, Route>();
  * near.
  */
 export class Labeller {
+  readonly #measure: Measure;
   readonly #boxes = new Map<string, Rect>();
   readonly #lines = new Map<string, Line>();
   /** The lines that end on each node. */
@@ -368,6 +380,10 @@ export class Labeller {
   // What has come and gone since names were last looked over.
   #come: { box?: Rect; line?: Line }[] = [];
   #gone: Rect[] = [];
+
+  constructor(measure: Measure) {
+    this.#measure = measure;
+  }
 
   /**
    * @param edges The same array as last time where no edge has changed, which saves looking at each of them.
@@ -491,7 +507,7 @@ export class Labeller {
       last.edge = edge;
       last.choice = undefined;
       // The place it leaves may be what another name was waiting for.
-      if (last.label) this.#gone.push(boxAt(last.label));
+      if (last.label) this.#gone.push(labelBox(last.label));
       if (name === "" && !edge.sign) this.#pending.delete(last);
       else this.#pending.add(last);
       this.#unlabel(last);
@@ -584,14 +600,14 @@ export class Labeller {
       for (const { box, line } of this.#come) {
         for (const solid of line ? (line.loop ? [line.head, line.loop] : [line.head]) : [box!]) {
           for (const other of this.#labelGrid.near(solid)) {
-            if (other !== line && overlaps(boxAt(other.label!), solid)) again(other);
+            if (other !== line && overlaps(labelBox(other.label!), solid)) again(other);
           }
         }
         if (!line || line.points.length === 0) continue;
         for (const key of this.#labelGrid.along(line.points)) {
           for (const other of this.#labelGrid.at(key)) {
             // One on its own line is plainly that line's, whatever else passes under it.
-            if (other !== line && crossing(boxAt(other.label!), line.points) > 0) again(other);
+            if (other !== line && crossing(labelBox(other.label!), line.points) > 0) again(other);
           }
         }
       }
@@ -606,14 +622,14 @@ export class Labeller {
 
   /** What a name there would hide, or could be taken for part of. */
   #cost(line: Line, { label, beside }: Candidate, limit: number): number {
-    const box = boxAt(label);
+    const box = labelBox(label);
     let covered = 0;
     for (const id of this.#nodeGrid.near(box)) covered += area(box, this.#boxes.get(id)!);
     // A name where its own line is left out would be floating there, as good as on top of the card.
     for (const gap of line.gaps) covered += crossing(box, gap) * LABEL_HEIGHT;
     // What already costs too much needs no closer look.
     if (covered * 100 >= limit) return covered * 100;
-    for (const other of this.#labelGrid.near(box)) covered += area(box, boxAt(other.label!)) * ON_A_NAME;
+    for (const other of this.#labelGrid.near(box)) covered += area(box, labelBox(other.label!)) * ON_A_NAME;
     if (covered * 100 >= limit) return covered * 100;
     const lines = this.#lineGrid.near(box);
     for (const { head, loop } of lines) covered += area(box, head) + (loop ? area(box, loop) : 0);
@@ -650,7 +666,7 @@ export class Labeller {
   }
 
   #put(line: Line): void {
-    const places = candidates(line);
+    const places = candidates(this.#measure, line);
     const [best, least] = this.#choose(line, places);
     const chosen = places[best];
     if (chosen) {
@@ -665,7 +681,7 @@ export class Labeller {
       // Tried again when something near goes.
       line.content = places.length === 0;
     }
-    line.labelCells = this.#labelGrid.cells(boxAt(places[0] && !chosen ? places[0].label : line.label));
+    line.labelCells = this.#labelGrid.cells(labelBox(places[0] && !chosen ? places[0].label : line.label));
     this.#labelGrid.add(line.labelCells, line);
     this.#writable().set(line.edge.id, line.label);
   }
@@ -694,6 +710,11 @@ export class Labeller {
 const EVERYWHERE: Rect = { x: -1e12, y: -1e12, width: 2e12, height: 2e12 };
 
 /** Every name, placed at once. The same input gives the same answer. */
-export function placeLabels(nodes: ReadonlyMap<string, Rect>, edges: readonly Named[]): Map<string, Label> {
-  return new Map(new Labeller().update(nodes, edges, EVERYWHERE));
+export function placeLabels(
+  nodes: ReadonlyMap<string, Rect>,
+  edges: readonly Named[],
+  measure: Measure,
+  routes?: Pick<Routes, "get">,
+): Map<string, Label> {
+  return new Map(new Labeller(measure).update(nodes, edges, EVERYWHERE, routes));
 }
